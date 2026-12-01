@@ -39,17 +39,26 @@ approvals in the real terminal) are unchanged. Only how they are implemented cha
 - Package versions are central (`Directory.Packages.props`) and locked (`packages.lock.json`).
 - Nullable reference types are on, and warnings are treated as errors (`Directory.Build.props`).
 
-**UI: `web/`, Next.js with TypeScript, created with `create-next-app`.**
+**UI: `frontend/`, a Next.js app created and configured exactly as the official Next.js documentation
+describes.** Nothing in its structure is invented here.
 
-- App Router in `web/app/`, with no `src/` directory. The import alias is `@/*`.
-- **Static export** (`output: 'export'`). `next build` writes `web/out/`, which `Switchboard.Api`
-  serves. There is no Next.js server at runtime.
-- **Tailwind CSS**, with light and dark colour tokens taken from the approved mockups (SWB-020).
-- **Vitest with React Testing Library**, as the Next.js documentation describes, with a line-coverage
-  gate of at least 80% (`@vitest/coverage-v8`). This is a recorded deviation from the `node --test`
-  rule in AGENTS.md, for this component only.
-- The terminal is xterm.js, from npm.
-- Dependencies are locked in `web/package-lock.json`.
+- **Create:** `npx create-next-app@latest frontend --yes`, from the
+  [installation guide](https://nextjs.org/docs/app/getting-started/installation). `--yes` uses the
+  recommended defaults: "TypeScript, ESLint, No React Compiler, Tailwind CSS, No src/ directory, App
+  Router, Cache Components, AGENTS.md", with the `@/*` import alias and Turbopack. The folder structure
+  is whatever this command generates.
+- **Static export:** `output: 'export'` in the Next.js config, per the
+  [static exports guide](https://nextjs.org/docs/app/guides/static-exports). `next build` writes
+  `frontend/out/`, which `Switchboard.Api` serves, so there is no Next.js server at runtime. If a
+  generated default (for example Cache Components) conflicts with static export, that is brought to
+  Simon rather than resolved silently.
+- **Tests:** Vitest with React Testing Library, per the
+  [Vitest guide](https://nextjs.org/docs/app/guides/testing/vitest): its install command,
+  `vitest.config.mts` and `"test": "vitest"`. The one addition is a line-coverage threshold of 80%,
+  required by AGENTS.md. Scripts and CI run `vitest run` (no watch mode). Using Vitest instead of
+  `node --test` is a recorded deviation from AGENTS.md, for this component only.
+- **Styling:** Tailwind CSS, as generated. Colours follow the approved mockups (SWB-020).
+- The terminal is xterm.js, from npm. Dependencies are locked in `frontend/package-lock.json`.
 
 **Runtime:**
 - One process (`Switchboard.Api`) on `127.0.0.1`. It serves the static UI, the API, SSE, the terminal
@@ -85,26 +94,26 @@ approvals in the real terminal) are unchanged. Only how they are implemented cha
   without a server render, so `Switchboard.Api` computes SHA-256 hashes of the exported inline scripts
   at start-up and lists them in `script-src`. It never allows `'unsafe-inline'`. To be proven in
   SWB-042.
-- **Review size:** `web/package-lock.json` is large. If the scaffold PR exceeds the Codex review limit,
+- **Review size:** `frontend/package-lock.json` is large. If the scaffold PR exceeds the Codex review limit,
   the split or handling is decided with Simon before the PR is opened. The limit is never raised.
 - Existing work still applies. The sanitised fixtures in `test/fixtures/` stay, and the .NET readers
   are tested against them.
 
 ## Implementation plan
 
-1. Scaffold `backend/` (solution, four projects, four test projects, coverage gate) and `web/`
+1. Scaffold `backend/` (solution, four projects, four test projects, coverage gate) and `frontend/`
    (`create-next-app`, static export, Vitest, Tailwind), each with one passing smoke test.
 2. Extend `scripts/test.sh`, the `CI Required` job, the security scan (`dotnet list package
-   --vulnerable`, `npm audit` in `web/`, CodeQL C# and JavaScript/TypeScript) and the changeset paths.
+   --vulnerable`, `npm audit` in `frontend/`, CodeQL C# and JavaScript/TypeScript) and the changeset paths.
    The check budget stays at 8.
 3. Then SWB-031: the session model in `Switchboard.Domain`.
 
 ## Validation
 
-- `scripts/test.sh` runs the backend and web tests with both 80% gates, through the hook and in CI.
+- `scripts/test.sh` runs the backend and frontend tests with both 80% gates, through the hook and in CI.
 - `dotnet build` fails on a reference that points outwards. The project graph allows only inward
   references.
-- `next build` produces `web/out/`, and the page loads from `Switchboard.Api` with the network disabled.
+- `next build` produces `frontend/out/`, and the page loads from `Switchboard.Api` with the network disabled.
 
 ## Review trigger
 
