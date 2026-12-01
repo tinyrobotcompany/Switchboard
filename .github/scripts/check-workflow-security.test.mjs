@@ -90,3 +90,24 @@ test('uses: must open its step, so a pin-only bump stays exempt from changesets'
     'x.yaml:10 put uses: on the first line of its step (- uses: ...) so action bumps are recognised',
   ]);
 });
+
+test('a workflow the action-bump exemption cannot parse is reported', () => {
+  const text = good.replace('jobs:\n', '# Every step opens with "- uses:" so Dependabot pin bumps need no changeset.\njobs:\n');
+  assert.deepEqual(workflowProblems('x.yaml', text), [
+    'x.yaml cannot be parsed by action-version-only.mjs (unclosed quote?), so action bumps would need a changeset',
+  ]);
+});
+
+test('every repository workflow stays exempt when Dependabot bumps all its pins', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const { normalized } = await import('./action-version-only.mjs');
+  const directory = fileURLToPath(new URL('../workflows/', import.meta.url));
+  const files = readdirSync(directory).filter((file) => /\.ya?ml$/.test(file));
+  assert.ok(files.length > 0);
+  for (const file of files) {
+    const original = readFileSync(path.join(directory, file), 'utf8');
+    const bumped = original.replace(/@[0-9a-f]{40} # v(\d+)\.(\d+)\.(\d+)/g, (_, a, b, c) => `@${'f'.repeat(40)} # v${a}.${b}.${Number(c) + 1}`);
+    assert.notEqual(normalized(original), null, `${file} cannot be parsed`);
+    assert.equal(normalized(bumped), normalized(original), `${file}: a pin-only bump must be recognised`);
+  }
+});

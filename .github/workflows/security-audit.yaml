@@ -52,7 +52,7 @@ jobs:
           queries: security-extended
           build-mode: none
       # Results are gated here and kept as an artifact (code-scanning upload: see README).
-      # Every step opens with "- uses:" so Dependabot pin bumps need no changeset.
+      # Each step that uses an action opens with its uses key, so pin-only bumps need no changeset.
       - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         id: analyze
         with:

@@ -4,6 +4,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { normalized } from './action-version-only.mjs';
 
 const USES = /^\s*(?:-\s+)?uses:\s*([^\s#]+)/;
 const PINNED = /^[\w.-]+\/[\w.\/-]+@[0-9a-f]{40}$/;
@@ -31,6 +32,9 @@ export function workflowProblems(name, text) {
     const where = broad[1] ? `${name}:${index + 1}` : name;
     problems.push(`${where} uses broad permissions: ${broad[2]}`);
   });
+  if (normalized(text) === null) {
+    problems.push(`${name} cannot be parsed by action-version-only.mjs (unclosed quote?), so action bumps would need a changeset`);
+  }
   return problems;
 }
 
