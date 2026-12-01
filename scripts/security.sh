@@ -64,11 +64,26 @@ workflows() {
 }
 
 dependencies() {
-  if [ ! -f package-lock.json ]; then
-    echo "Dependency audit: no package-lock.json, so there are no dependencies to audit."
-    return 0
+  if [ -f package-lock.json ]; then
+    npm audit --audit-level=high
+  else
+    echo "Dependency audit: no root package-lock.json, so no root npm dependencies to audit."
   fi
-  npm audit --audit-level=high
+  if [ -d backend ]; then
+    command -v dotnet >/dev/null 2>&1 || { echo "dotnet is required to audit backend packages." >&2; exit 1; }
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 NUGET_PACKAGES="$tools/nuget"
+    export DOTNET_CLI_TELEMETRY_OPTOUT DOTNET_NOLOGO NUGET_PACKAGES
+    dotnet restore backend/Switchboard.sln --locked-mode >/dev/null
+    report="$(dotnet list backend/Switchboard.sln package --vulnerable --include-transitive 2>&1)"
+    echo "$report"
+    if echo "$report" | grep -q "has the following vulnerable packages"; then
+      echo "Dependency audit: vulnerable NuGet packages in backend/." >&2
+      exit 1
+    fi
+    echo "Dependency audit: no vulnerable NuGet packages in backend/."
+  else
+    echo "Dependency audit: no backend/, so no NuGet packages to audit."
+  fi
 }
 
 mkdir -p "$tools"
