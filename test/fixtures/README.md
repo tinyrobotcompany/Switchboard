@@ -1,6 +1,6 @@
 # Session fixtures
 
-Real output from Claude Code, captured on 2026-12-01 for the SWB-030 spike (#27) and
+Real output from Claude Code, Codex and tmux, captured on 2026-12-01 for the SWB-030 spike (#27) and
 sanitised. Parsers are tested against these files, never against live agents (PRD §6, ADR-0003).
 `.github/scripts/fixtures-privacy.test.mjs` checks every file here on every commit.
 
@@ -14,8 +14,10 @@ The sessions were **purpose-made**: harmless prompts in a scratch Git project (`
 | `claude/projects/-Users-example-demo-project/<session>.jsonl` | `claude -p … --model haiku --setting-sources project` with one sub-agent call and a denied tool | Claude Code 2.1.333 |
 | `claude/projects/…/<session>/subagents/agent-*.jsonl` and `.meta.json` | The same run's general-purpose sub-agent | Claude Code 2.1.333 |
 | `claude/hooks/headless-2.1.333.jsonl` | The same run, with hooks passed only through `--settings` JSON (no settings file changed). Each hook ran `cat >> hooks.jsonl` | Claude Code 2.1.333 |
+| `codex/sessions/2026/12/01/rollout-*.jsonl` | `codex exec -s read-only` listing the files | codex-cli 0.172.0 |
+| `tmux/control-mode-3.8.txt` | `tmux -L swb-spike -C attach` on a throwaway server running `sh`. Input sent with `send-keys -H`, then `refresh-client -C 100x30` and `capture-pane -p -e` | tmux 3.8 |
 
-The directory layout mirrors `~/.claude/projects`, so file discovery can be
+The directory layout mirrors `~/.claude/projects` and `~/.codex/sessions`, so file discovery can be
 tested against the same tree.
 
 ## Sanitising
@@ -39,6 +41,5 @@ node .github/scripts/sanitise-fixtures.mjs --home "$HOME" \
 
 ## Not covered yet
 
-Codex and tmux fixtures and the spike findings (`docs/spike/session-formats.md`) follow in the next
-pull request. Still unverified: interactive permission prompts and the `Notification` hook, a Claude
-**workflow run**, and Codex sub-agents.
+See `docs/spike/session-formats.md`, "Still unverified": interactive permission prompts and the
+`Notification` hook, a Claude **workflow run**, and Codex sub-agents.

@@ -1,0 +1,72 @@
+%begin 1796150891 315 0
+%end 1796150891 315 0
+%session-changed $0 spike
+%output %0 $ 
+%begin 1796150891 317 1
+%end 1796150891 317 1
+%output %0 printf 'plain
+%output %0  \134033
+%output %0 [31mr
+%output %0 ed\13403
+%output %0 3[0m
+%output %0  tab\134t
+%output %0 her
+%output %0 e
+%output %0 \134n'\015\012
+%output %0 plain \033[31mred\033[0m tab\011here\015\012
+%output %0 $ 
+%window-renamed @0 bash
+%begin 1796150891 318 1
+%end 1796150891 318 1
+%output %0 printf "\134303
+%output %0 \134251t\134303\134
+%output %0 251 \134
+%output %0 342\134234
+%output %0 \13422
+%output %0 3 back
+%output %0 \134\134s
+%output %0 las
+%output %0 h\134n"\015\012
+%output %0 été ✓ back\134slash\015\012$ 
+%begin 1796150892 319 1
+%end 1796150892 319 1
+%layout-change @0 a87d,100x30,0,0,0 a87d,100x30,0,0,0 *
+%output %0 \015\033[K$ 
+%begin 1796150892 320 1
+$ printf 'plain \033[31mred\033[0m tab\there\n'
+plain [31mred[39m tab	here
+$ printf "\303\251t\303\251 \342\234\223 back\\slash\n"
+été ✓ back\slash
+$
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+%end 1796150892 320 1
+%begin 1796150893 321 1
+spike 100x30
+%end 1796150893 321 1
+%begin 1796150893 322 1
+%end 1796150893 322 1
+%exit
