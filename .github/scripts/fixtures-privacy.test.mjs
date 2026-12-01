@@ -38,6 +38,17 @@ test('no fixture contains personal paths, handles or identifiers', () => {
   }
 });
 
+// Paths under the placeholder home must be generic, never the capture machine's folder layout.
+const ALLOWED_EXAMPLE_PATHS = /^\/Users\/example(\/?$|\/(demo-project|capture|\.claude|\.codex)(\/|$))/;
+
+test('placeholder-home paths use only generic fixture locations', () => {
+  for (const file of textFiles) {
+    for (const [found] of readFileSync(file, 'utf8').matchAll(/\/Users\/example[^\s"'\\;`…<>),]*/g)) {
+      assert.match(found, ALLOWED_EXAMPLE_PATHS, `${relative(file)} contains a local folder layout: ${found}`);
+    }
+  }
+});
+
 test('account and organisation identifiers are zeroed under every sensitive key', () => {
   for (const file of files.filter((f) => /\.jsonl?$/.test(f))) {
     readFileSync(file, 'utf8').trimEnd().split('\n').forEach((line, index) => {

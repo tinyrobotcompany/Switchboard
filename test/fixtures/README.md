@@ -27,13 +27,15 @@ tested against the same tree.
 ```sh
 node .github/scripts/sanitise-fixtures.mjs --home "$HOME" \
   --map "<scratch project>=/Users/example/demo-project" \
+  --map "<capture folder>=/Users/example/capture" \
   --map "<claude project folder>=/Users/example/.claude/projects/-Users-example-demo-project" \
   --max 600 \
   --shallow attachment,api-request-shape,api-request,api-request-blob,data-flow-records,response_item/additional_tools,world_state,response_item/compaction \
   <original.jsonl> <fixture.jsonl>
 ```
 
-- Home-directory paths and the matching Claude project-folder names become `/Users/example/…`.
+- Home-directory paths and the matching Claude project-folder names become `/Users/example/…`. Only
+  generic locations remain (`demo-project`, `capture`, `.claude`, `.codex`); the privacy test enforces this.
 - E-mail addresses become `demo@example.com`. Account and organisation ids are zeroed.
 - Strings longer than 600 characters (system prompts, instructions) become `[elided N characters]`.
 - Line types Switchboard ignores (`--shallow`) keep only their top-level plain fields, so the parsers
