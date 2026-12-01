@@ -48,8 +48,8 @@ behaviour in a fixture repository and a linked worktree.
 | `pr-checks.yaml` | PR to `main`: opened, edited, synchronize, reopened | `Branch Name`, `PR Title (Conventional Commits)` | both |
 | `ci.yaml` | PR to `main` (opened, synchronize, reopened), push to `main` | `CI Required` (changeset check + `scripts/test.sh`) | yes |
 | `security-audit.yaml` | PR to `main`, push to `main`, Mondays 05:23 UTC | `Security Scan`, `CodeQL`, `Security Audit Required` (aggregate) | aggregate only |
-| `codex-pr-review.yaml` (follow-up PR) | `pull_request_target`: opened, synchronize, reopened, ready_for_review | `Codex Review` | yes |
-| `ensure-codex-ruleset.yaml` (follow-up PR) | push to `main` (manual dispatch only with Simon's permission) | not on PRs | — |
+| `codex-pr-review.yaml` | `pull_request_target`: opened, synchronize, reopened, ready_for_review | `Codex Review` | yes |
+| `ensure-codex-ruleset.yaml` | push to `main` (manual dispatch only with Simon's permission) | not on PRs | — |
 | `release.yml` | `workflow_run` after `CI` succeeds on a push to `main` | not on PRs | — |
 
 **Expected on a typical PR: 7 visible checks** (budget: 8, never more than 10). The ruleset requires
@@ -63,7 +63,7 @@ exactly five: `Branch Name`, `PR Title (Conventional Commits)`, `CI Required`,
 
 ## Codex review
 
-Added by the follow-up pull request (kept separate so each diff stays under the review limit). One `Codex Review` check, from `.github/workflows/codex-pr-review.yaml` with
+One `Codex Review` check, from `.github/workflows/codex-pr-review.yaml` with
 `.github/scripts/codex-pr-review*.mjs` and the rubrics in `.github/review-rubrics/` (reused from
 `tinyrobotcompany/Tempo` at `9ed2932`). It runs on `pull_request_target` with the **base** commit's
 scripts and treats the PR diff as data, so PR code never runs with secrets. Critical or high findings,
@@ -113,8 +113,8 @@ Environments.
 |---|---|
 | Hook and `scripts/test.sh` | Active once `setup-hooks.sh` has run. Proven by `git-hook.test.sh` |
 | PR checks, CI, security audit | Take effect when this bootstrap PR merges (workflows run from `main`) |
-| Codex review | Arrives in the follow-up PR. Installed by it. Live review is unverified until `OPENAI_API_KEY` is set and a PR runs against a `main` that contains the workflow |
-| Ruleset on `main` | Arrives in the follow-up PR. Then pending: needs `REPO_ADMIN_TOKEN`. Rulesets on private repositories also depend on the organisation's GitHub plan |
+| Codex review | Installed. Live review is unverified until `OPENAI_API_KEY` is set and a PR runs against a `main` that contains the workflow |
+| Ruleset on `main` | Pending: needs `REPO_ADMIN_TOKEN`. Rulesets on private repositories also depend on the organisation's GitHub plan |
 | Releases | Tested in fixtures. Live publication follows the first merge with a changeset |
 
 ## Troubleshooting
