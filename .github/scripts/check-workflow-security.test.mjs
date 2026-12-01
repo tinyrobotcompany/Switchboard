@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -110,4 +110,18 @@ test('every repository workflow stays exempt when Dependabot bumps all its pins'
     assert.notEqual(normalized(original), null, `${file} cannot be parsed`);
     assert.equal(normalized(bumped), normalized(original), `${file}: a pin-only bump must be recognised`);
   }
+});
+
+test('a job that can write code-scanning results runs no repository code', () => {
+  const text = good.replace('    runs-on: ubuntu-24.04\n', '    runs-on: ubuntu-24.04\n    permissions:\n      security-events: write\n');
+  assert.deepEqual(workflowProblems('x.yaml', text), [
+    'x.yaml job a has security-events: write and runs repository code (run:); move run steps to a read-only job',
+  ]);
+});
+
+test('every repository workflow keeps write-permission jobs free of run steps', () => {
+  const directory = fileURLToPath(new URL('../workflows/', import.meta.url));
+  const problems = readdirSync(directory).filter((file) => /\.ya?ml$/.test(file))
+    .flatMap((file) => workflowProblems(file, readFileSync(path.join(directory, file), 'utf8')));
+  assert.deepEqual(problems, []);
 });

@@ -90,8 +90,10 @@ and never rerun it just to get another attempt.
 | Static analysis | CodeQL `security-extended` for JavaScript/TypeScript and Actions in one job. High-severity or error-level results block |
 
 CodeQL results are uploaded to GitHub code scanning (the **Security** tab, free for public
-repositories) before the gate runs, so blocking findings are visible there too. GitHub then adds its
-own `CodeQL` check, which is why the job is named `CodeQL Analysis`.
+repositories), including findings that block. The CodeQL job has `security-events: write`, so it runs
+only pinned actions, and the high-severity gate runs in the read-only `Security Audit Required` job
+(enforced by `check-workflow-security.mjs`). GitHub adds its own `CodeQL` check for uploaded
+results, which is why the job is named `CodeQL Analysis`.
 
 Every workflow step that uses an action starts with `- uses:`. The workflow check enforces this,
 because the changeset exemption for Dependabot action bumps only recognises that form.
