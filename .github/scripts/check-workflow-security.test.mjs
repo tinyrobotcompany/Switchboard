@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { workflowProblems } from './check-workflow-security.mjs';
+
+const SCRIPT = fileURLToPath(new URL('./check-workflow-security.mjs', import.meta.url));
+const SHA = 'a'.repeat(40);
+
+const good = `name: X
+on: push
+permissions:
+  contents: read
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@${SHA} # v6.0.0
+      - uses: ./.github/actions/local
+      - run: echo "uses: not/an-action@v1"
+`;
+
+test('pinned actions, local actions and top-level permissions pass', () => {
+  assert.deepEqual(workflowProblems('x.yaml', good), []);
+});
+
+test('tag, branch and short-SHA references are reported with their line', () => {
+  const text = good.replace(`actions/checkout@${SHA} # v6.0.0`, 'actions/checkout@v6')
+    + `      - uses: a/b@main\n      - uses: a/c@${SHA.slice(1)}\n      - uses: docker://alpine:3\n`;
+  assert.deepEqual(workflowProblems('x.yaml', text), [
+    'x.yaml:9 action is not pinned to a full commit SHA: actions/checkout@v6',
+    'x.yaml:12 action is not pinned to a full commit SHA: a/b@main',
+    `x.yaml:13 action is not pinned to a full commit SHA: a/c@${SHA.slice(1)}`,
+    'x.yaml:14 action is not pinned to a full commit SHA: docker://alpine:3',
+  ]);
+});
+
+test('a workflow without top-level permissions is reported', () => {
+  const text = good.replace('permissions:\n  contents: read\n', '');
+  assert.deepEqual(workflowProblems('x.yaml', text), ['x.yaml declares no top-level permissions']);
+});
+
+test('write-all and read-all are rejected in favour of explicit scopes', () => {
+  for (const value of ['write-all', 'read-all']) {
+    const text = good.replace('permissions:\n  contents: read\n', `permissions: ${value}\n`);
+    assert.deepEqual(workflowProblems('x.yaml', text), [`x.yaml uses broad permissions: ${value}`]);
+  }
+});
+
+function withWorkflows(files, check) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'switchboard-workflows-'));
+  try {
+    mkdirSync(path.join(dir, 'wf'));
+    for (const [name, text] of Object.entries(files)) writeFileSync(path.join(dir, 'wf', name), text);
+    check(spawnSync(process.execPath, [SCRIPT, path.join(dir, 'wf')], { encoding: 'utf8' }));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('command passes a clean directory and reports the count', () => {
+  withWorkflows({ 'a.yaml': good, 'b.yml': good }, (result) => {
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /2 workflows checked/);
+  });
+});
+
+test('command fails and lists every problem', () => {
+  withWorkflows({ 'a.yaml': good.replace(`@${SHA} # v6.0.0`, '@v6') }, (result) => {
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /a\.yaml:9 action is not pinned/);
+  });
+});
+
+test('command fails when there are no workflows to check', () => {
+  withWorkflows({}, (result) => assert.equal(result.status, 1));
+});

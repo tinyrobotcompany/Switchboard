@@ -1,2 +1,127 @@
 # Switchboard
-Local web dashboard to watch and drive Claude Code and Codex agent sessions
+
+A local web dashboard for following and driving several coding agents at once: Claude Code and
+Codex sessions, their workflow sub-agents, and the points where they wait for you. It runs on your
+own Mac and listens on `127.0.0.1` only.
+
+> **Status:** repository controls only. The application is designed in `docs/adr/` (next PR) and
+> built in later pull requests. Nothing under `src/` exists yet.
+
+## One-time setup (per clone)
+
+Requirements: Node.js 26+, Git, Go (only for the local secret scanner) and tmux (for the app).
+
+```sh
+sh scripts/setup-hooks.sh        # sets the repo-local core.hooksPath=.githooks; safe to repeat
+git config core.hooksPath        # verify in each worktree: prints .githooks
+```
+
+Worktrees live under the ignored `.worktrees/`. Temporary files and tool caches live under the
+ignored `.artifacts/`.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `sh scripts/test.sh` | The single validation entry point: repository script tests, application unit tests and the 80% line-coverage gate. The hook and CI both run it. |
+| `sh scripts/test.sh --staged` | The same, against the staged snapshot (what the pre-commit hook runs). |
+| `sh scripts/security.sh` | Scanner self-test, full-history and staged secret scan, action pins and permissions, dependency audit. |
+| `sh scripts/security.sh secrets\|workflows\|dependencies` | One part of the security command, as the Security Scan job runs it. |
+
+The validation fails when any test fails, when a suite discovers zero tests, or when unit line
+coverage of the application component (`src/`, measured by Node's built-in coverage) is below 80%.
+Repository automation under `.github/scripts/` is tested on every run but is not a coverage-gated
+component.
+
+## Pre-commit hook
+
+`.githooks/pre-commit` is four lines: it runs `sh scripts/test.sh --staged`. That copies the
+**staged** files into a temporary snapshot under `.artifacts/` and validates the snapshot, so an
+unstaged fix cannot hide a broken staged file. It runs on every commit, including docs-only commits.
+If it fails, fix the cause. Never use `--no-verify`. `.github/scripts/git-hook.test.sh` proves this
+behaviour in a fixture repository and a linked worktree.
+
+## Checks on a pull request
+
+| Workflow | Trigger | Visible check(s) | Required |
+|---|---|---|---|
+| `pr-checks.yaml` | PR to `main`: opened, edited, synchronize, reopened | `Branch Name`, `PR Title (Conventional Commits)` | both |
+| `ci.yaml` | PR to `main` (opened, synchronize, reopened), push to `main` | `CI Required` (changeset check + `scripts/test.sh`) | yes |
+| `security-audit.yaml` | PR to `main`, push to `main`, Mondays 05:23 UTC | `Security Scan`, `CodeQL`, `Security Audit Required` (aggregate) | aggregate only |
+| `codex-pr-review.yaml` (follow-up PR) | `pull_request_target`: opened, synchronize, reopened, ready_for_review | `Codex Review` | yes |
+| `ensure-codex-ruleset.yaml` (follow-up PR) | push to `main` (manual dispatch only with Simon's permission) | not on PRs | — |
+| `release.yml` | `workflow_run` after `CI` succeeds on a push to `main` | not on PRs | — |
+
+**Expected on a typical PR: 7 visible checks** (budget: 8, never more than 10). The ruleset requires
+exactly five: `Branch Name`, `PR Title (Conventional Commits)`, `CI Required`,
+`Security Audit Required`, `Codex Review` (`.github/required-checks.json`).
+
+- Branch names: `^(feature|feat|fix|chore|docs|refactor|test|ci)/[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)?$` (Dependabot branches are allowed).
+- PR titles: Conventional Commits, `<type>[(scope)][!]: <description>`, at most 100 characters.
+- Feature-branch pushes without a PR are validated by the pre-commit hook. CI runs on the PR, so
+  each check name appears once per head commit.
+
+## Codex review
+
+Added by the follow-up pull request (kept separate so each diff stays under the review limit). One `Codex Review` check, from `.github/workflows/codex-pr-review.yaml` with
+`.github/scripts/codex-pr-review*.mjs` and the rubrics in `.github/review-rubrics/` (reused from
+`tinyrobotcompany/Tempo` at `9ed2932`). It runs on `pull_request_target` with the **base** commit's
+scripts and treats the PR diff as data, so PR code never runs with secrets. Critical or high findings,
+a missing key, an API error, malformed output or a diff over `CODEX_REVIEW_DIFF_MAX` (120,000
+characters) all fail the check. Every push triggers a paid review, so push once when the work is ready,
+and never rerun it just to get another attempt.
+
+## Security scans
+
+| Step | Tool |
+|---|---|
+| Secrets (full history, plus staged locally) | gitleaks v8.24.3, built from commit `107a418…` with project-local Go caches, after a self-test that plants a fake credential generated at runtime |
+| Action pins and workflow permissions | `.github/scripts/check-workflow-security.mjs`: every action pinned to a full SHA, explicit non-broad top-level `permissions:` |
+| Dependencies | `npm audit --audit-level=high` when `package-lock.json` exists. Its absence is reported, not hidden |
+| Static analysis | CodeQL `security-extended` for JavaScript/TypeScript and Actions in one job. High-severity or error-level results block |
+
+CodeQL results are gated in the job and kept as a workflow artifact. They are **not uploaded** to
+GitHub code scanning, because that needs GitHub Advanced Security on a private repository. Turning it
+on is an owner decision.
+
+## Changesets and releases
+
+Every PR touching a releasable path adds `.changeset/<name>.md` (format in
+`.changeset/README.md`). Docs-only and action-pin-only PRs are exempt. After `CI` passes on a push to
+`main`, `release.yml` runs `.github/scripts/release-plan.mjs` against **that exact commit**. It
+computes the next version from the changesets added since the last reachable `v*` tag, tags the commit
+`vX.Y.Z` and publishes a GitHub Release whose body is every pending note, grouped by major/minor/patch.
+A retry after tagging but before publication reuses the same tag and notes. A checkout that isn't the
+validated commit, or a version tag already on another commit, fails the release.
+
+## Deployment
+
+None. Switchboard is a local tool and is not deployed anywhere. No Azure resources, no GitHub
+Environments.
+
+## Secrets and variables (names only)
+
+| Name | Kind | Used by |
+|---|---|---|
+| `OPENAI_API_KEY` | Actions secret (also a Dependabot secret, so Dependabot PRs can be reviewed) | `Codex Review` provider step only |
+| `REPO_ADMIN_TOKEN` | Actions secret (fine-grained, repository Administration: write) | `ensure-codex-ruleset.yaml` |
+| `CODEX_REVIEW_MODEL` | Actions variable (optional, default `gpt-5.5`) | `Codex Review` |
+
+## Control status
+
+| Control | State |
+|---|---|
+| Hook and `scripts/test.sh` | Active once `setup-hooks.sh` has run. Proven by `git-hook.test.sh` |
+| PR checks, CI, security audit | Take effect when this bootstrap PR merges (workflows run from `main`) |
+| Codex review | Arrives in the follow-up PR. Installed by it. Live review is unverified until `OPENAI_API_KEY` is set and a PR runs against a `main` that contains the workflow |
+| Ruleset on `main` | Arrives in the follow-up PR. Then pending: needs `REPO_ADMIN_TOKEN`. Rulesets on private repositories also depend on the organisation's GitHub plan |
+| Releases | Tested in fixtures. Live publication follows the first merge with a changeset |
+
+## Troubleshooting
+
+- **Hook does nothing:** run `sh scripts/setup-hooks.sh` and check `git config core.hooksPath`.
+- **"discovered zero tests":** a selected suite found no tests. Add tests, never an empty suite.
+- **Coverage below 80%:** add unit tests for the uncovered lines Node lists. Never exclude files.
+- **Secret scan cannot build gitleaks:** install Go, then rerun. The build cache lives in `.artifacts/tools/`.
+- **Codex Review red:** open that run's log and find the failing step. Fix the cause offline. Don't
+  rerun the paid review to get another attempt.

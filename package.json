@@ -1,0 +1,14 @@
+{
+  "name": "switchboard",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Local web dashboard to watch and drive Claude Code and Codex agent sessions.",
+  "type": "module",
+  "scripts": {
+    "test": "sh scripts/test.sh",
+    "security": "sh scripts/security.sh"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}
