@@ -90,8 +90,11 @@ and never rerun it just to get another attempt.
 | Static analysis | CodeQL `security-extended` for JavaScript/TypeScript and Actions in one job. High-severity or error-level results block |
 
 CodeQL results are gated in the job and kept as a workflow artifact. They are **not uploaded** to
-GitHub code scanning, because that needs GitHub Advanced Security on a private repository. Turning it
-on is an owner decision.
+GitHub code scanning yet. The repository is public, so uploading is free, but GitHub then adds its own
+check named `CodeQL`, which clashes with the job name. Enabling it is a separate, owner-approved change.
+
+Every workflow step that uses an action starts with `- uses:`. The workflow check enforces this,
+because the changeset exemption for Dependabot action bumps only recognises that form.
 
 ## Changesets and releases
 
@@ -121,10 +124,10 @@ Environments.
 | Control | State |
 |---|---|
 | Hook and `scripts/test.sh` | Active once `setup-hooks.sh` has run. Proven by `git-hook.test.sh` |
-| PR checks, CI, security audit | Take effect when this bootstrap PR merges (workflows run from `main`) |
-| Codex review | Installed. Live review is unverified until `OPENAI_API_KEY` is set and a PR runs against a `main` that contains the workflow |
-| Ruleset on `main` | Pending: needs `REPO_ADMIN_TOKEN`. Rulesets on private repositories also depend on the organisation's GitHub plan |
-| Releases | Tested in fixtures. Live publication follows the first merge with a changeset |
+| PR checks, CI, security audit | Active. All green on #1 (head `c16a4e5`). PR runs are cancelled when superseded; `main` runs never are |
+| Codex review | Installed on `main` with `OPENAI_API_KEY` set. Live review is unverified until the next PR runs. Dependabot PRs also need `OPENAI_API_KEY` as a Dependabot secret |
+| Ruleset on `main` | Active ("Switchboard required checks"), read back from `GET /rules/branches/main`: the five required checks (strict), pull request with 0 approvals, no deletion, no force push, no bypass actors. This is the branch protection; classic protection rules are not used alongside it |
+| Releases | Active. `v0.0.1` tagged the #1 merge commit and `v0.0.2` the #2 merge commit, each with its changeset note as the release body |
 
 ## Troubleshooting
 

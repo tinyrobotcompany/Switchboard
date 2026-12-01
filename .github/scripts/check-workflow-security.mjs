@@ -4,6 +4,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { normalized } from './action-version-only.mjs';
 
 const USES = /^\s*(?:-\s+)?uses:\s*([^\s#]+)/;
 const PINNED = /^[\w.-]+\/[\w.\/-]+@[0-9a-f]{40}$/;
@@ -18,6 +19,10 @@ export function workflowProblems(name, text) {
     const reference = match[1].replace(/^["']|["']$/g, '');
     if (reference.startsWith('./')) return;
     if (!PINNED.test(reference)) problems.push(`${name}:${index + 1} action is not pinned to a full commit SHA: ${reference}`);
+    // action-version-only.mjs recognises pin bumps only on "- uses:" lines.
+    if (!/^\s*-\s+uses:/.test(line)) {
+      problems.push(`${name}:${index + 1} put uses: on the first line of its step (- uses: ...) so action bumps are recognised`);
+    }
   });
   const topLevel = lines.findIndex((line) => /^permissions:/.test(line));
   if (topLevel === -1) problems.push(`${name} declares no top-level permissions`);
@@ -27,6 +32,9 @@ export function workflowProblems(name, text) {
     const where = broad[1] ? `${name}:${index + 1}` : name;
     problems.push(`${where} uses broad permissions: ${broad[2]}`);
   });
+  if (normalized(text) === null) {
+    problems.push(`${name} cannot be parsed by action-version-only.mjs (unclosed quote?), so action bumps would need a changeset`);
+  }
   return problems;
 }
 
