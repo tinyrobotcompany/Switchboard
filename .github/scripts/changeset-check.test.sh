@@ -37,6 +37,21 @@ run_check() {
   return "$status"
 }
 
+test_full_clone_without_remote_access_passes() {
+  # CI checks out a private repository with full history but no credentials,
+  # so the check must not fetch when the base ref is already present.
+  local remote checkout
+  remote="$(new_repo_with_main)"
+  echo code >> "$remote/src/a.mjs"
+  printf '%s\n' '---' '"switchboard": patch' '---' 'Note.' > "$remote/.changeset/note.md"
+  git -C "$remote" add .
+  git -C "$remote" commit -q -m 'feature with note'
+  checkout="$(mktemp -d)"
+  git clone -q --no-single-branch --branch feature/test "file://$remote" "$checkout"
+  git -C "$checkout" remote set-url origin "https://invalid.invalid/no-access.git"
+  run_check "$checkout" || fail 'full clone without remote access should pass'
+}
+
 test_docs_only_change_passes() {
   local repo
   repo="$(new_repo_with_main)"
@@ -104,6 +119,7 @@ test_remote_main_advance_preserves_merge_base() {
   run_check "$shallow" || fail 'shallow checkout must recover ancestry before comparison'
 }
 
+test_full_clone_without_remote_access_passes
 test_docs_only_change_passes
 test_releasable_without_changeset_fails
 test_package_manifest_without_changeset_fails
