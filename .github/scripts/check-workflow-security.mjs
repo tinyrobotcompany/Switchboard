@@ -32,6 +32,14 @@ export function workflowProblems(name, text) {
     const where = broad[1] ? `${name}:${index + 1}` : name;
     problems.push(`${where} uses broad permissions: ${broad[2]}`);
   });
+  // A job allowed to write code-scanning results must run only pinned actions,
+  // never repository code that a pull request could change.
+  const jobs = text.split(/^jobs:\s*$/m)[1] ?? '';
+  for (const [, job, body] of jobs.matchAll(/^ {2}([\w-]+):\n((?:(?: {4}.*)?\n)*)/gm)) {
+    if (/^\s+security-events:\s*write\s*$/m.test(body) && /^\s+(?:-\s+)?run:/m.test(body)) {
+      problems.push(`${name} job ${job} has security-events: write and runs repository code (run:); move run steps to a read-only job`);
+    }
+  }
   if (normalized(text) === null) {
     problems.push(`${name} cannot be parsed by action-version-only.mjs (unclosed quote?), so action bumps would need a changeset`);
   }
