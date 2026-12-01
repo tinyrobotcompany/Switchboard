@@ -6,8 +6,16 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const ZERO_ID = '00000000-0000-0000-0000-000000000000';
-const ID_KEYS = new Set(['accountUuid', 'organizationUuid', 'account_uuid', 'organization_uuid', 'creator_account_id', 'creator_user_id']);
+export const ID_KEYS = new Set(['accountUuid', 'organizationUuid', 'account_uuid', 'organization_uuid', 'creator_account_id', 'creator_user_id']);
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+/** Keys under ID_KEYS, at any depth, whose value is not the zero id. */
+export function unzeroedIds(value, key) {
+  if (ID_KEYS.has(key) && value !== ZERO_ID) return [key];
+  if (Array.isArray(value)) return value.flatMap((item) => unzeroedIds(item));
+  if (value && typeof value === 'object') return Object.entries(value).flatMap(([k, v]) => unzeroedIds(v, k));
+  return [];
+}
+
 // Claude Code names a project folder after its path with every other character as "-".
 const slug = (path) => path.replace(/[^A-Za-z0-9]/g, '-');
 
@@ -82,4 +90,4 @@ function main(argv) {
   writeFileSync(files[1], sanitiseJsonl(readFileSync(files[0], 'utf8'), options));
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));
