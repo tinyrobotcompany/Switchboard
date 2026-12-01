@@ -18,6 +18,10 @@ export function workflowProblems(name, text) {
     const reference = match[1].replace(/^["']|["']$/g, '');
     if (reference.startsWith('./')) return;
     if (!PINNED.test(reference)) problems.push(`${name}:${index + 1} action is not pinned to a full commit SHA: ${reference}`);
+    // action-version-only.mjs recognises pin bumps only on "- uses:" lines.
+    if (!/^\s*-\s+uses:/.test(line)) {
+      problems.push(`${name}:${index + 1} put uses: on the first line of its step (- uses: ...) so action bumps are recognised`);
+    }
   });
   const topLevel = lines.findIndex((line) => /^permissions:/.test(line));
   if (topLevel === -1) problems.push(`${name} declares no top-level permissions`);

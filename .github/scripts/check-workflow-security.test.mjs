@@ -83,3 +83,10 @@ test('broad permissions inside a job are reported too', () => {
   const text = good.replace('    runs-on: ubuntu-24.04\n', '    runs-on: ubuntu-24.04\n    permissions: write-all\n');
   assert.deepEqual(workflowProblems('x.yaml', text), ['x.yaml:8 uses broad permissions: write-all']);
 });
+
+test('uses: must open its step, so a pin-only bump stays exempt from changesets', () => {
+  const text = good.replace(`      - uses: actions/checkout@${SHA} # v6.0.0\n`, `      - id: checkout\n        uses: actions/checkout@${SHA} # v6.0.0\n`);
+  assert.deepEqual(workflowProblems('x.yaml', text), [
+    'x.yaml:10 put uses: on the first line of its step (- uses: ...) so action bumps are recognised',
+  ]);
+});

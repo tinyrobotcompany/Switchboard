@@ -11,7 +11,8 @@ permissions:
   contents: read
 concurrency:
   group: security-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Cancel superseded PR runs only. Every main commit gets a complete audit.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   scan:
     name: Security Scan
@@ -50,18 +51,18 @@ jobs:
           languages: javascript-typescript, actions
           queries: security-extended
           build-mode: none
-      # Results are gated here and kept as an artifact. Uploading to code scanning
-      # needs GitHub Advanced Security on a private repository (see README).
-      - id: analyze
-        uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+      # Results are gated here and kept as an artifact (code-scanning upload: see README).
+      # Every step opens with "- uses:" so Dependabot pin bumps need no changeset.
+      - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        id: analyze
         with:
           upload: never
           output: ${{ runner.temp }}/codeql-results
       - name: Block high-severity findings
         run: node .github/scripts/check-security-results.mjs "$RUNNER_TEMP/codeql-results"
-      - name: Keep SARIF results
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        name: Keep SARIF results
         if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: codeql-sarif-${{ github.sha }}
           path: ${{ runner.temp }}/codeql-results

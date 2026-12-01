@@ -10,7 +10,8 @@ permissions:
   contents: read
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Cancel superseded PR runs only. Every main commit is validated, then released.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   required:
     # One component, so its steps are the whole gate. The same entry point runs
