@@ -368,3 +368,36 @@ test('buildFallbackReviewBody reports Responses API response shape', () => {
   assert.match(fallback, /Reasoning tokens: 5800/);
   assert.equal(isStructurallyValidReviewBody(fallback), true);
 });
+
+test('lock files are cut from the review diff and reported with a checksum', async () => {
+  const { excludeLockFiles } = await import('./codex-pr-review-core.mjs');
+  const { createHash } = await import('node:crypto');
+  const code = 'diff --git a/frontend/app/page.tsx b/frontend/app/page.tsx\n+export default 1\n';
+  const lock = 'diff --git a/frontend/package-lock.json b/frontend/package-lock.json\n+' + 'x'.repeat(50) + '\n';
+  const nuget = 'diff --git a/backend/Switchboard.Api/packages.lock.json b/backend/Switchboard.Api/packages.lock.json\n+{}\n';
+  const lookalike = 'diff --git a/docs/my-package-lock.json.md b/docs/my-package-lock.json.md\n+note\n';
+  const result = excludeLockFiles(code + lock + nuget + lookalike);
+  assert.equal(result.diff, code + lookalike);
+  assert.deepEqual(result.excluded, [
+    { path: 'frontend/package-lock.json', characters: lock.length, sha256: createHash('sha256').update(lock).digest('hex') },
+    { path: 'backend/Switchboard.Api/packages.lock.json', characters: nuget.length, sha256: createHash('sha256').update(nuget).digest('hex') },
+  ]);
+});
+
+test('every common lock file name is recognised, and a diff without lock files is unchanged', async () => {
+  const { excludeLockFiles } = await import('./codex-pr-review-core.mjs');
+  for (const name of ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'packages.lock.json']) {
+    const section = `diff --git a/x/${name} b/x/${name}\n+a\n`;
+    assert.equal(excludeLockFiles(section).excluded.length, 1, name);
+  }
+  const plain = 'diff --git a/a.js b/a.js\n+1\n';
+  assert.deepEqual(excludeLockFiles(plain), { diff: plain, excluded: [] });
+  assert.deepEqual(excludeLockFiles('no headers at all'), { diff: 'no headers at all', excluded: [] });
+});
+
+test('skipped lock files are listed for the reader, and nothing is added when none were skipped', async () => {
+  const { renderSkippedLockFiles } = await import('./codex-pr-review-core.mjs');
+  assert.equal(renderSkippedLockFiles([]), '');
+  assert.equal(renderSkippedLockFiles([{ path: 'frontend/package-lock.json', characters: 233332, sha256: 'ab'.repeat(32) }]),
+    '\n\n### Lock files not sent for review\n\nDependency risk is covered by the security audit (npm audit, dotnet vulnerable-package check) and Dependabot.\n\n- `frontend/package-lock.json`: 233332 characters of diff, SHA-256 `' + 'ab'.repeat(32) + '`');
+});

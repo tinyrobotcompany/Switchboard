@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { createHash } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
@@ -8,6 +9,36 @@ const RUBRIC_FILE_MAP = {
   cleanCode: 'clean-code.md',
   cleanArchitecture: 'clean-architecture.md',
 };
+
+// Generated dependency lock files are not sent for review: one can exceed the review
+// limit on its own and cannot be split (ADR-0006). Dependency risk is covered by the
+// security audit and Dependabot instead.
+const LOCK_FILE_NAMES = new Set(['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'packages.lock.json']);
+
+/** Splits a unified diff into per-file sections, removing lock files. */
+export function excludeLockFiles(diff) {
+  const starts = [...diff.matchAll(/^diff --git a\/(\S+) b\/(\S+)$/gm)];
+  if (starts.length === 0) return { diff, excluded: [] };
+  const kept = [diff.slice(0, starts[0].index)];
+  const excluded = [];
+  starts.forEach((match, i) => {
+    const section = diff.slice(match.index, i + 1 < starts.length ? starts[i + 1].index : diff.length);
+    const filePath = match[2];
+    if (LOCK_FILE_NAMES.has(path.posix.basename(filePath))) {
+      excluded.push({ path: filePath, characters: section.length, sha256: createHash('sha256').update(section).digest('hex') });
+    } else {
+      kept.push(section);
+    }
+  });
+  return { diff: kept.join(''), excluded };
+}
+
+/** Markdown listing the lock files that were not sent for review. */
+export function renderSkippedLockFiles(excluded) {
+  if (excluded.length === 0) return '';
+  const lines = excluded.map((f) => `- \`${f.path}\`: ${f.characters} characters of diff, SHA-256 \`${f.sha256}\``);
+  return `\n\n### Lock files not sent for review\n\nDependency risk is covered by the security audit (npm audit, dotnet vulnerable-package check) and Dependabot.\n\n${lines.join('\n')}`;
+}
 
 export function isDependabotPr(pr, actor = '') {
   const author = pr?.user?.login || '';
