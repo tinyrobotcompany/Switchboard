@@ -1,5 +1,14 @@
 # Switchboard
 
+[![CI](https://github.com/tinyrobotcompany/Switchboard/actions/workflows/ci.yaml/badge.svg?branch=main&event=push)](https://github.com/tinyrobotcompany/Switchboard/actions/workflows/ci.yaml?query=branch%3Amain)
+[![Security Audit](https://github.com/tinyrobotcompany/Switchboard/actions/workflows/security-audit.yaml/badge.svg?branch=main&event=push)](https://github.com/tinyrobotcompany/Switchboard/actions/workflows/security-audit.yaml?query=branch%3Amain)
+[![Release](https://github.com/tinyrobotcompany/Switchboard/actions/workflows/release.yml/badge.svg)](https://github.com/tinyrobotcompany/Switchboard/actions/workflows/release.yml)
+[![Latest release](https://img.shields.io/github/v/release/tinyrobotcompany/Switchboard?sort=semver)](https://github.com/tinyrobotcompany/Switchboard/releases)
+[![Node.js](https://img.shields.io/badge/node-%3E%3D26-339933?logo=nodedotjs&logoColor=white)](package.json)
+[![Coverage gate](https://img.shields.io/badge/unit%20coverage%20gate-80%25-informational)](scripts/test.sh)
+[![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-fe5196?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org)
+[![Dependabot](https://img.shields.io/badge/Dependabot-enabled-025e8c?logo=dependabot)](.github/dependabot.yml)
+
 A local web dashboard for following and driving several coding agents at once: Claude Code and
 Codex sessions, their workflow sub-agents, and the points where they wait for you. It runs on your
 own Mac and listens on `127.0.0.1` only.
