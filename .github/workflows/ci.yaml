@@ -1,0 +1,32 @@
+name: CI
+# Release runs on workflow_run of this workflow's name; keep it stable.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  required:
+    # One component, so its steps are the whole gate. The same entry point runs
+    # in the pre-commit hook. Each step name says what failed.
+    name: CI Required
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Changeset check
+        run: bash .github/scripts/changeset-check.sh
+      - name: Repository script tests, unit tests and 80% coverage gate
+        run: sh scripts/test.sh

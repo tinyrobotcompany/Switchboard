@@ -1,0 +1,31 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      # Routine updates share one PR, including all coupled CodeQL steps.
+      github-actions:
+        applies-to: version-updates
+        patterns: ["*"]
+      # Security updates stay separate from the monthly routine update.
+      github-actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      npm:
+        applies-to: version-updates
+        patterns: ["*"]
