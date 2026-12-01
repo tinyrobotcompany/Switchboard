@@ -1,0 +1,44 @@
+# Session fixtures
+
+Real output from Claude Code, captured on 2026-12-01 for the SWB-030 spike (#27) and
+sanitised. Parsers are tested against these files, never against live agents (PRD §6, ADR-0003).
+`.github/scripts/fixtures-privacy.test.mjs` checks every file here on every commit.
+
+## Provenance
+
+The sessions were **purpose-made**: harmless prompts in a scratch Git project (`alpha.txt`,
+`beta.txt`, branch `feature/demo-branch`). Nothing here comes from real project work.
+
+| Fixture | Produced by | Version |
+|---|---|---|
+| `claude/projects/-Users-example-demo-project/<session>.jsonl` | `claude -p … --model haiku --setting-sources project` with one sub-agent call and a denied tool | Claude Code 2.1.333 |
+| `claude/projects/…/<session>/subagents/agent-*.jsonl` and `.meta.json` | The same run's general-purpose sub-agent | Claude Code 2.1.333 |
+| `claude/hooks/headless-2.1.333.jsonl` | The same run, with hooks passed only through `--settings` JSON (no settings file changed). Each hook ran `cat >> hooks.jsonl` | Claude Code 2.1.333 |
+
+The directory layout mirrors `~/.claude/projects`, so file discovery can be
+tested against the same tree.
+
+## Sanitising
+
+`.github/scripts/sanitise-fixtures.mjs` made each JSON Lines file from the original:
+
+```sh
+node .github/scripts/sanitise-fixtures.mjs --home "$HOME" \
+  --map "<scratch project>=/Users/example/demo-project" \
+  --map "<claude project folder>=/Users/example/.claude/projects/-Users-example-demo-project" \
+  --max 600 \
+  --shallow attachment,api-request-shape,api-request,api-request-blob,data-flow-records,response_item/additional_tools,world_state,response_item/compaction \
+  <original.jsonl> <fixture.jsonl>
+```
+
+- Home-directory paths and the matching Claude project-folder names become `/Users/example/…`.
+- E-mail addresses become `demo@example.com`. Account and organisation ids are zeroed.
+- Strings longer than 600 characters (system prompts, instructions) become `[elided N characters]`.
+- Line types Switchboard ignores (`--shallow`) keep only their top-level plain fields, so the parsers
+  still see every line type that occurs.
+
+## Not covered yet
+
+Codex and tmux fixtures and the spike findings (`docs/spike/session-formats.md`) follow in the next
+pull request. Still unverified: interactive permission prompts and the `Notification` hook, a Claude
+**workflow run**, and Codex sub-agents.
