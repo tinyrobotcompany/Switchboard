@@ -14,8 +14,9 @@ A local web dashboard for following and driving several coding agents at once: C
 Codex sessions, their workflow sub-agents, and the points where they wait for you. It runs on your
 own Mac and listens on `127.0.0.1` only.
 
-> **Status:** repository controls only. The application is designed in `docs/adr/` (next PR) and
-> built in later pull requests. Nothing under `src/` exists yet.
+> **Status:** design (gate G0). What Switchboard must do is in [`docs/PRD.md`](docs/PRD.md), how it is
+> built in [`docs/adr/`](docs/adr/), and the work in the
+> [Switchboard project](https://github.com/orgs/tinyrobotcompany/projects/2). Nothing under `src/` exists yet.
 
 ## One-time setup (per clone)
 
