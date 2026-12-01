@@ -35,13 +35,15 @@ jobs:
         if: ${{ !cancelled() }}
         run: sh scripts/security.sh dependencies
   codeql:
-    name: CodeQL
+    # Not "CodeQL": GitHub adds its own check with that name for uploaded results.
+    name: CodeQL Analysis
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
-      # CodeQL reads workflow-run metadata, which a private repository restricts.
       actions: read
+      # Upload results to the Security tab (free for public repositories).
+      security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,22 +53,34 @@ jobs:
           languages: javascript-typescript, actions
           queries: security-extended
           build-mode: none
-      # Results are gated here and kept as an artifact (code-scanning upload: see README).
+      # This job runs only pinned actions: with security-events: write it must not run
+      # repository code. The high-severity gate runs in the read-only aggregate job.
       # Each step that uses an action opens with its uses key, so pin-only bumps need no changeset.
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         id: analyze
         with:
           upload: never
           output: ${{ runner.temp }}/codeql-results
-      - name: Block high-severity findings
-        run: node .github/scripts/check-security-results.mjs "$RUNNER_TEMP/codeql-results"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        name: Keep SARIF results
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        name: Upload JavaScript/TypeScript results
         if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
         with:
-          name: codeql-sarif-${{ github.sha }}
+          sarif_file: ${{ runner.temp }}/codeql-results/javascript.sarif
+          category: /language:javascript-typescript
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        name: Upload GitHub Actions results
+        if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
+        with:
+          sarif_file: ${{ runner.temp }}/codeql-results/actions.sarif
+          category: /language:actions
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        name: Hand results to the gate
+        if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
+        with:
+          name: codeql-sarif
           path: ${{ runner.temp }}/codeql-results
-          retention-days: 14
+          retention-days: 7
+          if-no-files-found: error
   required:
     name: Security Audit Required
     needs: [scan, codeql]
@@ -81,7 +95,19 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        name: Fetch CodeQL results
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        with:
+          name: codeql-sarif
+          path: ${{ runner.temp }}/codeql-results
+      # Missing results fail here, so the download above may not hide a failure.
+      - name: Block high-severity CodeQL findings
+        if: ${{ !cancelled() }}
+        run: node .github/scripts/check-security-results.mjs "$RUNNER_TEMP/codeql-results"
       - name: Require every security job
+        if: ${{ !cancelled() }}
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
         run: node .github/scripts/require-jobs.mjs

@@ -57,12 +57,12 @@ behaviour in a fixture repository and a linked worktree.
 |---|---|---|---|
 | `pr-checks.yaml` | PR to `main`: opened, edited, synchronize, reopened | `Branch Name`, `PR Title (Conventional Commits)` | both |
 | `ci.yaml` | PR to `main` (opened, synchronize, reopened), push to `main` | `CI Required` (changeset check + `scripts/test.sh`) | yes |
-| `security-audit.yaml` | PR to `main`, push to `main`, Mondays 05:23 UTC | `Security Scan`, `CodeQL`, `Security Audit Required` (aggregate) | aggregate only |
+| `security-audit.yaml` | PR to `main`, push to `main`, Mondays 05:23 UTC | `Security Scan`, `CodeQL Analysis`, `Security Audit Required` (aggregate), plus GitHub's own `CodeQL` code-scanning check | aggregate only |
 | `codex-pr-review.yaml` | `pull_request_target`: opened, synchronize, reopened, ready_for_review | `Codex Review` | yes |
 | `ensure-codex-ruleset.yaml` | push to `main` (manual dispatch only with Simon's permission) | not on PRs | — |
 | `release.yml` | `workflow_run` after `CI` succeeds on a push to `main` | not on PRs | — |
 
-**Expected on a typical PR: 7 visible checks** (budget: 8, never more than 10). The ruleset requires
+**Expected on a typical PR: 8 visible checks** (budget: 8, never more than 10), guarded by `.github/scripts/check-budget.test.mjs`. The ruleset requires
 exactly five: `Branch Name`, `PR Title (Conventional Commits)`, `CI Required`,
 `Security Audit Required`, `Codex Review` (`.github/required-checks.json`).
 
@@ -90,9 +90,11 @@ and never rerun it just to get another attempt.
 | Dependencies | `npm audit --audit-level=high` when `package-lock.json` exists. Its absence is reported, not hidden |
 | Static analysis | CodeQL `security-extended` for JavaScript/TypeScript and Actions in one job. High-severity or error-level results block |
 
-CodeQL results are gated in the job and kept as a workflow artifact. They are **not uploaded** to
-GitHub code scanning yet. The repository is public, so uploading is free, but GitHub then adds its own
-check named `CodeQL`, which clashes with the job name. Enabling it is a separate, owner-approved change.
+CodeQL results are uploaded to GitHub code scanning (the **Security** tab, free for public
+repositories), including findings that block. The CodeQL job has `security-events: write`, so it runs
+only pinned actions, and the high-severity gate runs in the read-only `Security Audit Required` job
+(enforced by `check-workflow-security.mjs`). GitHub adds its own `CodeQL` check for uploaded
+results, which is why the job is named `CodeQL Analysis`.
 
 Every workflow step that uses an action starts with `- uses:`. The workflow check enforces this,
 because the changeset exemption for Dependabot action bumps only recognises that form.
