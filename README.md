@@ -8,6 +8,7 @@
 [![Coverage gate](https://img.shields.io/badge/unit%20coverage%20gate-80%25-informational)](scripts/test.sh)
 [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-fe5196?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org)
 [![Dependabot](https://img.shields.io/badge/Dependabot-enabled-025e8c?logo=dependabot)](.github/dependabot.yml)
+[![Licence](https://img.shields.io/github/license/tinyrobotcompany/Switchboard)](LICENSE)
 
 A local web dashboard for following and driving several coding agents at once: Claude Code and
 Codex sessions, their workflow sub-agents, and the points where they wait for you. It runs on your
@@ -137,3 +138,7 @@ Environments.
 - **Secret scan cannot build gitleaks:** install Go, then rerun. The build cache lives in `.artifacts/tools/`.
 - **Codex Review red:** open that run's log and find the failing step. Fix the cause offline. Don't
   rerun the paid review to get another attempt.
+
+## Licence
+
+Switchboard is licensed under the [Apache License 2.0](LICENSE).
