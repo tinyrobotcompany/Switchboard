@@ -64,3 +64,12 @@ test('shallow line types keep top-level scalars and the payload type, eliding ne
   assert.deepEqual(out[1], { type: 'response_item', timestamp: 't', payload: { type: 'additional_tools', elided: true } });
   assert.deepEqual(out[2].message.content[0].text, 'kept');
 });
+
+test('unzeroed identifiers are found under every sensitive key, at any depth', async () => {
+  const { ID_KEYS, unzeroedIds } = await import('./sanitise-fixtures.mjs');
+  assert.deepEqual([...ID_KEYS].sort(), ['accountUuid', 'account_uuid', 'creator_account_id', 'creator_user_id', 'organizationUuid', 'organization_uuid']);
+  const zero = '00000000-0000-0000-0000-000000000000';
+  const value = { account_uuid: 'a', nested: [{ organization_uuid: 'b' }, { accountUuid: zero }], creator_user_id: 'c', other: 'd' };
+  assert.deepEqual(unzeroedIds(value).sort(), ['account_uuid', 'creator_user_id', 'organization_uuid']);
+  assert.deepEqual(unzeroedIds(JSON.parse(sanitiseJsonl(JSON.stringify(value), options))), []);
+});

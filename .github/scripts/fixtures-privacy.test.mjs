@@ -4,6 +4,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { unzeroedIds } from './sanitise-fixtures.mjs';
 
 const ROOT = fileURLToPath(new URL('../../test/fixtures/', import.meta.url));
 const files = (function walk(dir) {
@@ -37,11 +38,11 @@ test('no fixture contains personal paths, handles or identifiers', () => {
   }
 });
 
-test('account and organisation identifiers are zeroed', () => {
-  for (const file of textFiles.filter((f) => /\.jsonl?$/.test(f))) {
-    for (const match of readFileSync(file, 'utf8').matchAll(/"(accountUuid|organizationUuid|creator_account_id|creator_user_id)":"([^"]*)"/g)) {
-      assert.equal(match[2], '00000000-0000-0000-0000-000000000000', `${relative(file)}: ${match[1]} is not zeroed`);
-    }
+test('account and organisation identifiers are zeroed under every sensitive key', () => {
+  for (const file of files.filter((f) => /\.jsonl?$/.test(f))) {
+    readFileSync(file, 'utf8').trimEnd().split('\n').forEach((line, index) => {
+      assert.deepEqual(unzeroedIds(JSON.parse(line)), [], `${relative(file)}:${index + 1} has unzeroed identifiers`);
+    });
   }
 });
 
