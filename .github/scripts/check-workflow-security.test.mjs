@@ -78,3 +78,8 @@ test('command fails and lists every problem', () => {
 test('command fails when there are no workflows to check', () => {
   withWorkflows({}, (result) => assert.equal(result.status, 1));
 });
+
+test('broad permissions inside a job are reported too', () => {
+  const text = good.replace('    runs-on: ubuntu-24.04\n', '    runs-on: ubuntu-24.04\n    permissions: write-all\n');
+  assert.deepEqual(workflowProblems('x.yaml', text), ['x.yaml:8 uses broad permissions: write-all']);
+});

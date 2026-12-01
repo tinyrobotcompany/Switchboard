@@ -42,17 +42,17 @@ git -C "$repo" add .github/scripts/b.test.mjs
 commit "$repo" fixed || fail "corrected staged file should commit"
 
 # An application component below 80% line coverage must fail.
-mkdir -p "$repo/src" "$repo/test"
+mkdir -p "$repo/src" "$repo/test/unit/deep"
 printf 'export function used() { return 1; }\nexport function unused(x) {\n  if (x) return 2;\n  const a = 1;\n  const b = 2;\n  const c = 3;\n  const d = 4;\n  return a + b + c + d;\n}\n' > "$repo/src/m.mjs"
-printf "import test from 'node:test';\nimport { used } from '../src/m.mjs';\ntest('used', () => { used(); });\n" > "$repo/test/m.test.mjs"
+printf "import test from 'node:test';\nimport { used } from '../../../src/m.mjs';\ntest('used', () => { used(); });\n" > "$repo/test/unit/deep/m.test.mjs"
 git -C "$repo" add src test
 if commit "$repo" low-coverage; then fail "coverage below 80% must fail"; fi
-printf "import test from 'node:test';\nimport { used, unused } from '../src/m.mjs';\ntest('all', () => { used(); unused(true); unused(false); });\n" > "$repo/test/m.test.mjs"
+printf "import test from 'node:test';\nimport { used, unused } from '../../../src/m.mjs';\ntest('all', () => { used(); unused(true); unused(false); });\n" > "$repo/test/unit/deep/m.test.mjs"
 git -C "$repo" add test
 commit "$repo" covered || fail "fully covered component should commit"
 
 # An application component whose suite discovers zero tests must fail.
-git -C "$repo" rm -q test/m.test.mjs
+git -C "$repo" rm -q test/unit/deep/m.test.mjs
 if commit "$repo" no-tests; then fail "a component with zero tests must fail"; fi
 git -C "$repo" reset -q --hard
 

@@ -67,9 +67,7 @@ done
 
 # Application component: unit tests with the line-coverage gate.
 if [ -d src ]; then
-  set -- test/*.test.mjs test/**/*.test.mjs
-  found=""
-  for file in "$@"; do [ -e "$file" ] && found="$found $file"; done
+  found="$(find test -name "*.test.mjs" -type f 2>/dev/null | sort | tr "\n" " ")"
   [ -n "$found" ] || { echo "src/ exists but no unit tests were found under test/." >&2; exit 1; }
   # shellcheck disable=SC2086
   node_suite "Application unit tests (coverage >= ${COVERAGE_MIN}%)" \

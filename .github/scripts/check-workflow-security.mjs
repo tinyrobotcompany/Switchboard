@@ -19,12 +19,14 @@ export function workflowProblems(name, text) {
     if (reference.startsWith('./')) return;
     if (!PINNED.test(reference)) problems.push(`${name}:${index + 1} action is not pinned to a full commit SHA: ${reference}`);
   });
-  const permissions = lines.find((line) => /^permissions:/.test(line));
-  if (!permissions) problems.push(`${name} declares no top-level permissions`);
-  else {
-    const broad = /^permissions:\s*(write-all|read-all)\s*$/.exec(permissions);
-    if (broad) problems.push(`${name} uses broad permissions: ${broad[1]}`);
-  }
+  const topLevel = lines.findIndex((line) => /^permissions:/.test(line));
+  if (topLevel === -1) problems.push(`${name} declares no top-level permissions`);
+  lines.forEach((line, index) => {
+    const broad = /^(\s*)permissions:\s*(write-all|read-all)\s*$/.exec(line);
+    if (!broad) return;
+    const where = broad[1] ? `${name}:${index + 1}` : name;
+    problems.push(`${where} uses broad permissions: ${broad[2]}`);
+  });
   return problems;
 }
 
