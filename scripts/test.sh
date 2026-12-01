@@ -3,7 +3,8 @@
 #   sh scripts/test.sh            validate this checkout
 #   sh scripts/test.sh --staged   validate the staged snapshot (used by the hook)
 # Fails when any test fails, when a suite or test project discovers zero tests, or
-# when unit line coverage of a backend project is below 80% (ADR-0006).
+# when unit line coverage of a backend project or of the frontend app is below 80%
+# (ADR-0006).
 set -eu
 
 COVERAGE_MIN=80
@@ -92,6 +93,25 @@ if [ -d backend ]; then
 else
   echo ""
   echo "== Backend: no backend/ yet."
+fi
+
+# Frontend (Next.js, ADR-0006): install from the lock file, lint, build the static
+# export, then run Vitest once with its 80% line-coverage threshold (vitest.config.mts).
+# Vitest itself fails when it finds no test files.
+if [ -d frontend ]; then
+  echo ""
+  echo "== Frontend (Next.js): lint, static export build, tests and ${COVERAGE_MIN}% line coverage"
+  command -v npm >/dev/null 2>&1 || { echo "npm is required (see README)." >&2; exit 1; }
+  npm_config_cache="$CACHE/npm" npm_config_update_notifier=false npm_config_fund=false
+  export npm_config_cache npm_config_update_notifier npm_config_fund
+  npm --prefix frontend ci
+  npm --prefix frontend run lint
+  npm --prefix frontend run build
+  [ -f frontend/out/index.html ] || { echo "Frontend: the build wrote no out/index.html (static export)." >&2; exit 1; }
+  (cd frontend && npx --no-install vitest run --coverage)
+else
+  echo ""
+  echo "== Frontend: no frontend/ yet."
 fi
 
 echo ""

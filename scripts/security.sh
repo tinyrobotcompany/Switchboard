@@ -69,6 +69,11 @@ dependencies() {
   else
     echo "Dependency audit: no root package-lock.json, so no root npm dependencies to audit."
   fi
+  if [ -f frontend/package-lock.json ]; then
+    npm audit --audit-level=high --prefix frontend
+  else
+    echo "Dependency audit: no frontend/package-lock.json, so no frontend npm dependencies to audit."
+  fi
   if [ -d backend ]; then
     command -v dotnet >/dev/null 2>&1 || { echo "dotnet is required to audit backend packages." >&2; exit 1; }
     DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 NUGET_PACKAGES="$tools/nuget"
