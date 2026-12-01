@@ -80,6 +80,25 @@ describes.** Nothing in its structure is invented here.
   wiring. Rejected in favour of the documented Next.js setup.
 - **A desktop app (Electron, Tauri, SwiftUI).** Rejected: a browser tab is enough (Simon).
 
+**Decisions taken during scaffolding (Simon, 2026-12-01):**
+
+- **No Cache Components.** `create-next-app --yes` (Next.js 16.4.6) generates `cacheComponents: true` and
+  `partialPrefetching: true`. With `output: 'export'` the build fails ("PPR cannot be enabled in export
+  mode"). Both settings are removed from the generated `next.config.ts`, and the static export stays.
+  This is the only change to the generated configuration.
+- **Node types match the installed Node.** The generated `"@types/node": "^20"` is replaced by `^26`,
+  matching the Node.js 26 that Switchboard is built and run with. The latest Vitest, as the official
+  guide installs it, then resolves.
+- **Backend tests use xunit v2 on VSTest.** xunit.v3 runs on Microsoft.Testing.Platform, where the
+  standard coverlet command (`dotnet test … /p:CollectCoverage=true /p:Threshold=80`) is not supported.
+- **No extra folders in `backend/`.** The layer-direction test helper is kept inside each test project,
+  not in a shared folder.
+- **Lock files are excluded from the Codex review input.** `frontend/package-lock.json` (about 233,000
+  characters) alone exceeds the 120,000-character review limit, and one file cannot be split. The
+  review skips lock files and lists each skipped file with its SHA-256, so the reviewer and Simon see
+  exactly what was left out. Dependency risk stays covered by `npm audit`, `dotnet list package
+  --vulnerable` and Dependabot. The limit itself is unchanged.
+
 ## Consequences
 
 - Positive:
