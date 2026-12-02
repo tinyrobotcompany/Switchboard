@@ -428,4 +428,12 @@ public sealed class CodexRolloutReaderTests
     [InlineData("function_call_output")]
     public void A_tool_output_without_its_output_is_unrecognised(string type) =>
         Assert.IsType<UnrecognisedLine>(PayloadOf(ResponseItem($$"""{"type":"{{type}}","call_id":"c1"}""")));
+
+    [Theory]
+    [InlineData("""{"content_item_metadata":{}}""")]
+    [InlineData("""{"content_item_metadata":"x"}""")]
+    [InlineData(""""x"""")]
+    public void Malformed_provenance_is_unrecognised_not_guessed(string passthrough) =>
+        Assert.IsType<UnrecognisedLine>(PayloadOf(ResponseItem(
+            $$"""{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}],"internal_chat_message_metadata_passthrough":{{passthrough}}}""")));
 }

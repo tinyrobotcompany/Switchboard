@@ -49,11 +49,33 @@ internal static class Messages
         return parts;
     }
 
-    /// <summary>Who supplied each content part, when the log says so.</summary>
-    private static List<string?>? Provenance(JsonElement message) =>
-        LineFields.Find(message, "internal_chat_message_metadata_passthrough") is { } metadata
-        && LineFields.Find(metadata, "content_item_metadata") is { ValueKind: JsonValueKind.Array } items
-            ? [.. items.EnumerateArray().Select(item =>
-                LineFields.Find(item, "provenance") is { } provenance ? LineFields.Text(provenance, "type", "provenance") : null)]
-            : null;
+    /// <summary>
+    /// Who supplied each content part, or null when the log does not say. Metadata that is present but has the
+    /// wrong shape makes the line unreadable rather than falling back to guessing from the text.
+    /// </summary>
+    private static List<string?>? Provenance(JsonElement message)
+    {
+        if (LineFields.Find(message, "internal_chat_message_metadata_passthrough") is not { } metadata)
+        {
+            return null;
+        }
+
+        if (metadata.ValueKind != JsonValueKind.Object)
+        {
+            throw new UnreadableLineException("The message metadata is not an object.");
+        }
+
+        if (LineFields.Find(metadata, "content_item_metadata") is not { } items)
+        {
+            return null;
+        }
+
+        if (items.ValueKind != JsonValueKind.Array)
+        {
+            throw new UnreadableLineException("The message content_item_metadata is not a list.");
+        }
+
+        return [.. items.EnumerateArray().Select(item =>
+            LineFields.Find(item, "provenance") is { } provenance ? LineFields.Text(provenance, "type", "provenance") : null)];
+    }
 }
