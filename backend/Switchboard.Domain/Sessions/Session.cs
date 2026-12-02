@@ -51,14 +51,19 @@ public sealed class Session : Activity
                 Title = title.Title;
                 return;
             case PullRequestOpened pr:
-                if (!pullRequests.Any(p => p.Url == pr.Url))
+                if (!pullRequests.Any(p => p.IsSameAs(pr.Url)))
                 {
                     pullRequests.Add(new PullRequest(pr.Number, pr.Url));
                 }
 
                 return;
             case ReportReceived report:
-                reports.Add(new Report(e.AgentId, e.Timestamp, [.. report.Fields]));
+                reports.Add(new Report(e.AgentId, e.Timestamp, report.Fields));
+                if (e.AgentId is not null)
+                {
+                    AgentFor(e.AgentId).Touch(e.Timestamp);
+                }
+
                 return;
         }
 

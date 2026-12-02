@@ -51,4 +51,47 @@ public sealed class SessionEventTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new TokenUsage(-1, 0, 0, 0, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => new TokenUsage(0, 0, 0, 0, -1));
     }
+
+    public static TheoryData<string, Func<object>> InvalidPayloads => new()
+    {
+        { "blank working directory", () => new SessionStarted(AgentKind.Codex, " ", null) },
+        { "unknown agent kind", () => new SessionStarted((AgentKind)99, "/x", null) },
+        { "null working directory", () => new LocationChanged(null!, null) },
+        { "blank model", () => new ModelChanged("") },
+        { "blank title", () => new TitleChanged(" ") },
+        { "null message", () => new MessageAdded(MessageRole.User, null!) },
+        { "unknown role", () => new MessageAdded((MessageRole)9, "x") },
+        { "blank tool call id", () => new ToolCallStarted("", "Bash", "x") },
+        { "blank tool name", () => new ToolCallStarted("c", " ", "x") },
+        { "null tool summary", () => new ToolCallStarted("c", "Bash", null!) },
+        { "blank finished call id", () => new ToolCallFinished("", false) },
+        { "null token usage", () => new TokensUsed(null!) },
+        { "null sub-agent description", () => new SubAgentStarted(null!, null, null, null, null, null) },
+        { "unknown attention", () => new AttentionRaised((AttentionKind)42, null) },
+        { "null report fields", () => new ReportReceived(null!) },
+        { "null report field", () => new ReportReceived([null!]) },
+        { "blank report field name", () => new ReportField(" ", "x") },
+        { "null report field value", () => new ReportField("AGENT", null!) },
+        { "PR number zero", () => new PullRequestOpened(0, "https://github.com/o/r/pull/1") },
+        { "blank PR url", () => new PullRequestOpened(1, "") },
+        { "blank ignored type", () => new IgnoredLine("") },
+        { "blank unrecognised reason", () => new UnrecognisedLine(" ") },
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidPayloads))]
+    public void Payloads_refuse_missing_or_invalid_values(string because, Func<object> create)
+    {
+        var error = Record.Exception(create);
+        Assert.True(error is ArgumentException, because);
+    }
+
+    [Fact]
+    public void Empty_text_is_allowed_where_logs_produce_it()
+    {
+        Assert.Equal("", new MessageAdded(MessageRole.Assistant, "").Text);
+        Assert.Equal("", new ToolCallStarted("c", "Bash", "").Summary);
+        Assert.Equal("", new SubAgentStarted("", null, null, null, null, null).Description);
+        Assert.Equal("", new ReportField("Changes", "").Value);
+    }
 }

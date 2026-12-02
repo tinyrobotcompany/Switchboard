@@ -224,6 +224,26 @@ public sealed class SessionTests
     }
 
     [Fact]
+    public void A_sub_agent_report_counts_as_its_activity()
+    {
+        var session = Started();
+        session.Apply(Ev(new ReportReceived([new ReportField("AGENT", "x")]), 9, "a1"));
+        var agent = Assert.Single(session.Agents);
+        Assert.Equal("a1", agent.Id);
+        Assert.Equal(T0.AddSeconds(9), agent.LastActivityAt);
+    }
+
+    [Fact]
+    public void A_pull_request_written_another_way_is_still_listed_once()
+    {
+        var session = Started();
+        session.Apply(Ev(new PullRequestOpened(64, "https://github.com/o/r/pull/64")));
+        session.Apply(Ev(new PullRequestOpened(64, "https://GitHub.com/o/r/pull/64/")));
+        session.Apply(Ev(new PullRequestOpened(64, "https://github.com/o/other/pull/64")));
+        Assert.Equal(2, session.PullRequests.Count);
+    }
+
+    [Fact]
     public void Pull_requests_are_listed_once_each()
     {
         var session = Started();

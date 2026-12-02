@@ -29,8 +29,8 @@ A `SessionEvent` is an envelope around one payload:
 | `subAgentStarted` (`description`, `agentType`, `model`, `parentAgentId`, `workflowRunId`, `workflowPhase`) | Describes a sub-agent. Needs `agentId`. May arrive after its first activity. |
 | `subAgentFinished` | Marks the sub-agent finished; clears its tool and attention. Needs `agentId`. |
 | `attentionRaised` (`kind`, `detail`) | Sets attention (PRD OBS-06). |
-| `reportReceived` (`fields`) | Keeps a return-format report word for word, with its agent (PRD OBS-05). |
-| `pullRequestOpened` (`number`, `url`) | Lists the PR once. |
+| `reportReceived` (`fields`) | Keeps a return-format report word for word, with its agent (PRD OBS-05). Counts as that sub-agent's activity. |
+| `pullRequestOpened` (`number`, `url`) | Lists the PR once; URLs differing only in letter case or a trailing slash are the same PR. |
 | `ignoredLine` (`lineType`) | A known line type Switchboard does not use. Counted. |
 | `unrecognisedLine` (`reason`) | A line the reader could not interpret. Counted; the latest 50 are kept with their raw line. |
 
@@ -44,6 +44,10 @@ Rules:
 - Attention kinds: `permissionPrompt`, `workflowLaunchPrompt`, `questionToSimon`,
   `largeWorkflowWarning`, `error`, `finished`. `needsAttention` is true when the session has any
   attention, or a sub-agent has one other than `finished`.
+- Payloads refuse missing values when they are created: identifiers, names, directories, models, titles,
+  PR URLs and reasons must not be blank, enum values must be known, and texts (message, tool summary,
+  report value, sub-agent description) may be empty but not missing. A reader that cannot build a valid
+  payload emits `unrecognisedLine` instead.
 - Events for another session are refused (an argument error in the reader, not a log problem).
 
 ## Browser JSON

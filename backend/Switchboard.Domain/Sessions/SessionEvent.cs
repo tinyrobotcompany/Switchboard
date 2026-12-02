@@ -39,24 +39,53 @@ public sealed record SessionEvent
 public abstract record EventPayload;
 
 /// <summary>The session (or sub-agent) began in a working directory.</summary>
-public sealed record SessionStarted(AgentKind Kind, string WorkingDirectory, string? GitBranch) : EventPayload;
+public sealed record SessionStarted(AgentKind Kind, string WorkingDirectory, string? GitBranch) : EventPayload
+{
+    public AgentKind Kind { get; } = Guard.Defined(Kind, nameof(Kind));
+    public string WorkingDirectory { get; } = Guard.Text(WorkingDirectory, nameof(WorkingDirectory));
+}
 
 /// <summary>The working directory or Git branch changed.</summary>
-public sealed record LocationChanged(string WorkingDirectory, string? GitBranch) : EventPayload;
+public sealed record LocationChanged(string WorkingDirectory, string? GitBranch) : EventPayload
+{
+    public string WorkingDirectory { get; } = Guard.Text(WorkingDirectory, nameof(WorkingDirectory));
+}
 
-public sealed record ModelChanged(string Model) : EventPayload;
+public sealed record ModelChanged(string Model) : EventPayload
+{
+    public string Model { get; } = Guard.Text(Model, nameof(Model));
+}
 
-public sealed record TitleChanged(string Title) : EventPayload;
+public sealed record TitleChanged(string Title) : EventPayload
+{
+    public string Title { get; } = Guard.Text(Title, nameof(Title));
+}
 
-public sealed record MessageAdded(MessageRole Role, string Text) : EventPayload;
+/// <summary>A message. Its text may be empty, as logs sometimes record.</summary>
+public sealed record MessageAdded(MessageRole Role, string Text) : EventPayload
+{
+    public MessageRole Role { get; } = Guard.Defined(Role, nameof(Role));
+    public string Text { get; } = Guard.NotNull(Text, nameof(Text));
+}
 
 /// <summary>A tool call began. <see cref="Summary"/> is a short, readable form of its input.</summary>
-public sealed record ToolCallStarted(string ToolCallId, string ToolName, string Summary) : EventPayload;
+public sealed record ToolCallStarted(string ToolCallId, string ToolName, string Summary) : EventPayload
+{
+    public string ToolCallId { get; } = Guard.Text(ToolCallId, nameof(ToolCallId));
+    public string ToolName { get; } = Guard.Text(ToolName, nameof(ToolName));
+    public string Summary { get; } = Guard.NotNull(Summary, nameof(Summary));
+}
 
-public sealed record ToolCallFinished(string ToolCallId, bool Failed) : EventPayload;
+public sealed record ToolCallFinished(string ToolCallId, bool Failed) : EventPayload
+{
+    public string ToolCallId { get; } = Guard.Text(ToolCallId, nameof(ToolCallId));
+}
 
 /// <summary>Tokens used since the previous report (an increment, never a running total).</summary>
-public sealed record TokensUsed(TokenUsage Usage) : EventPayload;
+public sealed record TokensUsed(TokenUsage Usage) : EventPayload
+{
+    public TokenUsage Usage { get; } = Usage ?? throw new ArgumentNullException(nameof(Usage));
+}
 
 /// <summary>A sub-agent was described. It may arrive after the sub-agent's first activity.</summary>
 public sealed record SubAgentStarted(
@@ -65,19 +94,40 @@ public sealed record SubAgentStarted(
     string? Model,
     string? ParentAgentId,
     string? WorkflowRunId,
-    string? WorkflowPhase) : EventPayload;
+    string? WorkflowPhase) : EventPayload
+{
+    public string Description { get; } = Guard.NotNull(Description, nameof(Description));
+}
 
 public sealed record SubAgentFinished : EventPayload;
 
-public sealed record AttentionRaised(AttentionKind Kind, string? Detail) : EventPayload;
+public sealed record AttentionRaised(AttentionKind Kind, string? Detail) : EventPayload
+{
+    public AttentionKind Kind { get; } = Guard.Defined(Kind, nameof(Kind));
+}
 
 /// <summary>A return-format report, field by field and word for word (PRD OBS-05).</summary>
-public sealed record ReportReceived(IReadOnlyList<ReportField> Fields) : EventPayload;
+public sealed record ReportReceived(IReadOnlyList<ReportField> Fields) : EventPayload
+{
+    public IReadOnlyList<ReportField> Fields { get; } = Fields is null
+        ? throw new ArgumentNullException(nameof(Fields))
+        : Fields.Contains(null!) ? throw new ArgumentException("A report field is missing.", nameof(Fields)) : [.. Fields];
+}
 
-public sealed record PullRequestOpened(int Number, string Url) : EventPayload;
+public sealed record PullRequestOpened(int Number, string Url) : EventPayload
+{
+    public int Number { get; } = Number > 0 ? Number : throw new ArgumentOutOfRangeException(nameof(Number), Number, "PR numbers start at 1.");
+    public string Url { get; } = Guard.Text(Url, nameof(Url));
+}
 
 /// <summary>A known line type that Switchboard does not use.</summary>
-public sealed record IgnoredLine(string LineType) : EventPayload;
+public sealed record IgnoredLine(string LineType) : EventPayload
+{
+    public string LineType { get; } = Guard.Text(LineType, nameof(LineType));
+}
 
 /// <summary>A line the reader could not interpret. The raw line is kept (PRD OBS-07).</summary>
-public sealed record UnrecognisedLine(string Reason) : EventPayload;
+public sealed record UnrecognisedLine(string Reason) : EventPayload
+{
+    public string Reason { get; } = Guard.Text(Reason, nameof(Reason));
+}
