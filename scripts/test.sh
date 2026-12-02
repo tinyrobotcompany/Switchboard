@@ -76,11 +76,22 @@ if [ -d backend ]; then
   command -v dotnet >/dev/null 2>&1 || { echo "dotnet is required (see README)." >&2; exit 1; }
   DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 NUGET_PACKAGES="$CACHE/nuget"
   export DOTNET_CLI_TELEMETRY_OPTOUT DOTNET_NOLOGO NUGET_PACKAGES
-  dotnet restore backend/Switchboard.sln --locked-mode
-  dotnet build backend/Switchboard.sln --no-restore -c Release
   log="$TMPDIR/backend.log"
-  { dotnet test backend/Switchboard.sln --no-build -c Release /p:CollectCoverage=true \
-      /p:Threshold="$COVERAGE_MIN" /p:ThresholdType=line 2>&1; echo "$?" > "$log.status"; } | tee "$log"
+  # dotnet runs inside backend/ so backend/global.json pins the SDK.
+  (
+    cd backend
+    # --locked-mode alone accepts a lock file that still lists a removed project
+    # reference; re-evaluate the graph and fail if any lock file would change.
+    before="$(cat */packages.lock.json | cksum)"
+    dotnet restore Switchboard.sln --locked-mode --force-evaluate
+    if [ "$(cat */packages.lock.json | cksum)" != "$before" ]; then
+      echo "Backend: a packages.lock.json is stale; run 'dotnet restore --force-evaluate' in backend/ and commit the result." >&2
+      exit 1
+    fi
+    dotnet build Switchboard.sln --no-restore -c Release
+    { dotnet test Switchboard.sln --no-build -c Release /p:CollectCoverage=true \
+        /p:Threshold="$COVERAGE_MIN" /p:ThresholdType=line 2>&1; echo "$?" > "$log.status"; } | tee "$log"
+  )
   [ "$(cat "$log.status")" -eq 0 ] || { echo "Backend tests or the coverage gate failed." >&2; exit 1; }
   expected="$(find backend -mindepth 1 -maxdepth 1 -type d -name '*.Tests' | wc -l | tr -d ' ')"
   # Count results, not lines: parallel test projects can print two results on one line.

@@ -93,14 +93,8 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
-      "switchboard.application": {
-        "type": "Project"
-      },
       "switchboard.domain": {
-        "type": "Project",
-        "dependencies": {
-          "Switchboard.Application": "[1.0.0, )"
-        }
+        "type": "Project"
       }
     }
   }
