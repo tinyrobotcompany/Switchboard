@@ -70,6 +70,13 @@ export function excludeLockFiles(diff) {
   return { diff: kept.join(''), excluded };
 }
 
+/** The note telling the model which lock files were skipped. Paths are JSON strings, so a
+ * newline or other control character in a path cannot add text to the prompt. */
+export function renderSkippedLockFilesNote(excluded) {
+  if (excluded.length === 0) return '';
+  return `\n[Not sent for review (lock files), as JSON strings: ${JSON.stringify(excluded.map((f) => f.path))}]`;
+}
+
 /** A Markdown code span that the path cannot close early. */
 function codeSpan(text) {
   const safe = text.replace(/[\u0000-\u001f]/g, '?');
