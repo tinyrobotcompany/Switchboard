@@ -4,7 +4,7 @@ namespace Switchboard.Infrastructure.Claude;
 
 /// <summary>
 /// A short, readable form of a tool call's input: the command for shell tools, the file path for file tools,
-/// the pattern for search tools, otherwise empty. First line only, at most <see cref="MaxLength"/> characters.
+/// the pattern for search tools, otherwise empty. First non-blank line only, at most <see cref="MaxLength"/> characters.
 /// </summary>
 internal static class ToolSummary
 {
@@ -33,7 +33,16 @@ internal static class ToolSummary
             return "";
         }
 
-        var firstLine = value.GetString()!.Split('\n', 2)[0].TrimEnd('\r');
-        return firstLine.Length <= MaxLength ? firstLine : firstLine[..MaxLength];
+        var firstLine = value.GetString()!.Split('\n')
+            .Select(line => line.TrimEnd('\r'))
+            .FirstOrDefault(line => !string.IsNullOrWhiteSpace(line)) ?? "";
+        if (firstLine.Length <= MaxLength)
+        {
+            return firstLine;
+        }
+
+        // Never cut a character made of two UTF-16 units in half.
+        var length = char.IsHighSurrogate(firstLine[MaxLength - 1]) ? MaxLength - 1 : MaxLength;
+        return firstLine[..length];
     }
 }

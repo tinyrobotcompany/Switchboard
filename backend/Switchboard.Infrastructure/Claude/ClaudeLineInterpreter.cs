@@ -55,7 +55,10 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
         }
 
         var directory = cwd.GetString()!;
-        var branch = OptionalString(root, "gitBranch") is { Length: > 0 } name ? name : null;
+        // A line without the gitBranch key keeps the branch; an empty value clears it.
+        var branch = root.TryGetProperty("gitBranch", out _)
+            ? OptionalString(root, "gitBranch") is { Length: > 0 } name ? name : null
+            : State.GitBranch;
         if (!State.Started)
         {
             payloads.Add(new SessionStarted(AgentKind.ClaudeCode, directory, branch));
@@ -70,16 +73,24 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
 
     private string ReadUser(JsonElement root)
     {
-        var content = root.GetProperty("message").GetProperty("content");
-        if (IsTrue(root, "isMeta") || root.TryGetProperty("origin", out _))
+        // Meta or system-made lines carry no message from Simon, but their tool results still count.
+        var injected = IsTrue(root, "isMeta") || root.TryGetProperty("origin", out _);
+        if (!root.TryGetProperty("message", out var message)
+            || message.ValueKind != JsonValueKind.Object
+            || !message.TryGetProperty("content", out var content))
         {
-            return "user/meta";
+            return injected ? "user/meta" : throw new UnreadableLineException("user line without message content");
         }
 
         var texts = new List<string>();
         foreach (var block in SplitContent(content, texts).Where(b => OptionalString(b, "type") == "tool_result"))
         {
             payloads.Add(new ToolCallFinished(block.GetProperty("tool_use_id").GetString()!, IsTrue(block, "is_error")));
+        }
+
+        if (injected)
+        {
+            return "user/meta";
         }
 
         if (texts.Count == 0)
@@ -146,8 +157,8 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
             return;
         }
 
-        var messageId = message.GetProperty("id").GetString()!;
-        if (countedMessages.Contains(messageId))
+        // Without a message id the usage cannot be counted exactly once, so it is skipped.
+        if (OptionalString(message, "id") is not { Length: > 0 } messageId || countedMessages.Contains(messageId))
         {
             return;
         }

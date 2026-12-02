@@ -294,6 +294,57 @@ public sealed class ClaudeTranscriptReaderTests
 
     private IReadOnlyList<EventPayload> Payloads(string line) => [.. reader.Read(line).Select(e => e.Payload)];
 
+    // Review findings (workflow verifier, PR #70)
+
+    [Fact]
+    public void Tool_results_on_a_meta_or_origin_line_still_finish_their_calls()
+    {
+        var payloads = Payloads(User("[{\"type\":\"tool_result\",\"tool_use_id\":\"t1\"}]", "\"origin\":{\"kind\":\"x\"}"));
+        Assert.Contains(new ToolCallFinished("t1", false), payloads);
+    }
+
+    [Fact]
+    public void A_meta_line_without_content_is_ignored_not_unrecognised() =>
+        Assert.Equal([new IgnoredLine("user/meta")], Payloads("{\"type\":\"user\",\"isMeta\":true}"));
+
+    [Fact]
+    public void A_line_without_a_branch_key_keeps_the_branch()
+    {
+        reader.Read("{\"type\":\"attachment\",\"cwd\":\"/r\",\"gitBranch\":\"main\"}");
+        Assert.Equal([new IgnoredLine("attachment")], Payloads("{\"type\":\"attachment\",\"cwd\":\"/r\"}"));
+        Assert.Equal([new IgnoredLine("attachment")], Payloads("{\"type\":\"attachment\",\"cwd\":\"/r\",\"gitBranch\":\"main\"}"));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData(null)]
+    public void Usage_without_a_message_id_is_skipped_and_the_rest_of_the_line_kept(string? id)
+    {
+        var idField = id is null ? "" : $"\"id\":{id},";
+        var line = $"{{\"type\":\"assistant\",\"timestamp\":\"{Time}\",\"message\":{{{idField}\"model\":\"claude-x\"," +
+            "\"content\":[{\"type\":\"text\",\"text\":\"hello\"}],\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}";
+        var first = Payloads(line);
+        Assert.Contains(new MessageAdded(MessageRole.Assistant, "hello"), first);
+        Assert.DoesNotContain(first, p => p is TokensUsed);
+        Assert.DoesNotContain(Payloads(line), p => p is TokensUsed);
+    }
+
+    [Fact]
+    public void A_summary_never_ends_in_half_a_character()
+    {
+        var command = new string('a', 199) + "😀";
+        var payloads = Payloads(Assistant("m1", $"[{{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Bash\",\"input\":{{\"command\":\"{command}\"}}}}]"));
+        var summary = payloads.OfType<ToolCallStarted>().Single().Summary;
+        Assert.Equal(new string('a', 199), summary);
+    }
+
+    [Fact]
+    public void A_summary_uses_the_first_line_that_is_not_blank()
+    {
+        var payloads = Payloads(Assistant("m1", "[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Bash\",\"input\":{\"command\":\"\\n  \\ngit status\\nmore\"}}]"));
+        Assert.Equal("git status", payloads.OfType<ToolCallStarted>().Single().Summary);
+    }
+
     private static string User(string content, string fields = "") =>
         $"{{\"type\":\"user\",\"timestamp\":\"{Time}\"{(fields.Length > 0 ? "," + fields : "")},\"message\":{{\"role\":\"user\",\"content\":{content}}}}}";
 
