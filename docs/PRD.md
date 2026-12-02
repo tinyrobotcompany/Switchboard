@@ -97,7 +97,7 @@ IDs are referenced by backlog issues and tests.
 | ID | Requirement |
 |---|---|
 | SEC-01 | Listen on `127.0.0.1` only. |
-| SEC-02 | Every request and terminal connection needs a secret token created at start-up. |
+| SEC-02 | Every data request and terminal connection needs a secret created at start-up (ADR-0004). The static UI files load without it and carry no session data. |
 | SEC-03 | Reject requests whose `Host` or `Origin` is not Switchboard itself (protects against DNS rebinding and cross-site requests). |
 | SEC-04 | Never send session content off the machine. No telemetry. No third-party scripts or CDNs at runtime. |
 | SEC-05 | Never write transcript content to Switchboard's own logs. |
@@ -109,7 +109,7 @@ IDs are referenced by backlog issues and tests.
 | Freshness | A new log line or hook event appears in the browser within 1 second (p95) on Simon's Mac. |
 | Terminal latency | A keystroke round trip through the browser terminal takes under 100 ms (p95) locally. |
 | Scale | 20 concurrent sessions and 50 sub-agents without visible lag. Switchboard's own CPU use stays below 5% when idle. |
-| Start-up | Ready in under 3 seconds with a year of session history on disk. Only recent sessions are loaded at first, and older ones on demand. |
+| Start-up | Ready in under 3 seconds with a year of session history on disk. Only recent sessions (log file changed in the last 24 hours, Simon 2026-12-02) are loaded at first, and older ones on demand (#72). |
 | Resilience | Restarting Switchboard never stops agents: tmux sessions keep running and are re-adopted. A malformed log line affects only that line. |
 | Platform | macOS (Apple Silicon), .NET 10 runtime, tmux 3.8+, current Safari and Chrome. Node.js 26+ only to build the UI and run repository tooling (ADR-0006). |
 | Quality | Unit line coverage ≥ 80% (enforced by `scripts/test.sh`). Tests use sanitised fixtures captured from real sessions, never live agents. |
