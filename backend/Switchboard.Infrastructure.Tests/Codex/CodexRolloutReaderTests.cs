@@ -461,4 +461,11 @@ public sealed class CodexRolloutReaderTests
         Assert.Equal(new ToolCallFinished("c1", false), PayloadOf(ResponseItem(
             $$"""{"type":"function_call_output","call_id":"c1","output":{{output}}}""")));
     }
+
+    [Theory]
+    [InlineData("""[{"provenance":{"type":"user"}},{}]""")]
+    [InlineData("""[{"provenance":{"type":"user"}},{"provenance":{}}]""")]
+    public void A_text_part_without_its_provenance_type_is_unrecognised(string items) =>
+        Assert.IsType<UnrecognisedLine>(PayloadOf(ResponseItem(
+            """{"type":"message","role":"user","content":[{"type":"input_text","text":"a"},{"type":"input_text","text":"b"}],"internal_chat_message_metadata_passthrough":{"content_item_metadata":""" + items + "}}")));
 }

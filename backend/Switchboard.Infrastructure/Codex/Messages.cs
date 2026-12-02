@@ -13,10 +13,10 @@ internal static class Messages
     {
         var parts = TextParts(message);
         var provenance = Provenance(message);
-        if (provenance is not null && parts.Any(part => part.Index >= provenance.Count))
+        if (provenance is not null && parts.Any(part => part.Index >= provenance.Count || provenance[part.Index] is null))
         {
             // Incomplete metadata cannot say who wrote a part, so the line is not guessed at.
-            throw new UnreadableLineException("The message provenance does not cover every text part.");
+            throw new UnreadableLineException("The message provenance does not name the source of every text part.");
         }
 
         var typed = provenance is null
