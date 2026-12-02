@@ -58,31 +58,51 @@ internal static partial class ToolCalls
         _ => false,
     };
 
-    private static bool TextReportsFailure(string text)
+    /// <param name="strict">True for status written by Codex's tool wrapper, false for a program's own output.</param>
+    private static bool TextReportsFailure(string text, bool strict = true)
     {
         if (LineFields.ParseObject(text) is { } result)
         {
-            return ObjectReportsFailure(result);
+            return ObjectReportsFailure(result, strict);
         }
 
         return ExitCodeLine().Match(text) is { Success: true } exit && exit.Groups["code"].Value != "0";
     }
 
-    private static bool ObjectReportsFailure(JsonElement result)
+    private static bool ObjectReportsFailure(JsonElement result, bool strict = true)
     {
-        if (LineFields.Find(result, "success") is { ValueKind: JsonValueKind.False })
+        var success = LineFields.Find(result, "success");
+        if (strict && success is { ValueKind: not (JsonValueKind.True or JsonValueKind.False) })
+        {
+            throw new UnreadableLineException("The tool output success is not true or false.");
+        }
+
+        if (success is { ValueKind: JsonValueKind.False })
         {
             return true;
         }
 
         var exitCode = LineFields.Find(result, "exit_code")
             ?? (LineFields.Find(result, "metadata") is { } metadata ? LineFields.Find(metadata, "exit_code") : null);
-        if (exitCode is { ValueKind: JsonValueKind.Number } code && code.TryGetInt64(out var number) && number != 0)
+        var number = 0L;
+        if (exitCode is { } code && !(code.ValueKind == JsonValueKind.Number && code.TryGetInt64(out number)))
+        {
+            if (strict)
+            {
+                throw new UnreadableLineException("The tool output exit_code is not a whole number.");
+            }
+
+            return false;
+        }
+
+        if (number != 0)
         {
             return true;
         }
 
-        return LineFields.Find(result, "content") is { ValueKind: JsonValueKind.String } content && TextReportsFailure(content.GetString()!);
+        // The wrapped program's own output is free text: odd status fields there are not a broken log line.
+        return LineFields.Find(result, "content") is { ValueKind: JsonValueKind.String } content
+            && TextReportsFailure(content.GetString()!, strict: false);
     }
 
     private static string? TextOf(JsonElement value) => value.ValueKind switch

@@ -13,9 +13,15 @@ internal static class Messages
     {
         var parts = TextParts(message);
         var provenance = Provenance(message);
+        if (provenance is not null && parts.Any(part => part.Index >= provenance.Count))
+        {
+            // Incomplete metadata cannot say who wrote a part, so the line is not guessed at.
+            throw new UnreadableLineException("The message provenance does not cover every text part.");
+        }
+
         var typed = provenance is null
             ? parts.Where(part => !InjectedMarkers.Any(marker => part.Text.TrimStart().StartsWith(marker, StringComparison.Ordinal)))
-            : parts.Where(part => part.Index < provenance.Count && provenance[part.Index] == "user");
+            : parts.Where(part => provenance[part.Index] == "user");
         var kept = typed.Select(part => part.Text).ToList();
         return kept.Count == 0 ? null : string.Join('\n', kept);
     }

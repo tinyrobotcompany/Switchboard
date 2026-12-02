@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Switchboard.Domain.Sessions;
 using Switchboard.Infrastructure.Codex;
 
@@ -436,4 +437,28 @@ public sealed class CodexRolloutReaderTests
     public void Malformed_provenance_is_unrecognised_not_guessed(string passthrough) =>
         Assert.IsType<UnrecognisedLine>(PayloadOf(ResponseItem(
             $$"""{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}],"internal_chat_message_metadata_passthrough":{{passthrough}}}""")));
+
+    [Theory]
+    [InlineData("""[]""")]
+    [InlineData("""[{"provenance":{"type":"user"}}]""")]
+    public void Provenance_that_does_not_cover_every_text_part_is_unrecognised(string items) =>
+        Assert.IsType<UnrecognisedLine>(PayloadOf(ResponseItem(
+            """{"type":"message","role":"user","content":[{"type":"input_text","text":"a"},{"type":"input_text","text":"b"}],"internal_chat_message_metadata_passthrough":{"content_item_metadata":""" + items + "}}")));
+
+    [Theory]
+    [InlineData("""{"exit_code":"1"}""")]
+    [InlineData("""{"metadata":{"exit_code":"1"}}""")]
+    [InlineData("""{"success":"false"}""")]
+    [InlineData("""{"exit_code":1.5}""")]
+    public void A_mistyped_failure_field_from_Codex_is_unrecognised(string output) =>
+        Assert.IsType<UnrecognisedLine>(PayloadOf(ResponseItem(
+            $$"""{"type":"function_call_output","call_id":"c1","output":{{output}}}""")));
+
+    [Fact]
+    public void A_program_printing_odd_status_fields_is_still_its_output()
+    {
+        var output = JsonSerializer.Serialize(JsonSerializer.Serialize(new { exit_code = 0, content = """{"success":"no"}""" }));
+        Assert.Equal(new ToolCallFinished("c1", false), PayloadOf(ResponseItem(
+            $$"""{"type":"function_call_output","call_id":"c1","output":{{output}}}""")));
+    }
 }
