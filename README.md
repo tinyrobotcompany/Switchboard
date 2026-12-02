@@ -20,7 +20,8 @@ own Mac and listens on `127.0.0.1` only.
 
 ## One-time setup (per clone)
 
-Requirements: Node.js 26+, Git, Go (only for the local secret scanner) and tmux (for the app).
+Requirements: .NET SDK 10 (backend), Node.js 26+ (UI build and repository tooling), Git, Go (only for the
+local secret scanner) and tmux (for the app). The stack is in [ADR-0006](docs/adr/0006-dotnet-backend-and-nextjs-ui.md).
 
 ```sh
 sh scripts/setup-hooks.sh        # sets the repo-local core.hooksPath=.githooks; safe to repeat
@@ -82,7 +83,14 @@ One `Codex Review` check, from `.github/workflows/codex-pr-review.yaml` with
 `tinyrobotcompany/Tempo` at `9ed2932`). It runs on `pull_request_target` with the **base** commit's
 scripts and treats the PR diff as data, so PR code never runs with secrets. Critical or high findings,
 a missing key, an API error, malformed output or a diff over `CODEX_REVIEW_DIFF_MAX` (120,000
-characters) all fail the check. Every push triggers a paid review, so push once when the work is ready,
+characters) all fail the check.
+
+Generated lock files (`package-lock.json`, `packages.lock.json`, `yarn.lock`, `pnpm-lock.yaml`,
+`npm-shrinkwrap.json`) are not sent for review (ADR-0006). One lock file can exceed the limit on its
+own. The posted review lists each skipped file with the SHA-256 of its diff, and the security audit
+and Dependabot cover dependency risk. The 120,000-character limit applies to everything else. A section is skipped only when every
+path it names is a lock file, so a rename to or from another file is still reviewed. More than 50
+skipped lock files, or more than 5,000 characters of their paths, fails the review: split the PR. Every push triggers a paid review, so push once when the work is ready,
 and never rerun it just to get another attempt.
 
 ## Security scans
