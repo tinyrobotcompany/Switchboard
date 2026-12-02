@@ -78,8 +78,9 @@ dependencies() {
     command -v dotnet >/dev/null 2>&1 || { echo "dotnet is required to audit backend packages." >&2; exit 1; }
     DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 NUGET_PACKAGES="$tools/nuget"
     export DOTNET_CLI_TELEMETRY_OPTOUT DOTNET_NOLOGO NUGET_PACKAGES
-    dotnet restore backend/Switchboard.sln --locked-mode >/dev/null
-    report="$(dotnet list backend/Switchboard.sln package --vulnerable --include-transitive 2>&1)"
+    # Inside backend/, so backend/global.json pins the SDK.
+    (cd backend && dotnet restore Switchboard.sln --locked-mode >/dev/null)
+    report="$(cd backend && dotnet list Switchboard.sln package --vulnerable --include-transitive 2>&1)"
     echo "$report"
     if echo "$report" | grep -q "has the following vulnerable packages"; then
       echo "Dependency audit: vulnerable NuGet packages in backend/." >&2

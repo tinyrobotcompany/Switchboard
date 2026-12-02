@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { unzeroedIds } from './sanitise-fixtures.mjs';
+import { unelidedAccountState, unzeroedIds } from './sanitise-fixtures.mjs';
 
 const ROOT = fileURLToPath(new URL('../../test/fixtures/', import.meta.url));
 const files = (function walk(dir) {
@@ -49,10 +49,11 @@ test('placeholder-home paths use only generic fixture locations', () => {
   }
 });
 
-test('account and organisation identifiers are zeroed under every sensitive key', () => {
+test('identifiers are zeroed and account state is elided under every sensitive key', () => {
   for (const file of files.filter((f) => /\.jsonl?$/.test(f))) {
     readFileSync(file, 'utf8').trimEnd().split('\n').forEach((line, index) => {
       assert.deepEqual(unzeroedIds(JSON.parse(line)), [], `${relative(file)}:${index + 1} has unzeroed identifiers`);
+      assert.deepEqual(unelidedAccountState(JSON.parse(line)), [], `${relative(file)}:${index + 1} has account plan, credit or rate-limit state`);
     });
   }
 });
