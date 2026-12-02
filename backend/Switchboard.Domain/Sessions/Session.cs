@@ -1,0 +1,130 @@
+namespace Switchboard.Domain.Sessions;
+
+/// <summary>
+/// One Claude Code or Codex session, built only from the events applied to it (PRD OBS-04). It does no
+/// I/O. Every event must belong to this session.
+/// </summary>
+public sealed class Session : Activity
+{
+    private readonly List<SubAgent> agents = [];
+    private readonly List<Report> reports = [];
+    private readonly List<PullRequest> pullRequests = [];
+
+    public Session(string id)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        Id = id;
+    }
+
+    public string Id { get; }
+    public AgentKind? Kind { get; private set; }
+    public string? Title { get; private set; }
+    // Read-only views: state changes only through Apply.
+    public IReadOnlyList<SubAgent> Agents => agents.AsReadOnly();
+    public IReadOnlyList<Report> Reports => reports.AsReadOnly();
+    public IReadOnlyList<PullRequest> PullRequests => pullRequests.AsReadOnly();
+    public Diagnostics Diagnostics { get; } = new();
+
+    public TokenUsage TotalTokens => agents.Aggregate(Tokens, (sum, agent) => sum.Add(agent.Tokens));
+
+    /// <summary>The session waits for Simon, or a sub-agent does for anything other than a finished turn.</summary>
+    public bool NeedsAttention =>
+        Attention is not null || agents.Any(a => a.Attention is { Kind: not AttentionKind.Finished });
+
+    public void Apply(SessionEvent e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        if (e.SessionId != Id)
+        {
+            throw new ArgumentException($"Event for session {e.SessionId} applied to session {Id}.", nameof(e));
+        }
+
+        Touch(e.Timestamp);
+        switch (e.Payload)
+        {
+            case IgnoredLine:
+                Diagnostics.CountIgnored();
+                return;
+            case UnrecognisedLine line:
+                Diagnostics.Keep(new UnrecognisedEntry(e.AgentId, e.Timestamp, line.Reason, e.Raw));
+                return;
+            case TitleChanged title:
+                Title = title.Title;
+                return;
+            case PullRequestOpened pr:
+                if (!pullRequests.Any(p => p.IsSameAs(pr.Url)))
+                {
+                    pullRequests.Add(new PullRequest(pr.Number, pr.Url));
+                }
+
+                return;
+            case ReportReceived report:
+                reports.Add(new Report(e.AgentId, e.Timestamp, report.Fields));
+                if (e.AgentId is not null)
+                {
+                    AgentFor(e.AgentId).Touch(e.Timestamp);
+                }
+
+                return;
+        }
+
+        if (e.AgentId is null)
+        {
+            ApplyToSession(e.Payload);
+        }
+        else
+        {
+            ApplyToAgent(AgentFor(e.AgentId), e);
+        }
+    }
+
+    private void ApplyToSession(EventPayload payload)
+    {
+        if (payload is SessionStarted started)
+        {
+            Kind = started.Kind;
+            MoveTo(started.WorkingDirectory, started.GitBranch);
+            return;
+        }
+
+        ApplyCommon(payload);
+    }
+
+    private static void ApplyToAgent(SubAgent agent, SessionEvent e)
+    {
+        agent.Touch(e.Timestamp);
+        switch (e.Payload)
+        {
+            case SubAgentStarted started:
+                agent.Describe(started);
+                break;
+            case SubAgentFinished:
+                agent.Finish();
+                break;
+            case SessionStarted started:
+                agent.MoveTo(started.WorkingDirectory, started.GitBranch);
+                break;
+            default:
+                agent.ApplyCommon(e.Payload);
+                break;
+        }
+    }
+
+    private SubAgent AgentFor(string id)
+    {
+        var agent = agents.Find(a => a.Id == id);
+        if (agent is null)
+        {
+            agent = new SubAgent(id);
+            agents.Add(agent);
+        }
+
+        return agent;
+    }
+
+    public SessionSnapshot ToSnapshot() => new(
+        Id, Kind, Title, ProjectDirectory, WorktreePath, GitBranch, Model, StartedAt, LastActivityAt, Tokens,
+        TotalTokens, CurrentTool, LastMessage, Attention, NeedsAttention,
+        [.. agents.Select(a => a.ToSnapshot())], [.. reports], [.. pullRequests],
+        new DiagnosticsSnapshot(Diagnostics.Ignored, Diagnostics.Unrecognised, Diagnostics.RecentUnrecognised));
+}
