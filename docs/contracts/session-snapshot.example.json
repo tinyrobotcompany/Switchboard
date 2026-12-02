@@ -23,6 +23,7 @@
       "parentAgentId": null,
       "workflowRunId": "wf_1",
       "workflowPhase": "Build",
+      "projectDirectory": "/Users/example/demo",
       "worktreePath": "/Users/example/demo/.worktrees/tests",
       "gitBranch": "test/backend",
       "startedAt": "2026-12-01T09:00:03+00:00",

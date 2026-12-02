@@ -30,6 +30,7 @@ public sealed record SubAgentSnapshot(
     string? ParentAgentId,
     string? WorkflowRunId,
     string? WorkflowPhase,
+    string? ProjectDirectory,
     string? WorktreePath,
     string? GitBranch,
     DateTimeOffset? StartedAt,

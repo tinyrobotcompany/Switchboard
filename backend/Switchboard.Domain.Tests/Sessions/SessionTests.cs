@@ -330,4 +330,14 @@ public sealed class SessionTests
         Assert.Single(session.Reports);
         Assert.Single(session.PullRequests);
     }
+
+    [Fact]
+    public void A_sub_agent_snapshot_shows_its_project_outside_a_worktree()
+    {
+        var session = Started();
+        session.Apply(Ev(new LocationChanged("/Users/example/other", "main"), 1, "a1"));
+        var agent = Assert.Single(session.ToSnapshot().Agents);
+        Assert.Equal("/Users/example/other", agent.ProjectDirectory);
+        Assert.Null(agent.WorktreePath);
+    }
 }
