@@ -1,0 +1,96 @@
+using System.Globalization;
+using System.Text.Json;
+using Switchboard.Domain.Sessions;
+
+namespace Switchboard.Infrastructure.Claude;
+
+/// <summary>
+/// Turns the lines of one Claude Code main-session transcript (<c>~/.claude/projects/&lt;folder&gt;/&lt;id&gt;.jsonl</c>)
+/// into session events, one line at a time and in file order. It does no file I/O and never throws on
+/// input: a line it cannot read becomes an <see cref="UnrecognisedLine"/> and leaves its state unchanged.
+/// Sub-agent (sidechain) lines are ignored until sub-agents are read (#30).
+/// </summary>
+public sealed class ClaudeTranscriptReader
+{
+    private readonly string sessionId;
+    private readonly HashSet<string> countedMessages = new(StringComparer.Ordinal);
+    private ReaderState state = ReaderState.Initial;
+
+    public ClaudeTranscriptReader(string sessionId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        this.sessionId = sessionId;
+    }
+
+    public IReadOnlyList<SessionEvent> Read(string line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        if (string.IsNullOrWhiteSpace(line))
+        {
+            return Unrecognised(line, null, "empty line");
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(line);
+        }
+        catch (JsonException ex)
+        {
+            return Unrecognised(line, null, $"invalid JSON: {ex.Message}");
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return Unrecognised(line, null, "not a JSON object");
+            }
+
+            var timestamp = TimestampOf(root);
+            try
+            {
+                var interpreter = new ClaudeLineInterpreter(state, countedMessages);
+                var events = interpreter.Interpret(root)
+                    .Select(payload => new SessionEvent(sessionId, null, timestamp, line, payload))
+                    .ToList();
+                state = interpreter.State;
+                if (interpreter.CountedMessage is { } messageId)
+                {
+                    countedMessages.Add(messageId);
+                }
+
+                return events;
+            }
+            catch (Exception ex) when (IsInputError(ex))
+            {
+                return Unrecognised(line, timestamp, ex.Message);
+            }
+        }
+    }
+
+    private SessionEvent[] Unrecognised(string line, DateTimeOffset? timestamp, string reason) =>
+        [new SessionEvent(sessionId, null, timestamp, line, new UnrecognisedLine(reason))];
+
+    /// <summary>The errors a malformed line can cause: wrong JSON shapes, missing fields, refused payload values.</summary>
+    private static bool IsInputError(Exception ex) =>
+        ex is UnreadableLineException or ArgumentException or InvalidOperationException
+            or KeyNotFoundException or FormatException or JsonException;
+
+    private static DateTimeOffset? TimestampOf(JsonElement root) =>
+        root.TryGetProperty("timestamp", out var value)
+        && value.ValueKind == JsonValueKind.String
+        && DateTimeOffset.TryParse(value.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time)
+            ? time
+            : null;
+}
+
+/// <summary>What the reader remembers between lines of the main session.</summary>
+internal sealed record ReaderState(bool Started, string? WorkingDirectory, string? GitBranch, string? Model)
+{
+    public static readonly ReaderState Initial = new(false, null, null, null);
+}
+
+/// <summary>A line is well-formed JSON but not something the reader can interpret.</summary>
+internal sealed class UnreadableLineException(string reason) : Exception(reason);

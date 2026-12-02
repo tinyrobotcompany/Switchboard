@@ -1,0 +1,232 @@
+using System.Text.Json;
+using Switchboard.Domain.Sessions;
+
+namespace Switchboard.Infrastructure.Claude;
+
+/// <summary>
+/// Interprets one parsed transcript line. It works on a copy of the reader's state, which the reader keeps
+/// only when the whole line was read, so a bad line changes nothing.
+/// </summary>
+internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<string> countedMessages)
+{
+    // Claude Code writes this model name on lines it makes up itself, such as API error messages.
+    private const string SyntheticModel = "<synthetic>";
+
+    private readonly List<EventPayload> payloads = [];
+
+    public ReaderState State { get; private set; } = state;
+
+    /// <summary>The message id whose usage this line reported, if any.</summary>
+    public string? CountedMessage { get; private set; }
+
+    public IReadOnlyList<EventPayload> Interpret(JsonElement root)
+    {
+        if (IsTrue(root, "isSidechain"))
+        {
+            return [new IgnoredLine("sidechain")];
+        }
+
+        var type = OptionalString(root, "type") ?? throw new UnreadableLineException("no line type");
+        AddLocation(root);
+        var lineType = type switch
+        {
+            "user" => ReadUser(root),
+            "assistant" => ReadAssistant(root),
+            "ai-title" => Add(new TitleChanged(root.GetProperty("aiTitle").GetString()!), type),
+            "pr-link" => Add(new PullRequestOpened(root.GetProperty("prNumber").GetInt32(), root.GetProperty("prUrl").GetString()!), type),
+            "system" => ReadSystem(root),
+            _ when ClaudeLineTypes.IsIgnored(type) => type,
+            _ => throw new UnreadableLineException($"unknown line type '{type}'"),
+        };
+
+        if (payloads.Count == 0 || payloads.All(p => p is SessionStarted or LocationChanged))
+        {
+            payloads.Add(new IgnoredLine(lineType));
+        }
+
+        return payloads;
+    }
+
+    private void AddLocation(JsonElement root)
+    {
+        if (!root.TryGetProperty("cwd", out var cwd))
+        {
+            return;
+        }
+
+        var directory = cwd.GetString()!;
+        var branch = OptionalString(root, "gitBranch") is { Length: > 0 } name ? name : null;
+        if (!State.Started)
+        {
+            payloads.Add(new SessionStarted(AgentKind.ClaudeCode, directory, branch));
+        }
+        else if (directory != State.WorkingDirectory || branch != State.GitBranch)
+        {
+            payloads.Add(new LocationChanged(directory, branch));
+        }
+
+        State = State with { Started = true, WorkingDirectory = directory, GitBranch = branch };
+    }
+
+    private string ReadUser(JsonElement root)
+    {
+        var content = root.GetProperty("message").GetProperty("content");
+        if (IsTrue(root, "isMeta") || root.TryGetProperty("origin", out _))
+        {
+            return "user/meta";
+        }
+
+        var texts = new List<string>();
+        foreach (var block in SplitContent(content, texts).Where(b => OptionalString(b, "type") == "tool_result"))
+        {
+            payloads.Add(new ToolCallFinished(block.GetProperty("tool_use_id").GetString()!, IsTrue(block, "is_error")));
+        }
+
+        if (texts.Count == 0)
+        {
+            return "user";
+        }
+
+        var text = string.Join('\n', texts);
+        if (UserText.IsInjected(text))
+        {
+            return "user/meta";
+        }
+
+        payloads.Add(UserText.IsInterruption(text)
+            ? new AttentionRaised(AttentionKind.Error, text.Trim().Trim('[', ']'))
+            : new MessageAdded(MessageRole.User, text));
+        return "user";
+    }
+
+    private string ReadAssistant(JsonElement root)
+    {
+        var message = root.GetProperty("message");
+        AddModel(message);
+        AddUsage(message);
+
+        var texts = new List<string>();
+        foreach (var block in SplitContent(message.GetProperty("content"), texts).Where(b => OptionalString(b, "type") == "tool_use"))
+        {
+            var name = block.GetProperty("name").GetString()!;
+            var input = block.TryGetProperty("input", out var value) ? value : default;
+            payloads.Add(new ToolCallStarted(block.GetProperty("id").GetString()!, name, ToolSummary.For(name, input)));
+        }
+
+        var text = texts.Count == 0 ? null : string.Join('\n', texts);
+        if (IsTrue(root, "isApiErrorMessage") || HasValue(root, "error"))
+        {
+            payloads.Add(new AttentionRaised(AttentionKind.Error, text ?? ErrorCode(root)));
+        }
+        else if (text is not null)
+        {
+            payloads.Add(new MessageAdded(MessageRole.Assistant, text));
+        }
+
+        return "assistant";
+    }
+
+    private void AddModel(JsonElement message)
+    {
+        var model = OptionalString(message, "model");
+        if (model is null || model == SyntheticModel || model == State.Model)
+        {
+            return;
+        }
+
+        payloads.Add(new ModelChanged(model));
+        State = State with { Model = model };
+    }
+
+    /// <summary>Claude repeats a message's usage on every content-block line, so it counts once per message id.</summary>
+    private void AddUsage(JsonElement message)
+    {
+        if (!message.TryGetProperty("usage", out var usage))
+        {
+            return;
+        }
+
+        var messageId = message.GetProperty("id").GetString()!;
+        if (countedMessages.Contains(messageId))
+        {
+            return;
+        }
+
+        var thinking = usage.TryGetProperty("output_tokens_details", out var details) ? Count(details, "thinking_tokens") : 0;
+        payloads.Add(new TokensUsed(new TokenUsage(
+            Count(usage, "input_tokens"),
+            Count(usage, "output_tokens"),
+            Count(usage, "cache_read_input_tokens"),
+            Count(usage, "cache_creation_input_tokens"),
+            thinking)));
+        CountedMessage = messageId;
+    }
+
+    private string ReadSystem(JsonElement root)
+    {
+        var lineType = $"system/{OptionalString(root, "subtype")}";
+        if (lineType == "system/turn_duration")
+        {
+            payloads.Add(new AttentionRaised(AttentionKind.Finished, null));
+        }
+        else if (!ClaudeLineTypes.IsIgnored(lineType))
+        {
+            throw new UnreadableLineException($"unknown line type '{lineType}'");
+        }
+
+        return lineType;
+    }
+
+    private string Add(EventPayload payload, string lineType)
+    {
+        payloads.Add(payload);
+        return lineType;
+    }
+
+    /// <summary>Adds the message's text to <paramref name="texts"/> and returns its other content blocks.</summary>
+    private static List<JsonElement> SplitContent(JsonElement content, List<string> texts)
+    {
+        if (content.ValueKind == JsonValueKind.String)
+        {
+            texts.Add(content.GetString()!);
+            return [];
+        }
+
+        if (content.ValueKind != JsonValueKind.Array)
+        {
+            throw new UnreadableLineException("message content is neither text nor a list of blocks");
+        }
+
+        var others = new List<JsonElement>();
+        foreach (var block in content.EnumerateArray())
+        {
+            if (OptionalString(block, "type") == "text")
+            {
+                texts.Add(block.GetProperty("text").GetString()!);
+            }
+            else
+            {
+                others.Add(block);
+            }
+        }
+
+        return others;
+    }
+
+    private static string? ErrorCode(JsonElement root) =>
+        root.TryGetProperty("error", out var error) && error.ValueKind != JsonValueKind.Null
+            ? error.ValueKind == JsonValueKind.String ? error.GetString() : error.GetRawText()
+            : null;
+
+    private static long Count(JsonElement usage, string name) =>
+        usage.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null ? value.GetInt64() : 0;
+
+    private static bool IsTrue(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+
+    private static bool HasValue(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null;
+
+    private static string? OptionalString(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+}
