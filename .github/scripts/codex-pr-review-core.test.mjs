@@ -436,3 +436,11 @@ test('skipped lock-file paths reach the model as escaped data, not as raw text',
   assert.equal(note.split('\n').length, 2, 'the path must not add a line to the prompt');
   assert.equal(renderSkippedLockFilesNote([]), '');
 });
+
+test('skipped lock files are bounded: over 50 files or 5,000 characters of paths fails closed', async () => {
+  const { assertSkippedLockFilesWithinLimits } = await import('./codex-pr-review-core.mjs');
+  const entry = (p) => ({ path: p, characters: 1, sha256: 'ab'.repeat(32) });
+  assert.doesNotThrow(() => assertSkippedLockFilesWithinLimits(Array.from({ length: 50 }, (_, i) => entry(`d${i}/yarn.lock`))));
+  assert.throws(() => assertSkippedLockFilesWithinLimits(Array.from({ length: 51 }, (_, i) => entry(`d${i}/yarn.lock`))), /51 lock files/);
+  assert.throws(() => assertSkippedLockFilesWithinLimits([entry(`${'d'.repeat(5000)}/yarn.lock`)]), /5,000 characters/);
+});

@@ -84,7 +84,9 @@ characters) all fail the check.
 Generated lock files (`package-lock.json`, `packages.lock.json`, `yarn.lock`, `pnpm-lock.yaml`,
 `npm-shrinkwrap.json`) are not sent for review (ADR-0006). One lock file can exceed the limit on its
 own. The posted review lists each skipped file with the SHA-256 of its diff, and the security audit
-and Dependabot cover dependency risk. The 120,000-character limit applies to everything else. Every push triggers a paid review, so push once when the work is ready,
+and Dependabot cover dependency risk. The 120,000-character limit applies to everything else. A section is skipped only when every
+path it names is a lock file, so a rename to or from another file is still reviewed. More than 50
+skipped lock files, or more than 5,000 characters of their paths, fails the review: split the PR. Every push triggers a paid review, so push once when the work is ready,
 and never rerun it just to get another attempt.
 
 ## Security scans

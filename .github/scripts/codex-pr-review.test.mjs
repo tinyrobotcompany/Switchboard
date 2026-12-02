@@ -25,7 +25,7 @@ function run(scenario,key='test-placeholder',overrides={}){
    const body=JSON.parse(options.body);if(body.commit_id!==pr.head.sha)throw Error('Wrong reviewed commit');
    fs.writeFileSync(${JSON.stringify(join(temp,'posted.json'))},JSON.stringify(body));return Response.json({id:1});
   }
-  if(options.headers.Accept==='application/vnd.github.v3.diff')return new Response(scenario==='large'?'x'.repeat(120001):scenario==='atlimit'?'diff --git a/file.c b/file.c\\n+'+'x'.repeat(120000-31)+'\\n'+'diff --git a/yarn.lock b/yarn.lock\\n+y\\n':scenario==='lockfile'?'diff --git a/file.c b/file.c\\n+changed\\ndiff --git a/frontend/package-lock.json b/frontend/package-lock.json\\n+'+'L'.repeat(130000)+'\\n':'diff --git a/file.c b/file.c\\n+changed');
+  if(options.headers.Accept==='application/vnd.github.v3.diff')return new Response(scenario==='large'?'x'.repeat(120001):scenario==='manylocks'?Array.from({length:51},(_,i)=>'diff --git a/d'+i+'/yarn.lock b/d'+i+'/yarn.lock\\n+y\\n').join(''):scenario==='atlimit'?'diff --git a/file.c b/file.c\\n+'+'x'.repeat(120000-31)+'\\n'+'diff --git a/yarn.lock b/yarn.lock\\n+y\\n':scenario==='lockfile'?'diff --git a/file.c b/file.c\\n+changed\\ndiff --git a/frontend/package-lock.json b/frontend/package-lock.json\\n+'+'L'.repeat(130000)+'\\n':'diff --git a/file.c b/file.c\\n+changed');
   checks++;return Response.json({...pr,head:{...pr.head,sha:scenario==='moved'&&checks>1?'c'.repeat(40):pr.head.sha}});
  };
  `);
@@ -35,7 +35,7 @@ function run(scenario,key='test-placeholder',overrides={}){
 }
 test('complete review posts against exact head even for release-like branch names',()=>{const r=run('clean');assert.equal(r.status,0,r.output);assert.ok(r.posted);});
 for(const scenario of ['clean','blocking'])test(`${scenario} review visibly identifies Codex Code Review`,()=>{const r=run(scenario);assert.ok(r.review,r.output);assert.ok(r.review.body.startsWith(`<!-- codex-review:${'a'.repeat(40)} -->\n## Codex Code Review\n\n`));assert.equal(r.review.event,'COMMENT');});
-for(const scenario of ['api-error','incomplete','invalid','large','moved'])test(`${scenario} fails closed without a success comment`,()=>{const r=run(scenario);assert.notEqual(r.status,0);assert.equal(r.posted,false);});
+for(const scenario of ['api-error','incomplete','invalid','large','moved','manylocks'])test(`${scenario} fails closed without a success comment`,()=>{const r=run(scenario);assert.notEqual(r.status,0);assert.equal(r.posted,false);});
 test('blocking findings are posted and fail the check',()=>{const r=run('blocking');assert.notEqual(r.status,0);assert.ok(r.posted);});
 test('missing key fails',()=>assert.notEqual(run('clean','').status,0));
 

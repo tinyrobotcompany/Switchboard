@@ -7,6 +7,7 @@ import {
   excludeLockFiles,
   renderSkippedLockFiles,
   renderSkippedLockFilesNote,
+  assertSkippedLockFilesWithinLimits,
   buildUserPrompt,
   buildOpenAiErrorDiagnostics,
   buildOpenAiReviewRequestPayload,
@@ -101,6 +102,7 @@ const diffResponse = await githubRequest(`/repos/${owner}/${repo}/pulls/${pr.num
 
 // Lock files are skipped (ADR-0006) and listed in the review; the limit applies to the rest.
 const { diff: reviewedDiff, excluded: skippedLockFiles } = excludeLockFiles(await diffResponse.text());
+assertSkippedLockFilesWithinLimits(skippedLockFiles);
 const diff = reviewedDiff + renderSkippedLockFilesNote(skippedLockFiles);
 let diffTruncated = false;
 // The limit applies to the reviewed diff; the skipped-files note does not count.

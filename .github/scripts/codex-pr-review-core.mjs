@@ -70,6 +70,20 @@ export function excludeLockFiles(diff) {
   return { diff: kept.join(''), excluded };
 }
 
+const MAX_SKIPPED_LOCK_FILES = 50;
+const MAX_SKIPPED_PATH_CHARACTERS = 5000;
+
+/** Keeps the skipped-files note and the posted list small; beyond the bounds the review fails closed. */
+export function assertSkippedLockFilesWithinLimits(excluded) {
+  if (excluded.length > MAX_SKIPPED_LOCK_FILES) {
+    throw new Error(`The PR changes ${excluded.length} lock files; at most ${MAX_SKIPPED_LOCK_FILES} can be skipped. Split the PR.`);
+  }
+  const characters = excluded.reduce((sum, f) => sum + f.path.length, 0);
+  if (characters > MAX_SKIPPED_PATH_CHARACTERS) {
+    throw new Error('Skipped lock-file paths exceed 5,000 characters. Split the PR.');
+  }
+}
+
 /** The note telling the model which lock files were skipped. Paths are JSON strings, so a
  * newline or other control character in a path cannot add text to the prompt. */
 export function renderSkippedLockFilesNote(excluded) {
