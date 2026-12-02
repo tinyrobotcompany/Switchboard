@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted (on merge of the pull request that adds this record).
+Accepted (on merge of the pull request that adds this record). Amended 2026-12-02 with Simon's decisions on
+the port, the start command and the browser session (see "Decisions of 2026-12-02").
 
 ## Context
 
@@ -14,14 +15,19 @@ A compromise would effectively mean remote code execution on Simon's Mac.
 ## Decision
 
 1. **Bind to `127.0.0.1` only.** Never `0.0.0.0`, never IPv6 wildcard. The port is configurable, with
-   a fixed default.
-2. **Secret token per start:** 256 bits from `crypto.randomBytes`. It is written to
+   a fixed default: **4820** (Simon, 2026-12-02).
+2. **Secret token per start:** 256 bits from a cryptographic random generator (.NET
+   `RandomNumberGenerator`, ADR-0006). It is written to
    `~/.switchboard/token` (directory `0700`, file `0600`) for the hook command, and never logged.
 3. **Browser session:**
    - `switchboard` opens `http://127.0.0.1:<port>/#token=…`. The page exchanges the token once (POST)
      for an `HttpOnly`, `SameSite=Strict`, path-scoped cookie, then removes it from the URL.
-   - Every HTTP request, SSE stream and WebSocket upgrade requires that cookie, or, for hooks, the
-     token header.
+   - Every request for data (API, SSE stream, WebSocket upgrade) requires that cookie, or, for hooks,
+     the token header. The static UI files (HTML, JavaScript, CSS) load without it, because the page must
+     load before it can exchange the token; they contain no session data, and the Host check and the CSP
+     still apply to them.
+   - The cookie holds a separate 256-bit random session secret, made new at each start, not the token.
+     A leaked cookie does not expose the hook token, and the other way round.
 4. **Host and Origin checks:** every request needs `Host` set to `127.0.0.1:<port>` or
    `localhost:<port>`. Every state-changing request and every WebSocket upgrade also needs a matching
    `Origin`. Anything else gets 403. This blocks DNS rebinding and cross-site WebSockets.
@@ -33,6 +39,18 @@ A compromise would effectively mean remote code execution on Simon's Mac.
 8. **No exfiltration.** No outbound network calls, no telemetry, and transcript content is never
    written to Switchboard's own logs.
 9. **Hook endpoint** accepts only JSON up to 1 MB, with the token header, from `127.0.0.1`.
+
+## Decisions of 2026-12-02 (Simon)
+
+- **Port:** 4820 by default on `127.0.0.1`, changeable by configuration (issue #23).
+- **Start:** manual only, with `scripts/switchboard.sh`, which builds the UI if needed, starts
+  `Switchboard.Api` and opens the start-up link. No login item or LaunchAgent is installed (issue #23).
+- **Page files:** the static UI files load without the cookie; every data request needs it (above).
+  This resolves a conflict in the original text, which required the cookie for every request although
+  the page has to load before it can exchange the token.
+- **Cookie:** a separate per-start session secret, not the token (above).
+- **Transcript content:** shown as the terminal shows it, never logged or sent anywhere (interim rule of
+  issue #22, kept for the prototype; masking is still an open decision).
 
 ## Alternatives considered
 
