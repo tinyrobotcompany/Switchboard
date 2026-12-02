@@ -36,7 +36,8 @@ node .github/scripts/sanitise-fixtures.mjs --home "$HOME" \
 
 - Home-directory paths and the matching Claude project-folder names become `/Users/example/…`. Only
   generic locations remain (`demo-project`, `capture`, `.claude`, `.codex`); the privacy test enforces this.
-- E-mail addresses become `demo@example.com`. Account and organisation ids are zeroed.
+- E-mail addresses become `demo@example.com`. Account and organisation ids are zeroed. Account plan, credit
+  and rate-limit state (`rate_limits`, `credits`, `balance`, `plan_type`, `quotaLimits`) becomes `[elided]`.
 - Strings longer than 600 characters (system prompts, instructions) become `[elided N characters]`.
 - Line types Switchboard ignores (`--shallow`) keep only their top-level plain fields, so the parsers
   still see every line type that occurs.
