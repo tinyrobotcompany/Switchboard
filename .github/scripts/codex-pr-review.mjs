@@ -105,7 +105,8 @@ const skippedNote = skippedLockFiles.length
   : '';
 const diff = reviewedDiff + skippedNote;
 let diffTruncated = false;
-if (diff.length > maxDiffChars) {
+// The limit applies to the reviewed diff; the skipped-files note does not count.
+if (reviewedDiff.length > maxDiffChars) {
   throw new Error('PR diff exceeds the review limit. Split the PR; partial review cannot pass.');
 }
 

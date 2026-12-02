@@ -25,7 +25,7 @@ function run(scenario,key='test-placeholder',overrides={}){
    const body=JSON.parse(options.body);if(body.commit_id!==pr.head.sha)throw Error('Wrong reviewed commit');
    fs.writeFileSync(${JSON.stringify(join(temp,'posted.json'))},JSON.stringify(body));return Response.json({id:1});
   }
-  if(options.headers.Accept==='application/vnd.github.v3.diff')return new Response(scenario==='large'?'x'.repeat(120001):scenario==='lockfile'?'diff --git a/file.c b/file.c\\n+changed\\ndiff --git a/frontend/package-lock.json b/frontend/package-lock.json\\n+'+'L'.repeat(130000)+'\\n':'diff --git a/file.c b/file.c\\n+changed');
+  if(options.headers.Accept==='application/vnd.github.v3.diff')return new Response(scenario==='large'?'x'.repeat(120001):scenario==='atlimit'?'diff --git a/file.c b/file.c\\n+'+'x'.repeat(120000-31)+'\\n'+'diff --git a/yarn.lock b/yarn.lock\\n+y\\n':scenario==='lockfile'?'diff --git a/file.c b/file.c\\n+changed\\ndiff --git a/frontend/package-lock.json b/frontend/package-lock.json\\n+'+'L'.repeat(130000)+'\\n':'diff --git a/file.c b/file.c\\n+changed');
   checks++;return Response.json({...pr,head:{...pr.head,sha:scenario==='moved'&&checks>1?'c'.repeat(40):pr.head.sha}});
  };
  `);
@@ -40,4 +40,5 @@ test('blocking findings are posted and fail the check',()=>{const r=run('blockin
 test('missing key fails',()=>assert.notEqual(run('clean','').status,0));
 
 test('untrusted API origin fails before posting or sending credentials',()=>{const r=run('clean','test-placeholder',{GITHUB_API_URL:'https://example.invalid'});assert.notEqual(r.status,0);assert.equal(r.posted,false);assert.match(r.output,/Unsupported GitHub API origin/);});
+test('the limit applies to the reviewed diff, not to the skipped-files note',()=>{const r=run('atlimit');assert.equal(r.status,0,r.output);assert.ok(r.posted);});
 test('a lock file over the limit is skipped, the code is reviewed and the skipped file is listed',()=>{const r=run('lockfile');assert.equal(r.status,0,r.output);assert.ok(r.posted);assert.match(r.review.body,/### Lock files not sent for review/);assert.match(r.review.body,/`frontend\/package-lock.json`: \d+ characters of diff, SHA-256 `[0-9a-f]{64}`/);assert.ok(!r.prompt.includes('LLLLLLLLLL'),'lock file content must not reach the model');assert.match(r.prompt,/frontend\/package-lock.json/);});

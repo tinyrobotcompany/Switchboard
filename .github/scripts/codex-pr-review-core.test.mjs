@@ -401,3 +401,26 @@ test('skipped lock files are listed for the reader, and nothing is added when no
   assert.equal(renderSkippedLockFiles([{ path: 'frontend/package-lock.json', characters: 233332, sha256: 'ab'.repeat(32) }]),
     '\n\n### Lock files not sent for review\n\nDependency risk is covered by the security audit (npm audit, dotnet vulnerable-package check) and Dependabot.\n\n- `frontend/package-lock.json`: 233332 characters of diff, SHA-256 `' + 'ab'.repeat(32) + '`');
 });
+
+test('lock files are found in paths with spaces, quoted paths and renames', async () => {
+  const { excludeLockFiles } = await import('./codex-pr-review-core.mjs');
+  const code = 'diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n+1\n';
+  // Git appends a tab to ---/+++ names that contain a space.
+  const spaced = 'diff --git a/my app/package-lock.json b/my app/package-lock.json\nindex 1..2 100644\n--- a/my app/package-lock.json\t\n+++ b/my app/package-lock.json\t\n+x\n';
+  // Git C-quotes names with special characters (here a double quote and a UTF-8 é).
+  const quoted = 'diff --git "a/caf\\303\\251 \\"x\\"/yarn.lock" "b/caf\\303\\251 \\"x\\"/yarn.lock"\n--- "a/caf\\303\\251 \\"x\\"/yarn.lock"\n+++ "b/caf\\303\\251 \\"x\\"/yarn.lock"\n+x\n';
+  const renamedAway = 'diff --git a/package-lock.json b/old-lock.json\nsimilarity index 90%\nrename from package-lock.json\nrename to old-lock.json\n--- a/package-lock.json\n+++ b/old-lock.json\n+x\n';
+  const pureRename = 'diff --git a/x y/pnpm-lock.yaml b/z/pnpm-lock.yaml\nsimilarity index 100%\nrename from x y/pnpm-lock.yaml\nrename to z/pnpm-lock.yaml\n';
+  const deleted = 'diff --git a/backend/A/packages.lock.json b/backend/A/packages.lock.json\ndeleted file mode 100644\n--- a/backend/A/packages.lock.json\n+++ /dev/null\n-x\n';
+  const result = excludeLockFiles(code + spaced + quoted + renamedAway + pureRename + deleted);
+  assert.equal(result.diff, code);
+  assert.deepEqual(result.excluded.map((f) => f.path), [
+    'my app/package-lock.json', 'café "x"/yarn.lock', 'old-lock.json', 'z/pnpm-lock.yaml', 'backend/A/packages.lock.json',
+  ]);
+});
+
+test('a skipped path cannot break out of its Markdown code span', async () => {
+  const { renderSkippedLockFiles } = await import('./codex-pr-review-core.mjs');
+  const body = renderSkippedLockFiles([{ path: 'a`b/yarn.lock', characters: 1, sha256: 'ab'.repeat(32) }]);
+  assert.match(body, /- ``a`b\/yarn.lock``: 1 characters/);
+});
