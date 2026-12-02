@@ -1,0 +1,182 @@
+using System.Globalization;
+using System.Text.Json;
+using Switchboard.Domain.Sessions;
+
+namespace Switchboard.Infrastructure.Codex;
+
+/// <summary>
+/// Turns the lines of one Codex rollout file (<c>~/.codex/sessions/…/rollout-*.jsonl</c>) into session events.
+/// Each line is <c>{timestamp, type, payload}</c>. It does no I/O and never throws on a line: anything it
+/// cannot interpret becomes an <see cref="UnrecognisedLine"/> that keeps the raw line (PRD OBS-07).
+/// </summary>
+public sealed class CodexRolloutReader
+{
+    // Line types Codex writes that the session model does not use.
+    private static readonly HashSet<string> IgnoredTypes =
+    [
+        "world_state",
+        "token_usage_record", // Repeats the usage of the event_msg/token_count that follows it.
+        "inter_agent_communication_metadata",
+        "event_msg/task_started",
+        "event_msg/item_completed",
+        "event_msg/thread_settings_applied",
+        "response_item/reasoning",
+        "response_item/additional_tools",
+        "response_item/compaction",
+        "response_item/agent_message",
+    ];
+
+    private readonly string sessionId;
+    private string? model;
+
+    public CodexRolloutReader(string sessionId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        this.sessionId = sessionId;
+    }
+
+    /// <summary>Reads one line of the rollout file.</summary>
+    public IReadOnlyList<SessionEvent> Read(string line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(line);
+        }
+        catch (JsonException ex)
+        {
+            return [Event(line, null, new UnrecognisedLine($"Invalid JSON: {ex.Message}"))];
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            return [Event(line, TimestampOf(root), PayloadOrReason(root))];
+        }
+    }
+
+    private SessionEvent Event(string line, DateTimeOffset? timestamp, EventPayload payload) =>
+        new(sessionId, null, timestamp, line, payload);
+
+    private static DateTimeOffset? TimestampOf(JsonElement root) =>
+        LineFields.Find(root, "timestamp") is { ValueKind: JsonValueKind.String } value
+        && DateTimeOffset.TryParse(value.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time)
+            ? time
+            : null;
+
+    private EventPayload PayloadOrReason(JsonElement root)
+    {
+        try
+        {
+            return Interpret(root);
+        }
+        catch (Exception ex) when (ex is UnreadableLineException or ArgumentException)
+        {
+            return new UnrecognisedLine(ex.Message);
+        }
+    }
+
+    private EventPayload Interpret(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw new UnreadableLineException("The line is not a JSON object.");
+        }
+
+        var type = LineFields.RequiredText(root, "type", "The line");
+        var payload = LineFields.Required(root, "payload", $"The {type} line");
+        var lineType = type is "event_msg" or "response_item"
+            ? $"{type}/{LineFields.RequiredText(payload, "type", $"The {type} payload")}"
+            : type;
+
+        if (IgnoredTypes.Contains(lineType))
+        {
+            return new IgnoredLine(lineType);
+        }
+
+        return lineType switch
+        {
+            "session_meta" => SessionStarted(payload),
+            "turn_context" => TurnContext(payload),
+            "response_item/message" => Message(payload),
+            "response_item/custom_tool_call" => ToolCallStarted(payload, ToolCalls.SummariseInput(
+                LineFields.RequiredText(payload, "name", "The tool call"), LineFields.Text(payload, "input", "The tool call") ?? "")),
+            "response_item/function_call" => ToolCallStarted(payload, ToolCalls.SummariseArguments(
+                LineFields.Text(payload, "arguments", "The tool call"))),
+            "response_item/custom_tool_call_output" or "response_item/function_call_output" => ToolCallFinished(payload),
+            "event_msg/token_count" => TokenCount(payload),
+            "event_msg/task_complete" => new AttentionRaised(AttentionKind.Finished, null),
+            "event_msg/turn_aborted" => new AttentionRaised(AttentionKind.Error, LineFields.Text(payload, "reason", "The aborted turn")),
+            "event_msg/error" => new AttentionRaised(AttentionKind.Error, LineFields.Text(payload, "message", "The error")),
+            _ => throw new UnreadableLineException($"Unknown line type {lineType}."),
+        };
+    }
+
+    private static SessionStarted SessionStarted(JsonElement payload)
+    {
+        var branch = LineFields.Find(payload, "git") is { } git ? LineFields.Text(git, "branch", "The session_meta git") : null;
+        return new SessionStarted(AgentKind.Codex, LineFields.RequiredText(payload, "cwd", "The session_meta payload"), branch);
+    }
+
+    /// <summary>A turn context repeats the model every turn; only a different one is a change.</summary>
+    private EventPayload TurnContext(JsonElement payload)
+    {
+        var turnModel = LineFields.RequiredText(payload, "model", "The turn_context payload");
+        if (turnModel == model)
+        {
+            return new IgnoredLine("turn_context");
+        }
+
+        var changed = new ModelChanged(turnModel);
+        model = turnModel;
+        return changed;
+    }
+
+    private static EventPayload Message(JsonElement payload)
+    {
+        var role = LineFields.RequiredText(payload, "role", "The message");
+        return role switch
+        {
+            "user" => Messages.UserText(payload) is { } text
+                ? new MessageAdded(MessageRole.User, text)
+                : new IgnoredLine("response_item/message"),
+            "assistant" => new MessageAdded(MessageRole.Assistant, Messages.AssistantText(payload)),
+            "developer" => new IgnoredLine("response_item/message"),
+            _ => throw new UnreadableLineException($"The message has an unknown role {role}."),
+        };
+    }
+
+    private static ToolCallStarted ToolCallStarted(JsonElement payload, string summary) => new(
+        LineFields.RequiredText(payload, "call_id", "The tool call"),
+        LineFields.RequiredText(payload, "name", "The tool call"),
+        summary);
+
+    private static ToolCallFinished ToolCallFinished(JsonElement payload) => new(
+        LineFields.RequiredText(payload, "call_id", "The tool output"),
+        LineFields.Find(payload, "output") is { } output && ToolCalls.ReportsFailure(output));
+
+    /// <summary>
+    /// The increment of the last request. Codex's input count includes cached and cache-written input, so
+    /// those are taken out of <see cref="TokenUsage.Input"/>, and the total stays Codex's own total.
+    /// </summary>
+    private static EventPayload TokenCount(JsonElement payload)
+    {
+        if (LineFields.Find(payload, "info") is not { } info)
+        {
+            return new IgnoredLine("event_msg/token_count"); // A rate-limit update without usage.
+        }
+
+        const string context = "The token_count last_token_usage";
+        var last = LineFields.Required(info, "last_token_usage", "The token_count info");
+        var input = LineFields.RequiredCount(last, "input_tokens", context);
+        var cacheRead = LineFields.Count(last, "cached_input_tokens", context);
+        var cacheCreation = LineFields.Count(last, "cache_write_input_tokens", context);
+        return new TokensUsed(new TokenUsage(
+            input - cacheRead - cacheCreation,
+            LineFields.RequiredCount(last, "output_tokens", context),
+            cacheRead,
+            cacheCreation,
+            LineFields.Count(last, "reasoning_output_tokens", context)));
+    }
+}
