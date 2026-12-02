@@ -129,6 +129,9 @@ describes.** Nothing in its structure is invented here.
 
 ## Validation
 
+This record only takes the decision. These are the acceptance criteria the scaffold pull requests
+must prove; none of them is in place when this record merges.
+
 - `scripts/test.sh` runs the backend and frontend tests with both 80% gates, through the hook and in CI.
 - `dotnet build` fails on a reference that points outwards. The project graph allows only inward
   references.
