@@ -345,6 +345,21 @@ public sealed class ClaudeTranscriptReaderTests
         Assert.Equal("git status", payloads.OfType<ToolCallStarted>().Single().Summary);
     }
 
+    [Fact]
+    public void Thinking_blocks_are_known_and_add_nothing()
+    {
+        var payloads = Payloads(Assistant("m1", """[{"type":"thinking","thinking":""},{"type":"redacted_thinking","data":"x"}]"""));
+        Assert.DoesNotContain(payloads, p => p is UnrecognisedLine);
+    }
+
+    [Fact]
+    public void An_unknown_assistant_block_is_counted_as_unrecognised_and_the_rest_is_kept()
+    {
+        var payloads = Payloads(Assistant("m1", """[{"type":"new_block"},{"type":"text","text":"hi"}]"""));
+        Assert.Contains(new MessageAdded(MessageRole.Assistant, "hi"), payloads);
+        Assert.Contains(payloads, p => p is UnrecognisedLine { Reason: "unknown assistant content block 'new_block'" });
+    }
+
     private static string User(string content, string fields = "") =>
         $"{{\"type\":\"user\",\"timestamp\":\"{Time}\"{(fields.Length > 0 ? "," + fields : "")},\"message\":{{\"role\":\"user\",\"content\":{content}}}}}";
 

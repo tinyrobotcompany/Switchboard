@@ -12,6 +12,9 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
     // Claude Code writes this model name on lines it makes up itself, such as API error messages.
     private const string SyntheticModel = "<synthetic>";
 
+    // Assistant content blocks that carry nothing the session model shows.
+    private static readonly HashSet<string> KnownSilentBlocks = new(StringComparer.Ordinal) { "thinking", "redacted_thinking" };
+
     private readonly List<EventPayload> payloads = [];
 
     public ReaderState State { get; private set; } = state;
@@ -117,11 +120,20 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
         AddUsage(message);
 
         var texts = new List<string>();
-        foreach (var block in SplitContent(message.GetProperty("content"), texts).Where(b => OptionalString(b, "type") == "tool_use"))
+        foreach (var block in SplitContent(message.GetProperty("content"), texts))
         {
-            var name = block.GetProperty("name").GetString()!;
-            var input = block.TryGetProperty("input", out var value) ? value : default;
-            payloads.Add(new ToolCallStarted(block.GetProperty("id").GetString()!, name, ToolSummary.For(name, input)));
+            var blockType = OptionalString(block, "type");
+            if (blockType == "tool_use")
+            {
+                var name = block.GetProperty("name").GetString()!;
+                var input = block.TryGetProperty("input", out var value) ? value : default;
+                payloads.Add(new ToolCallStarted(block.GetProperty("id").GetString()!, name, ToolSummary.For(name, input)));
+            }
+            else if (!KnownSilentBlocks.Contains(blockType ?? ""))
+            {
+                // Counted so a new block type shows up in diagnostics; the rest of the line is still read.
+                payloads.Add(new UnrecognisedLine($"unknown assistant content block '{blockType}'"));
+            }
         }
 
         var text = texts.Count == 0 ? null : string.Join('\n', texts);
