@@ -314,4 +314,20 @@ public sealed class SessionTests
         var agent = Assert.Single(snapshot.Agents);
         Assert.Equal(("a1", "Review", "m", false), (agent.Id, agent.Description, agent.Model, agent.Finished));
     }
+
+    [Fact]
+    public void Session_lists_cannot_be_changed_from_outside()
+    {
+        var session = Started();
+        session.Apply(Ev(new SubAgentStarted("d", null, null, null, null, null), 1, "a1"));
+        session.Apply(Ev(new ReportReceived([new ReportField("AGENT", "x")])));
+        session.Apply(Ev(new PullRequestOpened(1, "https://github.com/o/r/pull/1")));
+
+        Assert.Throws<NotSupportedException>(() => ((IList<SubAgent>)session.Agents).Clear());
+        Assert.Throws<NotSupportedException>(() => ((IList<Report>)session.Reports).Clear());
+        Assert.Throws<NotSupportedException>(() => ((IList<PullRequest>)session.PullRequests).Clear());
+        Assert.Single(session.Agents);
+        Assert.Single(session.Reports);
+        Assert.Single(session.PullRequests);
+    }
 }

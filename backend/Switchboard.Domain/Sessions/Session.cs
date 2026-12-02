@@ -19,9 +19,10 @@ public sealed class Session : Activity
     public string Id { get; }
     public AgentKind? Kind { get; private set; }
     public string? Title { get; private set; }
-    public IReadOnlyList<SubAgent> Agents => agents;
-    public IReadOnlyList<Report> Reports => reports;
-    public IReadOnlyList<PullRequest> PullRequests => pullRequests;
+    // Read-only views: state changes only through Apply.
+    public IReadOnlyList<SubAgent> Agents => agents.AsReadOnly();
+    public IReadOnlyList<Report> Reports => reports.AsReadOnly();
+    public IReadOnlyList<PullRequest> PullRequests => pullRequests.AsReadOnly();
     public Diagnostics Diagnostics { get; } = new();
 
     public TokenUsage TotalTokens => agents.Aggregate(Tokens, (sum, agent) => sum.Add(agent.Tokens));
