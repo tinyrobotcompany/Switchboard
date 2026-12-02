@@ -28,6 +28,7 @@ public sealed class CodexRolloutReader
 
     private readonly string sessionId;
     private string? model;
+    private string? lastTotal;
 
     public CodexRolloutReader(string sessionId)
     {
@@ -59,11 +60,20 @@ public sealed class CodexRolloutReader
     private SessionEvent Event(string line, DateTimeOffset? timestamp, EventPayload payload) =>
         new(sessionId, null, timestamp, line, payload);
 
-    private static DateTimeOffset? TimestampOf(JsonElement root) =>
-        LineFields.Find(root, "timestamp") is { ValueKind: JsonValueKind.String } value
-        && DateTimeOffset.TryParse(value.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time)
-            ? time
-            : null;
+    private static DateTimeOffset? TimestampOf(JsonElement root)
+    {
+        try
+        {
+            return LineFields.Find(root, "timestamp") is { ValueKind: JsonValueKind.String } value
+                && DateTimeOffset.TryParse(value.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time)
+                    ? time
+                    : null;
+        }
+        catch (InvalidOperationException)
+        {
+            return null; // Valid JSON that is not valid text, such as a lone surrogate.
+        }
+    }
 
     private EventPayload PayloadOrReason(JsonElement root)
     {
@@ -71,7 +81,8 @@ public sealed class CodexRolloutReader
         {
             return Interpret(root);
         }
-        catch (Exception ex) when (ex is UnreadableLineException or ArgumentException)
+        // InvalidOperationException: valid JSON whose string is not valid text, such as a lone surrogate.
+        catch (Exception ex) when (ex is UnreadableLineException or ArgumentException or InvalidOperationException)
         {
             return new UnrecognisedLine(ex.Message);
         }
@@ -154,17 +165,24 @@ public sealed class CodexRolloutReader
 
     private static ToolCallFinished ToolCallFinished(JsonElement payload) => new(
         LineFields.RequiredText(payload, "call_id", "The tool output"),
-        LineFields.Find(payload, "output") is { } output && ToolCalls.ReportsFailure(output));
+        ToolCalls.ReportsFailure(LineFields.Required(payload, "output", "The tool output")));
 
     /// <summary>
     /// The increment of the last request. Codex's input count includes cached and cache-written input, so
     /// those are taken out of <see cref="TokenUsage.Input"/>, and the total stays Codex's own total.
     /// </summary>
-    private static EventPayload TokenCount(JsonElement payload)
+    private EventPayload TokenCount(JsonElement payload)
     {
         if (LineFields.Find(payload, "info") is not { } info)
         {
             return new IgnoredLine("event_msg/token_count"); // A rate-limit update without usage.
+        }
+
+        // A token_count that repeats the running total reports no new usage.
+        var total = LineFields.Find(info, "total_token_usage")?.GetRawText();
+        if (total is not null && total == lastTotal)
+        {
+            return new IgnoredLine("event_msg/token_count");
         }
 
         const string context = "The token_count last_token_usage";
@@ -172,11 +190,13 @@ public sealed class CodexRolloutReader
         var input = LineFields.RequiredCount(last, "input_tokens", context);
         var cacheRead = LineFields.Count(last, "cached_input_tokens", context);
         var cacheCreation = LineFields.Count(last, "cache_write_input_tokens", context);
-        return new TokensUsed(new TokenUsage(
+        var used = new TokensUsed(new TokenUsage(
             input - cacheRead - cacheCreation,
             LineFields.RequiredCount(last, "output_tokens", context),
             cacheRead,
             cacheCreation,
             LineFields.Count(last, "reasoning_output_tokens", context)));
+        lastTotal = total ?? lastTotal;
+        return used;
     }
 }

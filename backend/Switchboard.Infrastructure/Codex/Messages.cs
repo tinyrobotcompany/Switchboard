@@ -14,18 +14,40 @@ internal static class Messages
         var parts = TextParts(message);
         var provenance = Provenance(message);
         var typed = provenance is null
-            ? parts.Where(part => !InjectedMarkers.Any(marker => part.TrimStart().StartsWith(marker, StringComparison.Ordinal)))
-            : parts.Where((_, index) => index < provenance.Count && provenance[index] == "user");
-        var kept = typed.ToList();
+            ? parts.Where(part => !InjectedMarkers.Any(marker => part.Text.TrimStart().StartsWith(marker, StringComparison.Ordinal)))
+            : parts.Where(part => part.Index < provenance.Count && provenance[part.Index] == "user");
+        var kept = typed.Select(part => part.Text).ToList();
         return kept.Count == 0 ? null : string.Join('\n', kept);
     }
 
-    public static string AssistantText(JsonElement message) => string.Join('\n', TextParts(message));
+    public static string AssistantText(JsonElement message) => string.Join('\n', TextParts(message).Select(part => part.Text));
 
-    private static List<string> TextParts(JsonElement message) =>
-        LineFields.Find(message, "content") is { ValueKind: JsonValueKind.Array } content
-            ? [.. content.EnumerateArray().Select(part => LineFields.Text(part, "text", "message content") ?? "")]
-            : [];
+    /// <summary>
+    /// The text parts with their position in the content list (provenance is listed per position). The
+    /// content must be a list and every text part must carry its text; other parts, such as images, are skipped.
+    /// </summary>
+    private static List<(int Index, string Text)> TextParts(JsonElement message)
+    {
+        var content = LineFields.Required(message, "content", "The message");
+        if (content.ValueKind != JsonValueKind.Array)
+        {
+            throw new UnreadableLineException("The message content is not a list.");
+        }
+
+        var parts = new List<(int Index, string Text)>();
+        var index = 0;
+        foreach (var part in content.EnumerateArray())
+        {
+            if (LineFields.Text(part, "type", "The message content part") is "input_text" or "output_text")
+            {
+                parts.Add((index, LineFields.RequiredText(part, "text", "The message text part")));
+            }
+
+            index++;
+        }
+
+        return parts;
+    }
 
     /// <summary>Who supplied each content part, when the log says so.</summary>
     private static List<string?>? Provenance(JsonElement message) =>

@@ -381,4 +381,51 @@ public sealed class CodexRolloutReaderTests
     {
         Assert.Throws<ArgumentNullException>(() => new CodexRolloutReader(SessionId).Read(null!));
     }
+
+    // Review findings (workflow verifier and Codex review, PR #71)
+
+    [Theory]
+    [InlineData("""{"timestamp":"\ud800","type":"event_msg","payload":{"type":"task_complete"}}""")]
+    [InlineData("""{"timestamp":"2026-12-01T18:47:53Z","type":"session_meta","payload":{"cwd":"\ud800"}}""")]
+    [InlineData("""{"timestamp":"2026-12-01T18:47:53Z","type":"response_item","payload":{"type":"function_call","call_id":"c","name":"shell","arguments":"{\"cmd\":\"\\ud800\"}"}}""")]
+    public void A_lone_surrogate_never_throws(string line)
+    {
+        var events = new CodexRolloutReader(SessionId).Read(line);
+        var only = Assert.Single(events);
+        Assert.Equal(line, only.Raw);
+    }
+
+    [Fact]
+    public void A_repeated_token_count_is_not_counted_twice()
+    {
+        var reader = new CodexRolloutReader(SessionId);
+        var line = EventMsg("""
+            {"type":"token_count","info":{
+              "total_token_usage":{"input_tokens":100,"output_tokens":5,"total_tokens":105},
+              "last_token_usage":{"input_tokens":100,"output_tokens":5,"total_tokens":105}}}
+            """);
+        Assert.IsType<TokensUsed>(PayloadOf(line, reader));
+        Assert.Equal(new IgnoredLine("event_msg/token_count"), PayloadOf(line, reader));
+    }
+
+    [Theory]
+    [InlineData("""{"type":"message","role":"assistant"}""")]
+    [InlineData("""{"type":"message","role":"assistant","content":"text"}""")]
+    [InlineData("""{"type":"message","role":"assistant","content":[{"type":"output_text"}]}""")]
+    [InlineData("""{"type":"message","role":"user","content":[{"type":"input_text","text":3}]}""")]
+    public void A_message_with_missing_or_mistyped_content_is_unrecognised(string payload) =>
+        Assert.IsType<UnrecognisedLine>(PayloadOf(ResponseItem(payload)));
+
+    [Fact]
+    public void Parts_that_are_not_text_are_skipped()
+    {
+        var payload = PayloadOf(ResponseItem("""{"type":"message","role":"assistant","content":[{"type":"output_image"},{"type":"output_text","text":"hi"}]}"""));
+        Assert.Equal(new MessageAdded(MessageRole.Assistant, "hi"), payload);
+    }
+
+    [Theory]
+    [InlineData("custom_tool_call_output")]
+    [InlineData("function_call_output")]
+    public void A_tool_output_without_its_output_is_unrecognised(string type) =>
+        Assert.IsType<UnrecognisedLine>(PayloadOf(ResponseItem($$"""{"type":"{{type}}","call_id":"c1"}""")));
 }
