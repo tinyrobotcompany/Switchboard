@@ -276,4 +276,22 @@ public sealed class SessionTests
         var other = new SessionEvent("other", null, null, "{}", new TitleChanged("x"));
         Assert.Throws<ArgumentException>(() => session.Apply(other));
     }
+
+    [Fact]
+    public void The_snapshot_copies_the_session_and_its_sub_agents()
+    {
+        var session = Started();
+        session.Apply(Ev(new TitleChanged("t"), 1));
+        session.Apply(Ev(new SubAgentStarted("Review", "general-purpose", "m", null, null, null), 2, "a1"));
+        session.Apply(Ev(new IgnoredLine("x"), 3));
+
+        var snapshot = session.ToSnapshot();
+        Assert.Equal(Id, snapshot.Id);
+        Assert.Equal("t", snapshot.Title);
+        Assert.Equal(AgentKind.ClaudeCode, snapshot.Kind);
+        Assert.Equal(T0.AddSeconds(3), snapshot.LastActivityAt);
+        Assert.Equal(1, snapshot.Diagnostics.Ignored);
+        var agent = Assert.Single(snapshot.Agents);
+        Assert.Equal(("a1", "Review", "m", false), (agent.Id, agent.Description, agent.Model, agent.Finished));
+    }
 }

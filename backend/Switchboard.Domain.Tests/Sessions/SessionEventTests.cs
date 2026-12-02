@@ -27,6 +27,16 @@ public sealed class SessionEventTests
         Assert.Throws<ArgumentNullException>(() => new SessionEvent("s", null, null, null!, new TitleChanged("x")));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void A_sub_agent_id_cannot_be_blank(string agentId)
+    {
+        Assert.Throws<ArgumentException>(() => new SessionEvent("s", agentId, null, "{}", new SubAgentStarted("d", null, null, null, null, null)));
+        Assert.Throws<ArgumentException>(() => new SessionEvent("s", agentId, null, "{}", new SubAgentFinished()));
+        Assert.Throws<ArgumentException>(() => new SessionEvent("s", agentId, null, "{}", new MessageAdded(MessageRole.Assistant, "x")));
+    }
+
     [Fact]
     public void A_sub_agent_start_needs_the_sub_agent_id() =>
         Assert.Throws<ArgumentException>(() => new SessionEvent("s", null, null, "{}", new SubAgentStarted("d", null, null, null, null, null)));

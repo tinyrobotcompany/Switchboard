@@ -1,5 +1,3 @@
-using System.Text.Json.Serialization;
-
 namespace Switchboard.Domain.Sessions;
 
 /// <summary>
@@ -13,6 +11,11 @@ public sealed record SessionEvent
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentNullException.ThrowIfNull(raw);
         ArgumentNullException.ThrowIfNull(payload);
+        if (agentId is not null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
+        }
+
         if (agentId is null && payload is SubAgentStarted or SubAgentFinished)
         {
             throw new ArgumentException($"{payload.GetType().Name} needs the sub-agent id.", nameof(agentId));
@@ -32,23 +35,7 @@ public sealed record SessionEvent
     public EventPayload Payload { get; }
 }
 
-/// <summary>What an event says. The JSON <c>type</c> is the payload name in camel case.</summary>
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
-[JsonDerivedType(typeof(SessionStarted), "sessionStarted")]
-[JsonDerivedType(typeof(LocationChanged), "locationChanged")]
-[JsonDerivedType(typeof(ModelChanged), "modelChanged")]
-[JsonDerivedType(typeof(TitleChanged), "titleChanged")]
-[JsonDerivedType(typeof(MessageAdded), "messageAdded")]
-[JsonDerivedType(typeof(ToolCallStarted), "toolCallStarted")]
-[JsonDerivedType(typeof(ToolCallFinished), "toolCallFinished")]
-[JsonDerivedType(typeof(TokensUsed), "tokensUsed")]
-[JsonDerivedType(typeof(SubAgentStarted), "subAgentStarted")]
-[JsonDerivedType(typeof(SubAgentFinished), "subAgentFinished")]
-[JsonDerivedType(typeof(AttentionRaised), "attentionRaised")]
-[JsonDerivedType(typeof(ReportReceived), "reportReceived")]
-[JsonDerivedType(typeof(PullRequestOpened), "pullRequestOpened")]
-[JsonDerivedType(typeof(IgnoredLine), "ignoredLine")]
-[JsonDerivedType(typeof(UnrecognisedLine), "unrecognisedLine")]
+/// <summary>What an event says. Every concrete payload type is one event type of the contract.</summary>
 public abstract record EventPayload;
 
 /// <summary>The session (or sub-agent) began in a working directory.</summary>

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Switchboard.Domain.Sessions;
 
-namespace Switchboard.Domain.Tests.Sessions;
+namespace Switchboard.Api.Tests;
 
 /// <summary>The browser-facing JSON shape, checked against docs/contracts/session-snapshot.example.json.</summary>
 public sealed class SessionContractTests
@@ -36,9 +36,7 @@ public sealed class SessionContractTests
     [Fact]
     public void Every_payload_type_has_a_contract_sample()
     {
-        var types = typeof(EventPayload).Assembly.GetTypes()
-            .Where(t => t.IsSubclassOf(typeof(EventPayload)) && !t.IsAbstract)
-            .Select(t => t.Name).Order();
+        var types = SessionContract.PayloadTypes.Select(t => t.Name).Order();
         var sampled = EveryPayload.Select(e => e.Payload.GetType().Name).Distinct().Order();
         Assert.Equal(types, sampled);
     }

@@ -48,7 +48,7 @@ Rules:
 
 ## Browser JSON
 
-Serialised with `SessionContract.JsonOptions` (web defaults: camel case, enums as camel-case strings,
+Serialised with `SessionContract.JsonOptions` in `Switchboard.Api`, so the domain types carry no serializer details (web defaults: camel case, enums as camel-case strings,
 nulls included). [session-snapshot.example.json](session-snapshot.example.json) is a complete example
-built from one sample of every payload; `SessionContractTests` fails if the output differs from it, or if
+built from one sample of every payload; `SessionContractTests` (in `Switchboard.Api.Tests`) fails if the output differs from it, or if
 a payload type has no sample.
