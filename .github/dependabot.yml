@@ -21,6 +21,13 @@ updates:
     directory: /frontend
     schedule:
       interval: monthly
+    # Next.js's ESLint config (eslint-config-next 16.4.6) supports neither TypeScript 7 nor
+    # ESLint 10 yet. Remove these rules once a Next.js release supports them.
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      - dependency-name: eslint
+        update-types: ["version-update:semver-major"]
     open-pull-requests-limit: 1
     commit-message:
       prefix: build
