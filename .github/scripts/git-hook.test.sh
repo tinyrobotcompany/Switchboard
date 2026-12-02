@@ -84,6 +84,34 @@ echo pass > "$repo/backend/.outcome"
 git -C "$repo" add backend
 with_dotnet "$repo" backend-green || fail "a passing backend should commit"
 
+# The frontend step: stand-in npm and npx replay the outcome named in frontend/.outcome.
+mkdir -p "$repo/frontend"
+cat > "$fakebin/npm" <<'SH'
+#!/bin/sh
+outcome="$(cat frontend/.outcome)"
+case "$*" in
+  *"run build"*) [ "$outcome" = nobuild ] || { mkdir -p frontend/out && touch frontend/out/index.html; } ;;
+esac
+exit 0
+SH
+cat > "$fakebin/npx" <<'SH'
+#!/bin/sh
+[ "$(cat .outcome)" = failing ] && { echo "1 failed"; exit 1; }
+echo "Test Files  1 passed (1)"
+SH
+chmod +x "$fakebin/npm" "$fakebin/npx"
+printf 'frontend/out/\n' >> "$repo/.gitignore"
+
+echo failing > "$repo/frontend/.outcome"
+git -C "$repo" add .gitignore frontend
+if with_dotnet "$repo" frontend-failing; then fail "failing frontend tests must fail"; fi
+echo nobuild > "$repo/frontend/.outcome"
+git -C "$repo" add frontend
+if with_dotnet "$repo" frontend-no-export; then fail "a frontend build without out/index.html must fail"; fi
+echo pass > "$repo/frontend/.outcome"
+git -C "$repo" add frontend
+with_dotnet "$repo" frontend-green || fail "a passing frontend should commit"
+
 # The versioned hook is active in a linked worktree.
 git -C "$repo" worktree add -q .worktrees/linked -b feature/linked
 linked="$repo/.worktrees/linked"
