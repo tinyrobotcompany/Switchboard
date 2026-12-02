@@ -111,7 +111,7 @@ IDs are referenced by backlog issues and tests.
 | Scale | 20 concurrent sessions and 50 sub-agents without visible lag. Switchboard's own CPU use stays below 5% when idle. |
 | Start-up | Ready in under 3 seconds with a year of session history on disk. Only recent sessions are loaded at first, and older ones on demand. |
 | Resilience | Restarting Switchboard never stops agents: tmux sessions keep running and are re-adopted. A malformed log line affects only that line. |
-| Platform | macOS (Apple Silicon), Node.js 26+, tmux 3.8+, current Safari and Chrome. |
+| Platform | macOS (Apple Silicon), .NET 10 runtime, tmux 3.8+, current Safari and Chrome. Node.js 26+ only to build the UI and run repository tooling (ADR-0006). |
 | Quality | Unit line coverage ≥ 80% (enforced by `scripts/test.sh`). Tests use sanitised fixtures captured from real sessions, never live agents. |
 | Privacy | Fixtures in the repository contain no secrets, personal data or customer content. |
 
@@ -121,7 +121,7 @@ Gates are milestones, not dates.
 
 | Gate | Exit criteria |
 |---|---|
-| G0 — Product and architecture baseline | This PRD, ADR-0001 to ADR-0005, the UI mockups and blocking decisions approved |
+| G0 — Product and architecture baseline | This PRD, ADR-0002 to ADR-0006, the UI mockups and blocking decisions approved |
 | G1 — Foundations | Real samples captured and sanitised. Session model contract agreed. Readers proven on fixtures |
 | G2 — Watch slice | Read-only dashboard shows live Claude and Codex sessions, sub-agents, reports and tokens on `127.0.0.1` |
 | G3 — Control slice | Start, view, type into and stop agents in Switchboard-owned tmux sessions from the browser |
@@ -141,7 +141,7 @@ Inspected on Simon's Mac on 2026-12-01:
   `isSidechain`, `agentId` and `message` fields. Sub-agents in `<session>/subagents/agent-*.jsonl` with
   `.meta.json` (`agentType`, `description`, `model`, `finished`).
 - Codex rollouts in `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`.
-- tmux 3.8 installed. Node v26.13.1.
+- tmux 3.8, .NET SDK 10.0.400 and Node v26.13.1 installed.
 
 **Not yet verified:**
 - Whether sub-agents from a *workflow run* (as opposed to a direct agent call) are stored the same way.

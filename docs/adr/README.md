@@ -5,8 +5,9 @@ when Simon merges the pull request that adds it. Later changes supersede a recor
 
 | ADR | Decision | Status |
 |---|---|---|
-| [0001](0001-local-node-application-stack.md) | Local Node.js 26 application with no framework, plain browser code, `ws` and xterm.js | Accepted |
+| [0001](0001-local-node-application-stack.md) | Local Node.js 26 application with no framework, plain browser code, `ws` and xterm.js | Superseded by 0006 |
 | [0002](0002-agent-control-through-a-switchboard-owned-tmux-server.md) | Agent control through a Switchboard-owned tmux server | Accepted |
 | [0003](0003-observe-agents-through-session-logs-and-hooks.md) | Observe agents through session logs and hooks | Accepted |
 | [0004](0004-local-only-security-model.md) | Local-only security model | Accepted |
 | [0005](0005-approvals-stay-in-the-real-terminal.md) | Approvals stay in the real terminal | Accepted |
+| [0006](0006-dotnet-backend-and-nextjs-ui.md) | .NET 10 backend and a Next.js UI served as a static export | Accepted |
