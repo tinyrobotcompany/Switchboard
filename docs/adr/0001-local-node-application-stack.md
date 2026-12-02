@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (on merge of the pull request that adds this record).
+Superseded by [ADR-0006](0006-dotnet-backend-and-nextjs-ui.md) on 2026-12-01.
 
 ## Context
 
