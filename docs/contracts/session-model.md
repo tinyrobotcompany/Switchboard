@@ -1,0 +1,54 @@
+# Session model contract (SWB-031)
+
+The shared model that every log reader produces and the browser shows. It lives in
+`backend/Switchboard.Domain/Sessions/` and does no I/O. Readers (SWB-032 onwards) turn log lines and hook
+events into `SessionEvent`s; `Session` applies them; `Session.ToSnapshot()` is what the browser receives.
+
+## Events
+
+A `SessionEvent` is an envelope around one payload:
+
+| Field | Meaning |
+|---|---|
+| `sessionId` | The session the line belongs to. Required. |
+| `agentId` | `null` for the main session, the sub-agent id otherwise. |
+| `timestamp` | From the line, when it has one. |
+| `raw` | The source line, word for word. Never dropped (PRD OBS-07). |
+| `payload` | One of the types below. Its JSON `type` is the name in camel case. |
+
+| Payload | Effect |
+|---|---|
+| `sessionStarted` (`kind`, `workingDirectory`, `gitBranch`) | Sets the agent kind and location. |
+| `locationChanged` (`workingDirectory`, `gitBranch`) | Moves the session or sub-agent. |
+| `modelChanged` (`model`) | Sets the model. |
+| `titleChanged` (`title`) | Sets the session title. |
+| `messageAdded` (`role`, `text`) | Keeps the last message. Clears attention. |
+| `toolCallStarted` (`toolCallId`, `toolName`, `summary`) | The latest running call is the current tool. Clears attention. |
+| `toolCallFinished` (`toolCallId`, `failed`) | Ends that call. Clears attention. |
+| `tokensUsed` (`usage`) | Adds an increment, never a running total. |
+| `subAgentStarted` (`description`, `agentType`, `model`, `parentAgentId`, `workflowRunId`, `workflowPhase`) | Describes a sub-agent. Needs `agentId`. May arrive after its first activity. |
+| `subAgentFinished` | Marks the sub-agent finished; clears its tool and attention. Needs `agentId`. |
+| `attentionRaised` (`kind`, `detail`) | Sets attention (PRD OBS-06). |
+| `reportReceived` (`fields`) | Keeps a return-format report word for word, with its agent (PRD OBS-05). |
+| `pullRequestOpened` (`number`, `url`) | Lists the PR once. |
+| `ignoredLine` (`lineType`) | A known line type Switchboard does not use. Counted. |
+| `unrecognisedLine` (`reason`) | A line the reader could not interpret. Counted; the latest 50 are kept with their raw line. |
+
+Rules:
+
+- Times: `startedAt` is the earliest timestamp seen and `lastActivityAt` the latest, whatever the order.
+- Location: a working directory under `/.worktrees/` or `/.claude/worktrees/` gives the project
+  (the part before) and the worktree path (the whole directory).
+- Tokens: `total` is input + output + cache read + cache creation. `reasoning` is part of output, so it
+  is not added. `totalTokens` on the session includes its sub-agents.
+- Attention kinds: `permissionPrompt`, `workflowLaunchPrompt`, `questionToSimon`,
+  `largeWorkflowWarning`, `error`, `finished`. `needsAttention` is true when the session has any
+  attention, or a sub-agent has one other than `finished`.
+- Events for another session are refused (an argument error in the reader, not a log problem).
+
+## Browser JSON
+
+Serialised with `SessionContract.JsonOptions` (web defaults: camel case, enums as camel-case strings,
+nulls included). [session-snapshot.example.json](session-snapshot.example.json) is a complete example
+built from one sample of every payload; `SessionContractTests` fails if the output differs from it, or if
+a payload type has no sample.

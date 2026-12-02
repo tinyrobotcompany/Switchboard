@@ -1,0 +1,60 @@
+{
+  "id": "session-1",
+  "kind": "claudeCode",
+  "title": "Scaffold the backend",
+  "projectDirectory": "/Users/example/demo",
+  "worktreePath": "/Users/example/demo/.worktrees/backend",
+  "gitBranch": "feat/backend",
+  "model": "claude-opus-5-5",
+  "startedAt": "2026-12-01T09:00:00+00:00",
+  "lastActivityAt": "2026-12-01T09:00:09+00:00",
+  "tokens": { "input": 10, "output": 20, "cacheRead": 300, "cacheCreation": 40, "reasoning": 5, "total": 370 },
+  "totalTokens": { "input": 110, "output": 70, "cacheRead": 1300, "cacheCreation": 240, "reasoning": 5, "total": 1720 },
+  "currentTool": { "name": "Bash", "summary": "gh pr create" },
+  "lastMessage": { "role": "user", "text": "Scaffold the backend." },
+  "attention": { "kind": "permissionPrompt", "detail": "Bash: gh pr create" },
+  "needsAttention": true,
+  "agents": [
+    {
+      "id": "a1",
+      "description": "Write tests",
+      "agentType": "workflow-subagent",
+      "model": "claude-opus-5-5",
+      "parentAgentId": null,
+      "workflowRunId": "wf_1",
+      "workflowPhase": "Build",
+      "worktreePath": "/Users/example/demo/.worktrees/tests",
+      "gitBranch": "test/backend",
+      "startedAt": "2026-12-01T09:00:03+00:00",
+      "lastActivityAt": "2026-12-01T09:00:06+00:00",
+      "tokens": { "input": 100, "output": 50, "cacheRead": 1000, "cacheCreation": 200, "reasoning": 0, "total": 1350 },
+      "currentTool": null,
+      "lastMessage": null,
+      "attention": null,
+      "finished": true
+    }
+  ],
+  "reports": [
+    {
+      "agentId": "a1",
+      "timestamp": "2026-12-01T09:00:06+00:00",
+      "fields": [
+        { "name": "AGENT", "value": "tests" },
+        { "name": "Risks and readiness", "value": "ready for AiC review" }
+      ]
+    }
+  ],
+  "pullRequests": [{ "number": 64, "url": "https://github.com/example/demo/pull/64" }],
+  "diagnostics": {
+    "ignored": 1,
+    "unrecognised": 1,
+    "recentUnrecognised": [
+      {
+        "agentId": null,
+        "timestamp": "2026-12-01T09:00:09+00:00",
+        "reason": "unknown type new-thing",
+        "raw": "{\"line\":\"UnrecognisedLine\"}"
+      }
+    ]
+  }
+}

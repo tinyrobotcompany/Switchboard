@@ -1,0 +1,279 @@
+using Switchboard.Domain.Sessions;
+
+namespace Switchboard.Domain.Tests.Sessions;
+
+public sealed class SessionTests
+{
+    private const string Id = "session-1";
+    private static readonly DateTimeOffset T0 = new(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
+
+    private static SessionEvent Ev(EventPayload payload, int second = 0, string? agent = null) =>
+        new(Id, agent, T0.AddSeconds(second), $"raw-{payload.GetType().Name}", payload);
+
+    private static Session Started(string cwd = "/Users/example/demo", string? branch = "main")
+    {
+        var session = new Session(Id);
+        session.Apply(Ev(new SessionStarted(AgentKind.ClaudeCode, cwd, branch)));
+        return session;
+    }
+
+    [Fact]
+    public void A_new_session_has_no_activity()
+    {
+        var session = new Session(Id);
+        Assert.Equal(Id, session.Id);
+        Assert.Null(session.Kind);
+        Assert.Null(session.StartedAt);
+        Assert.Equal(TokenUsage.Zero, session.Tokens);
+        Assert.Empty(session.Agents);
+        Assert.False(session.NeedsAttention);
+    }
+
+    [Fact]
+    public void Session_started_sets_kind_location_and_start_time()
+    {
+        var session = Started();
+        Assert.Equal(AgentKind.ClaudeCode, session.Kind);
+        Assert.Equal("/Users/example/demo", session.ProjectDirectory);
+        Assert.Null(session.WorktreePath);
+        Assert.Equal("main", session.GitBranch);
+        Assert.Equal(T0, session.StartedAt);
+        Assert.Equal(T0, session.LastActivityAt);
+    }
+
+    [Theory]
+    [InlineData("/Users/example/demo/.worktrees/feature-x", "/Users/example/demo")]
+    [InlineData("/Users/example/demo/.claude/worktrees/agent-1", "/Users/example/demo")]
+    public void A_worktree_directory_gives_the_project_and_the_worktree(string cwd, string project)
+    {
+        var session = Started(cwd);
+        Assert.Equal(project, session.ProjectDirectory);
+        Assert.Equal(cwd, session.WorktreePath);
+    }
+
+    [Fact]
+    public void Location_changed_moves_the_session_to_another_directory_and_branch()
+    {
+        var session = Started();
+        session.Apply(Ev(new LocationChanged("/Users/example/demo/.worktrees/fix", "fix/x"), 5));
+        Assert.Equal("/Users/example/demo/.worktrees/fix", session.WorktreePath);
+        Assert.Equal("fix/x", session.GitBranch);
+    }
+
+    [Fact]
+    public void Model_changed_sets_the_model()
+    {
+        var session = Started();
+        session.Apply(Ev(new ModelChanged("claude-opus-5-5")));
+        Assert.Equal("claude-opus-5-5", session.Model);
+    }
+
+    [Fact]
+    public void Times_track_the_earliest_and_latest_event_even_out_of_order()
+    {
+        var session = Started();
+        session.Apply(Ev(new TitleChanged("t"), 30));
+        session.Apply(Ev(new TitleChanged("t"), -10));
+        session.Apply(new SessionEvent(Id, null, null, "{}", new TitleChanged("no time")));
+        Assert.Equal(T0.AddSeconds(-10), session.StartedAt);
+        Assert.Equal(T0.AddSeconds(30), session.LastActivityAt);
+    }
+
+    [Fact]
+    public void Messages_keep_the_last_message()
+    {
+        var session = Started();
+        session.Apply(Ev(new MessageAdded(MessageRole.User, "Build it")));
+        session.Apply(Ev(new MessageAdded(MessageRole.Assistant, "Done.")));
+        Assert.Equal(new LastMessage(MessageRole.Assistant, "Done."), session.LastMessage);
+    }
+
+    [Fact]
+    public void The_current_tool_is_the_latest_call_still_running()
+    {
+        var session = Started();
+        session.Apply(Ev(new ToolCallStarted("c1", "Bash", "dotnet test")));
+        session.Apply(Ev(new ToolCallStarted("c2", "Read", "README.md")));
+        Assert.Equal(new CurrentTool("Read", "README.md"), session.CurrentTool);
+        session.Apply(Ev(new ToolCallFinished("c2", Failed: false)));
+        Assert.Equal(new CurrentTool("Bash", "dotnet test"), session.CurrentTool);
+        session.Apply(Ev(new ToolCallFinished("c1", Failed: true)));
+        Assert.Null(session.CurrentTool);
+        session.Apply(Ev(new ToolCallFinished("unknown", Failed: false)));
+        Assert.Null(session.CurrentTool);
+    }
+
+    [Fact]
+    public void Tokens_add_up()
+    {
+        var session = Started();
+        session.Apply(Ev(new TokensUsed(new TokenUsage(10, 5, 100, 20, 0))));
+        session.Apply(Ev(new TokensUsed(new TokenUsage(1, 2, 3, 4, 1))));
+        Assert.Equal(new TokenUsage(11, 7, 103, 24, 1), session.Tokens);
+        Assert.Equal(11 + 7 + 103 + 24, session.Tokens.Total);
+    }
+
+    [Fact]
+    public void Attention_is_raised_and_cleared_by_the_next_activity()
+    {
+        var session = Started();
+        session.Apply(Ev(new AttentionRaised(AttentionKind.PermissionPrompt, "Bash: rm -rf build")));
+        Assert.Equal(new Attention(AttentionKind.PermissionPrompt, "Bash: rm -rf build"), session.Attention);
+        Assert.True(session.NeedsAttention);
+        session.Apply(Ev(new TokensUsed(TokenUsage.Zero)));
+        Assert.NotNull(session.Attention);
+        session.Apply(Ev(new ToolCallFinished("c1", Failed: false)));
+        Assert.Null(session.Attention);
+        Assert.False(session.NeedsAttention);
+    }
+
+    [Theory]
+    [InlineData(AttentionKind.PermissionPrompt)]
+    [InlineData(AttentionKind.WorkflowLaunchPrompt)]
+    [InlineData(AttentionKind.QuestionToSimon)]
+    [InlineData(AttentionKind.LargeWorkflowWarning)]
+    [InlineData(AttentionKind.Error)]
+    [InlineData(AttentionKind.Finished)]
+    public void Every_attention_kind_on_the_session_needs_Simon(AttentionKind kind)
+    {
+        var session = Started();
+        session.Apply(Ev(new AttentionRaised(kind, null)));
+        Assert.True(session.NeedsAttention);
+    }
+
+    [Fact]
+    public void Sub_agents_are_attached_with_their_details_and_their_own_activity()
+    {
+        var session = Started();
+        session.Apply(Ev(new SubAgentStarted("Scaffold backend", "workflow-subagent", "claude-opus-5-5",
+            ParentAgentId: null, WorkflowRunId: "wf_1", WorkflowPhase: "Build"), 1, "a1"));
+        session.Apply(Ev(new LocationChanged("/Users/example/demo/.worktrees/backend", "feat/backend"), 2, "a1"));
+        session.Apply(Ev(new ToolCallStarted("c1", "Bash", "dotnet build"), 3, "a1"));
+        session.Apply(Ev(new TokensUsed(new TokenUsage(1, 1, 0, 0, 0)), 3, "a1"));
+        session.Apply(Ev(new TokensUsed(new TokenUsage(2, 2, 0, 0, 0)), 4));
+
+        var agent = Assert.Single(session.Agents);
+        Assert.Equal("a1", agent.Id);
+        Assert.Equal("Scaffold backend", agent.Description);
+        Assert.Equal("workflow-subagent", agent.AgentType);
+        Assert.Equal("claude-opus-5-5", agent.Model);
+        Assert.Equal("wf_1", agent.WorkflowRunId);
+        Assert.Equal("Build", agent.WorkflowPhase);
+        Assert.Equal("/Users/example/demo/.worktrees/backend", agent.WorktreePath);
+        Assert.Equal("feat/backend", agent.GitBranch);
+        Assert.Equal(new CurrentTool("Bash", "dotnet build"), agent.CurrentTool);
+        Assert.False(agent.Finished);
+        Assert.Equal(T0.AddSeconds(1), agent.StartedAt);
+        Assert.Equal(new TokenUsage(1, 1, 0, 0, 0), agent.Tokens);
+        Assert.Equal(new TokenUsage(2, 2, 0, 0, 0), session.Tokens);
+        Assert.Equal(new TokenUsage(3, 3, 0, 0, 0), session.TotalTokens);
+        Assert.Null(session.CurrentTool);
+        Assert.Equal("main", session.GitBranch);
+    }
+
+    [Fact]
+    public void A_sub_agent_seen_before_its_start_event_is_created_then_completed()
+    {
+        var session = Started();
+        session.Apply(Ev(new MessageAdded(MessageRole.Assistant, "working"), 1, "a2"));
+        Assert.Equal("", Assert.Single(session.Agents).Description);
+        session.Apply(Ev(new SubAgentStarted("Review", "general-purpose", "m", "a1", null, null), 2, "a2"));
+        var agent = Assert.Single(session.Agents);
+        Assert.Equal("Review", agent.Description);
+        Assert.Equal("a1", agent.ParentAgentId);
+        Assert.Equal(new LastMessage(MessageRole.Assistant, "working"), agent.LastMessage);
+        session.Apply(Ev(new ModelChanged("m2"), 3, "a2"));
+        Assert.Equal("m2", agent.Model);
+    }
+
+    [Fact]
+    public void A_finished_sub_agent_has_no_running_tool_or_attention()
+    {
+        var session = Started();
+        session.Apply(Ev(new ToolCallStarted("c1", "Bash", "x"), 1, "a1"));
+        session.Apply(Ev(new AttentionRaised(AttentionKind.PermissionPrompt, null), 2, "a1"));
+        Assert.True(session.NeedsAttention);
+        session.Apply(Ev(new SubAgentFinished(), 3, "a1"));
+        var agent = Assert.Single(session.Agents);
+        Assert.True(agent.Finished);
+        Assert.Null(agent.CurrentTool);
+        Assert.Null(agent.Attention);
+        Assert.False(session.NeedsAttention);
+    }
+
+    [Fact]
+    public void A_finished_turn_of_a_sub_agent_does_not_need_Simon()
+    {
+        var session = Started();
+        session.Apply(Ev(new AttentionRaised(AttentionKind.Finished, null), 1, "a1"));
+        Assert.False(session.NeedsAttention);
+        session.Apply(Ev(new AttentionRaised(AttentionKind.Error, "API error"), 2, "a1"));
+        Assert.True(session.NeedsAttention);
+    }
+
+    [Fact]
+    public void Reports_are_kept_word_for_word_with_their_agent()
+    {
+        var session = Started();
+        var fields = new[] { new ReportField("AGENT", "backend"), new ReportField("Changes", "- added x\n- added y") };
+        session.Apply(Ev(new ReportReceived(fields), 7, "a1"));
+        var report = Assert.Single(session.Reports);
+        Assert.Equal("a1", report.AgentId);
+        Assert.Equal(T0.AddSeconds(7), report.Timestamp);
+        Assert.Equal(fields, report.Fields);
+    }
+
+    [Fact]
+    public void Pull_requests_are_listed_once_each()
+    {
+        var session = Started();
+        session.Apply(Ev(new PullRequestOpened(64, "https://github.com/o/r/pull/64")));
+        session.Apply(Ev(new PullRequestOpened(64, "https://github.com/o/r/pull/64")));
+        session.Apply(Ev(new PullRequestOpened(65, "https://github.com/o/r/pull/65")));
+        Assert.Equal(new[] { 64, 65 }, session.PullRequests.Select(pr => pr.Number));
+    }
+
+    [Fact]
+    public void Title_changed_sets_the_title()
+    {
+        var session = Started();
+        session.Apply(Ev(new TitleChanged("Scaffold the backend")));
+        Assert.Equal("Scaffold the backend", session.Title);
+    }
+
+    [Fact]
+    public void Ignored_and_unrecognised_lines_are_counted_and_unrecognised_raw_lines_kept()
+    {
+        var session = Started();
+        session.Apply(Ev(new IgnoredLine("file-history-snapshot")));
+        session.Apply(new SessionEvent(Id, "a1", null, "{\"type\":\"new-thing\"}", new UnrecognisedLine("unknown type new-thing")));
+        Assert.Equal(1, session.Diagnostics.Ignored);
+        Assert.Equal(1, session.Diagnostics.Unrecognised);
+        var kept = Assert.Single(session.Diagnostics.RecentUnrecognised);
+        Assert.Equal("{\"type\":\"new-thing\"}", kept.Raw);
+        Assert.Equal("unknown type new-thing", kept.Reason);
+        Assert.Equal("a1", kept.AgentId);
+        Assert.Empty(session.Agents);
+    }
+
+    [Fact]
+    public void Only_the_latest_unrecognised_lines_are_kept_but_all_are_counted()
+    {
+        var session = Started();
+        for (var i = 0; i < Diagnostics.KeptUnrecognisedLines + 5; i++)
+        {
+            session.Apply(new SessionEvent(Id, null, null, $"line {i}", new UnrecognisedLine("x")));
+        }
+        Assert.Equal(Diagnostics.KeptUnrecognisedLines + 5, session.Diagnostics.Unrecognised);
+        Assert.Equal(Diagnostics.KeptUnrecognisedLines, session.Diagnostics.RecentUnrecognised.Count);
+        Assert.Equal("line 5", session.Diagnostics.RecentUnrecognised[0].Raw);
+    }
+
+    [Fact]
+    public void An_event_for_another_session_is_refused()
+    {
+        var session = Started();
+        var other = new SessionEvent("other", null, null, "{}", new TitleChanged("x"));
+        Assert.Throws<ArgumentException>(() => session.Apply(other));
+    }
+}

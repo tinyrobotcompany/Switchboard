@@ -2,4 +2,8 @@
   <ItemGroup>
     <ProjectReference Include="../Switchboard.Domain/Switchboard.Domain.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The documented browser contract is the expected output of SessionContractTests. -->
+    <None Include="../../docs/contracts/session-snapshot.example.json" Link="Contract/session-snapshot.example.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
