@@ -73,3 +73,15 @@ test('unzeroed identifiers are found under every sensitive key, at any depth', a
   assert.deepEqual(unzeroedIds(value).sort(), ['account_uuid', 'creator_user_id', 'organization_uuid']);
   assert.deepEqual(unzeroedIds(JSON.parse(sanitiseJsonl(JSON.stringify(value), options))), []);
 });
+
+test('account plan, credit and rate-limit state is elided at any depth', async () => {
+  const { ACCOUNT_STATE_KEYS, unelidedAccountState } = await import('./sanitise-fixtures.mjs');
+  assert.deepEqual([...ACCOUNT_STATE_KEYS].sort(), ['balance', 'credits', 'plan_type', 'quotaLimits', 'rate_limits']);
+  const value = { payload: { info: { total: 1 }, rate_limits: { primary: { used_percent: 12 }, credits: { balance: '7' }, plan_type: 'prolite' } }, quotaLimits: { x: 1 } };
+  assert.deepEqual(unelidedAccountState(value).sort(), ['quotaLimits', 'rate_limits']);
+  const out = JSON.parse(sanitiseJsonl(JSON.stringify(value), options));
+  assert.equal(out.payload.rate_limits, '[elided]');
+  assert.equal(out.quotaLimits, '[elided]');
+  assert.deepEqual(out.payload.info, { total: 1 });
+  assert.deepEqual(unelidedAccountState(out), []);
+});

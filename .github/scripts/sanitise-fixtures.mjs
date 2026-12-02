@@ -8,6 +8,17 @@ import { pathToFileURL } from 'node:url';
 const ZERO_ID = '00000000-0000-0000-0000-000000000000';
 export const ID_KEYS = new Set(['accountUuid', 'organizationUuid', 'account_uuid', 'organization_uuid', 'creator_account_id', 'creator_user_id']);
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+// Subscription plan, credit balance and rate-limit state of the capturing account.
+export const ACCOUNT_STATE_KEYS = new Set(['rate_limits', 'credits', 'balance', 'plan_type', 'quotaLimits']);
+
+/** Keys under ACCOUNT_STATE_KEYS, at any depth, whose value is not elided. */
+export function unelidedAccountState(value, key) {
+  if (ACCOUNT_STATE_KEYS.has(key)) return value === '[elided]' ? [] : [key];
+  if (Array.isArray(value)) return value.flatMap((item) => unelidedAccountState(item));
+  if (value && typeof value === 'object') return Object.entries(value).flatMap(([k, v]) => unelidedAccountState(v, k));
+  return [];
+}
+
 /** Keys under ID_KEYS, at any depth, whose value is not the zero id. */
 export function unzeroedIds(value, key) {
   if (ID_KEYS.has(key) && value !== ZERO_ID) return [key];
@@ -33,6 +44,7 @@ export function sanitiseText(text, options) {
 
 function sanitiseValue(value, options, key) {
   if (ID_KEYS.has(key) && typeof value === 'string') return ZERO_ID;
+  if (ACCOUNT_STATE_KEYS.has(key)) return '[elided]';
   if (typeof value === 'string') {
     const text = sanitiseText(value, options);
     return text.length > options.maxString ? `[elided ${text.length} characters]` : text;
