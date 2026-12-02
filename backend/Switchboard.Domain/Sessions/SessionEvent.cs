@@ -43,12 +43,14 @@ public sealed record SessionStarted(AgentKind Kind, string WorkingDirectory, str
 {
     public AgentKind Kind { get; } = Guard.Defined(Kind, nameof(Kind));
     public string WorkingDirectory { get; } = Guard.Text(WorkingDirectory, nameof(WorkingDirectory));
+    public string? GitBranch { get; } = Guard.OptionalText(GitBranch, nameof(GitBranch));
 }
 
 /// <summary>The working directory or Git branch changed.</summary>
 public sealed record LocationChanged(string WorkingDirectory, string? GitBranch) : EventPayload
 {
     public string WorkingDirectory { get; } = Guard.Text(WorkingDirectory, nameof(WorkingDirectory));
+    public string? GitBranch { get; } = Guard.OptionalText(GitBranch, nameof(GitBranch));
 }
 
 public sealed record ModelChanged(string Model) : EventPayload
@@ -97,6 +99,11 @@ public sealed record SubAgentStarted(
     string? WorkflowPhase) : EventPayload
 {
     public string Description { get; } = Guard.NotNull(Description, nameof(Description));
+    public string? AgentType { get; } = Guard.OptionalText(AgentType, nameof(AgentType));
+    public string? Model { get; } = Guard.OptionalText(Model, nameof(Model));
+    public string? ParentAgentId { get; } = Guard.OptionalText(ParentAgentId, nameof(ParentAgentId));
+    public string? WorkflowRunId { get; } = Guard.OptionalText(WorkflowRunId, nameof(WorkflowRunId));
+    public string? WorkflowPhase { get; } = Guard.OptionalText(WorkflowPhase, nameof(WorkflowPhase));
 }
 
 public sealed record SubAgentFinished : EventPayload;

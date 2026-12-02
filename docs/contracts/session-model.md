@@ -45,7 +45,8 @@ Rules:
   `largeWorkflowWarning`, `error`, `finished`. `needsAttention` is true when the session has any
   attention, or a sub-agent has one other than `finished`.
 - Payloads refuse missing values when they are created: identifiers, names, directories, models, titles,
-  PR URLs and reasons must not be blank, enum values must be known, and texts (message, tool summary,
+  PR URLs and reasons must not be blank; optional values (Git branch, sub-agent type, model, parent,
+  workflow run and phase) may be null but not blank; enum values must be known, and texts (message, tool summary,
   report value, sub-agent description) may be empty but not missing. A reader that cannot build a valid
   payload emits `unrecognisedLine` instead.
 - Events for another session are refused (an argument error in the reader, not a log problem).

@@ -9,6 +9,17 @@ internal static class Guard
         return value;
     }
 
+    /// <summary>An optional value may be missing, but not blank.</summary>
+    public static string? OptionalText(string? value, string name)
+    {
+        if (value is not null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(value, name);
+        }
+
+        return value;
+    }
+
     public static string NotNull(string value, string name)
     {
         ArgumentNullException.ThrowIfNull(value, name);
