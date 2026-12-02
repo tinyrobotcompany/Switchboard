@@ -26,6 +26,9 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: backend/global.json
       - name: Secret scan of full history (pinned gitleaks v8.24.3)
         run: sh scripts/security.sh secrets
       - name: Action pins and workflow permissions
@@ -50,7 +53,7 @@ jobs:
           persist-credentials: false
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
-          languages: javascript-typescript, actions
+          languages: javascript-typescript, actions, csharp
           queries: security-extended
           build-mode: none
       # This job runs only pinned actions: with security-events: write it must not run
@@ -73,6 +76,12 @@ jobs:
         with:
           sarif_file: ${{ runner.temp }}/codeql-results/actions.sarif
           category: /language:actions
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        name: Upload C# results
+        if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
+        with:
+          sarif_file: ${{ runner.temp }}/codeql-results/csharp.sarif
+          category: /language:csharp
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         name: Hand results to the gate
         if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}

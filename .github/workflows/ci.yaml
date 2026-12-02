@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   required:
-    # One component, so its steps are the whole gate. The same entry point runs
-    # in the pre-commit hook. Each step name says what failed.
+    # The same entry point as the pre-commit hook: repository scripts and the
+    # backend (ADR-0006) run as steps of this one job. Each step name says what failed.
     name: CI Required
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -27,7 +27,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: backend/global.json
       - name: Changeset check
         run: bash .github/scripts/changeset-check.sh
-      - name: Repository script tests, unit tests and 80% coverage gate
+      - name: Repository script tests, backend tests and 80% coverage gate
         run: sh scripts/test.sh

@@ -40,8 +40,10 @@ ignored `.artifacts/`.
 | `sh scripts/security.sh` | Scanner self-test, full-history and staged secret scan, action pins and permissions, dependency audit. |
 | `sh scripts/security.sh secrets\|workflows\|dependencies` | One part of the security command, as the Security Scan job runs it. |
 
-The validation fails when any test fails, when a suite discovers zero tests, or when unit line
-coverage of the application component (`src/`, measured by Node's built-in coverage) is below 80%.
+The validation fails when any test fails, when a suite or a backend test project discovers zero
+tests, or when unit line coverage of a backend project (coverlet, per project) is below 80%. The
+backend step restores from the NuGet lock files with `--locked-mode`, and package caches live in
+`.artifacts/cache/`.
 Repository automation under `.github/scripts/` is tested on every run but is not a coverage-gated
 component.
 
@@ -96,8 +98,8 @@ and never rerun it just to get another attempt.
 |---|---|
 | Secrets (full history, plus staged locally) | gitleaks v8.24.3, built from commit `107a418…` with project-local Go caches, after a self-test that plants a fake credential generated at runtime |
 | Action pins and workflow permissions | `.github/scripts/check-workflow-security.mjs`: every action pinned to a full SHA, explicit non-broad top-level `permissions:` |
-| Dependencies | `npm audit --audit-level=high` when `package-lock.json` exists. Its absence is reported, not hidden |
-| Static analysis | CodeQL `security-extended` for JavaScript/TypeScript and Actions in one job. High-severity or error-level results block |
+| Dependencies | `npm audit --audit-level=high` when a root `package-lock.json` exists, and `dotnet list package --vulnerable --include-transitive` for `backend/`. An absent input is reported, not hidden |
+| Static analysis | CodeQL `security-extended` for JavaScript/TypeScript, Actions and C# in one job. High-severity or error-level results block |
 
 CodeQL results are uploaded to GitHub code scanning (the **Security** tab, free for public
 repositories), including findings that block. The CodeQL job has `security-events: write`, so it runs

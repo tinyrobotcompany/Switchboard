@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Proves the pre-commit hook validates the staged snapshot through scripts/test.sh:
-# an unstaged fix cannot mask a broken staged file, zero discovered tests fail,
-# coverage below 80% fails, and the hook is active in a linked worktree.
+# an unstaged fix cannot mask a broken staged file, backend coverage below 80%,
+# backend test projects with zero tests and stale NuGet lock files fail, dotnet runs
+# inside backend/ (global.json), and the hook is active in a linked worktree.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 fail() { echo "FAIL: $1" >&2; exit 1; }
@@ -41,20 +42,47 @@ if commit "$repo" broken; then fail "unstaged fix must not mask a broken staged 
 git -C "$repo" add .github/scripts/b.test.mjs
 commit "$repo" fixed || fail "corrected staged file should commit"
 
-# An application component below 80% line coverage must fail.
-mkdir -p "$repo/src" "$repo/test/unit/deep"
-printf 'export function used() { return 1; }\nexport function unused(x) {\n  if (x) return 2;\n  const a = 1;\n  const b = 2;\n  const c = 3;\n  const d = 4;\n  return a + b + c + d;\n}\n' > "$repo/src/m.mjs"
-printf "import test from 'node:test';\nimport { used } from '../../../src/m.mjs';\ntest('used', () => { used(); });\n" > "$repo/test/unit/deep/m.test.mjs"
-git -C "$repo" add src test
-if commit "$repo" low-coverage; then fail "coverage below 80% must fail"; fi
-printf "import test from 'node:test';\nimport { used, unused } from '../../../src/m.mjs';\ntest('all', () => { used(); unused(true); unused(false); });\n" > "$repo/test/unit/deep/m.test.mjs"
-git -C "$repo" add test
-commit "$repo" covered || fail "fully covered component should commit"
+# The backend step: a stand-in dotnet (on PATH) replays the outcome named in backend/.outcome.
+fakebin="$repo/.fakebin"
+mkdir -p "$fakebin" "$repo/backend/Example.Tests" "$repo/backend/Other.Tests"
+cat > "$fakebin/dotnet" <<'SH'
+#!/bin/sh
+# dotnet must run inside backend/, where global.json pins the SDK.
+[ -f global.json ] || { echo "dotnet ran outside backend/ (global.json not applied)" >&2; exit 1; }
+outcome="$(cat .outcome)"
+case "$1" in
+  restore)
+    # A stale lock file is rewritten by a re-evaluating restore.
+    [ "$outcome" = stalelock ] && echo changed >> Example.Tests/packages.lock.json
+    exit 0 ;;
+  build) exit 0 ;;
+  test)
+    case "$outcome" in
+      # Parallel projects can print two results on one line (regression).
+      pass|stalelock) echo "Passed!  - Failed:     0, Passed:     2, Skipped:     0, Total:     2 - Example.Tests.dllPassed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1 - Other.Tests.dll" ;;
+      lowcov) echo "error : The minimum line coverage is below the specified 80"; exit 1 ;;
+      notests) echo "No test is available in Example.Tests.dll." ;;
+    esac ;;
+esac
+SH
+chmod +x "$fakebin/dotnet"
+printf '.fakebin/\n' >> "$repo/.gitignore"
+with_dotnet() { PATH="$fakebin:$PATH" commit "$@"; }
 
-# An application component whose suite discovers zero tests must fail.
-git -C "$repo" rm -q test/unit/deep/m.test.mjs
-if commit "$repo" no-tests; then fail "a component with zero tests must fail"; fi
-git -C "$repo" reset -q --hard
+echo lowcov > "$repo/backend/.outcome"
+touch "$repo/backend/Example.Tests/placeholder" "$repo/backend/Other.Tests/placeholder" "$repo/backend/global.json"
+echo '{}' > "$repo/backend/Example.Tests/packages.lock.json"
+git -C "$repo" add .gitignore backend
+if with_dotnet "$repo" low-coverage; then fail "backend coverage below 80% must fail"; fi
+echo notests > "$repo/backend/.outcome"
+git -C "$repo" add backend
+if with_dotnet "$repo" no-tests; then fail "a backend test project with zero tests must fail"; fi
+echo stalelock > "$repo/backend/.outcome"
+git -C "$repo" add backend
+if with_dotnet "$repo" stale-lock; then fail "a lock file that restore rewrites must fail"; fi
+echo pass > "$repo/backend/.outcome"
+git -C "$repo" add backend
+with_dotnet "$repo" backend-green || fail "a passing backend should commit"
 
 # The versioned hook is active in a linked worktree.
 git -C "$repo" worktree add -q .worktrees/linked -b feature/linked

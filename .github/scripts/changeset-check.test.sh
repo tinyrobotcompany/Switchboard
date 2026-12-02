@@ -17,9 +17,9 @@ new_repo_with_main() {
   git -C "$dir" config user.email "test@example.com"
   git -C "$dir" config commit.gpgsign false
   git -C "$dir" branch -m main
-  mkdir -p "$dir/.changeset" "$dir/src"
+  mkdir -p "$dir/.changeset" "$dir/backend"
   echo "# readme" > "$dir/.changeset/README.md"
-  echo "init" > "$dir/src/a.mjs"
+  echo "init" > "$dir/backend/a.cs"
   git -C "$dir" add .
   git -C "$dir" commit -q -m "init"
   git -C "$dir" checkout -q -b feature/test
@@ -42,7 +42,7 @@ test_full_clone_without_remote_access_passes() {
   # so the check must not fetch when the base ref is already present.
   local remote checkout
   remote="$(new_repo_with_main)"
-  echo code >> "$remote/src/a.mjs"
+  echo code >> "$remote/backend/a.cs"
   printf '%s\n' '---' '"switchboard": patch' '---' 'Note.' > "$remote/.changeset/note.md"
   git -C "$remote" add .
   git -C "$remote" commit -q -m 'feature with note'
@@ -65,8 +65,8 @@ test_docs_only_change_passes() {
 test_releasable_without_changeset_fails() {
   local repo
   repo="$(new_repo_with_main)"
-  echo "code" >> "$repo/src/a.mjs"
-  git -C "$repo" add src/a.mjs
+  echo "code" >> "$repo/backend/a.cs"
+  git -C "$repo" add backend/a.cs
   git -C "$repo" commit -q -m "code change"
   if run_check "$repo"; then
     fail "releasable changes without changeset should fail"
@@ -84,12 +84,24 @@ test_package_manifest_without_changeset_fails() {
   fi
 }
 
+test_frontend_change_without_changeset_fails() {
+  local repo
+  repo="$(new_repo_with_main)"
+  mkdir -p "$repo/frontend/app"
+  echo "x" > "$repo/frontend/app/page.tsx"
+  git -C "$repo" add frontend
+  git -C "$repo" commit -q -m "frontend change"
+  if run_check "$repo"; then
+    fail "frontend changes without changeset should fail"
+  fi
+}
+
 test_releasable_with_changeset_passes() {
   local repo
   repo="$(new_repo_with_main)"
-  echo "code" >> "$repo/src/a.mjs"
+  echo "code" >> "$repo/backend/a.cs"
   printf '%s\n' '---' '"switchboard": patch' '---' 'Fix.' > "$repo/.changeset/test.md"
-  git -C "$repo" add src/a.mjs .changeset/test.md
+  git -C "$repo" add backend/a.cs .changeset/test.md
   git -C "$repo" commit -q -m "code change with changeset"
   run_check "$repo" || fail "releasable changes with changeset should pass"
 }
@@ -103,7 +115,7 @@ test_non_pr_event_skips() {
 test_remote_main_advance_preserves_merge_base() {
   local remote checkout shallow
   remote="$(new_repo_with_main)"
-  echo code >> "$remote/src/a.mjs"
+  echo code >> "$remote/backend/a.cs"
   printf '%s\n' '---' '"switchboard": patch' '---' 'Remote history regression.' > "$remote/.changeset/remote.md"
   git -C "$remote" add .
   git -C "$remote" commit -q -m 'feature with note'
@@ -124,6 +136,7 @@ test_docs_only_change_passes
 test_releasable_without_changeset_fails
 test_package_manifest_without_changeset_fails
 test_releasable_with_changeset_passes
+test_frontend_change_without_changeset_fails
 test_non_pr_event_skips
 test_remote_main_advance_preserves_merge_base
 

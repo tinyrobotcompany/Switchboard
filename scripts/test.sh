@@ -2,8 +2,8 @@
 # The single validation entry point. The pre-commit hook and CI both run it.
 #   sh scripts/test.sh            validate this checkout
 #   sh scripts/test.sh --staged   validate the staged snapshot (used by the hook)
-# Fails when any test fails, when a suite discovers zero tests, or when unit
-# line coverage of the application component (src/) is below 80%.
+# Fails when any test fails, when a suite or test project discovers zero tests, or
+# when unit line coverage of a backend project is below 80% (ADR-0006).
 set -eu
 
 COVERAGE_MIN=80
@@ -20,7 +20,8 @@ if [ "${1:-}" = "--staged" ]; then
     # Test-created fixture repositories must not inherit this commit's Git state.
     for name in $(git rev-parse --local-env-vars); do unset "$name"; done
     echo "Validating the staged snapshot..."
-    sh "$snapshot/scripts/test.sh"
+    # Package caches outlive the throwaway snapshot.
+    SWITCHBOARD_CACHE="$repo/.artifacts/cache" sh "$snapshot/scripts/test.sh"
   ) || status=$?
   if [ "$status" -eq 0 ] && [ "$(git write-tree)" != "$before" ]; then
     echo "The index changed while tests ran; commit again." >&2
@@ -34,6 +35,8 @@ cd "$root"
 mkdir -p .artifacts/tmp
 TMPDIR="$root/.artifacts/tmp"
 export TMPDIR
+CACHE="${SWITCHBOARD_CACHE:-$root/.artifacts/cache}"
+mkdir -p "$CACHE"
 
 command -v node >/dev/null 2>&1 || { echo "node is required (see README)." >&2; exit 1; }
 
@@ -65,17 +68,41 @@ for script in .github/scripts/*.test.sh; do
   bash "$script"
 done
 
-# Application component: unit tests with the line-coverage gate.
-if [ -d src ]; then
-  found="$(find test -name "*.test.mjs" -type f 2>/dev/null | sort | tr "\n" " ")"
-  [ -n "$found" ] || { echo "src/ exists but no unit tests were found under test/." >&2; exit 1; }
-  # shellcheck disable=SC2086
-  node_suite "Application unit tests (coverage >= ${COVERAGE_MIN}%)" \
-    --experimental-test-coverage --test-coverage-include='src/**' \
-    --test-coverage-lines="$COVERAGE_MIN" $found
+# Backend (.NET 10): restore from lock files, build, then test every project with
+# the coverlet line-coverage gate. Every *.Tests project must discover tests.
+if [ -d backend ]; then
+  echo ""
+  echo "== Backend (.NET): tests and ${COVERAGE_MIN}% line coverage per project"
+  command -v dotnet >/dev/null 2>&1 || { echo "dotnet is required (see README)." >&2; exit 1; }
+  DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 NUGET_PACKAGES="$CACHE/nuget"
+  export DOTNET_CLI_TELEMETRY_OPTOUT DOTNET_NOLOGO NUGET_PACKAGES
+  log="$TMPDIR/backend.log"
+  # dotnet runs inside backend/ so backend/global.json pins the SDK.
+  (
+    cd backend
+    # --locked-mode alone accepts a lock file that still lists a removed project
+    # reference; re-evaluate the graph and fail if any lock file would change.
+    before="$(cat */packages.lock.json | cksum)"
+    dotnet restore Switchboard.sln --locked-mode --force-evaluate
+    if [ "$(cat */packages.lock.json | cksum)" != "$before" ]; then
+      echo "Backend: a packages.lock.json is stale; run 'dotnet restore --force-evaluate' in backend/ and commit the result." >&2
+      exit 1
+    fi
+    dotnet build Switchboard.sln --no-restore -c Release
+    { dotnet test Switchboard.sln --no-build -c Release /p:CollectCoverage=true \
+        /p:Threshold="$COVERAGE_MIN" /p:ThresholdType=line 2>&1; echo "$?" > "$log.status"; } | tee "$log"
+  )
+  [ "$(cat "$log.status")" -eq 0 ] || { echo "Backend tests or the coverage gate failed." >&2; exit 1; }
+  expected="$(find backend -mindepth 1 -maxdepth 1 -type d -name '*.Tests' | wc -l | tr -d ' ')"
+  # Count results, not lines: parallel test projects can print two results on one line.
+  passing="$(grep -oE 'Passed! +- Failed: +0, Passed: +[1-9]' "$log" | wc -l | tr -d ' ')"
+  if [ "$expected" -eq 0 ] || [ "$passing" -ne "$expected" ]; then
+    echo "Backend: $passing of $expected test projects ran tests; every test project must discover tests." >&2
+    exit 1
+  fi
 else
   echo ""
-  echo "== Application unit tests: no src/ component yet."
+  echo "== Backend: no backend/ yet."
 fi
 
 echo ""

@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Switchboard.Infrastructure/Switchboard.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

@@ -31,7 +31,7 @@ echo "${CHANGED_FILES}"
 # Docs-only changes (README, docs/, ADRs) are exempt. Everything that ships or
 # controls delivery needs a release note.
 RELEASABLE_CHANGED="$(
-  echo "${CHANGED_FILES}" | grep -E '^(src/|public/|bin/|scripts/|\.github/|\.githooks/|package(-lock)?\.json$)' || true
+  echo "${CHANGED_FILES}" | grep -E '^(backend/|frontend/|scripts/|\.github/|\.githooks/|package(-lock)?\.json$)' || true
 )"
 
 if [[ -z "${RELEASABLE_CHANGED}" ]]; then

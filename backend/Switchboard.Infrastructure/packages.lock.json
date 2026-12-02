@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net10.0": {
+      "switchboard.application": {
+        "type": "Project",
+        "dependencies": {
+          "Switchboard.Domain": "[1.0.0, )"
+        }
+      },
+      "switchboard.domain": {
+        "type": "Project"
+      }
+    }
+  }
+}
