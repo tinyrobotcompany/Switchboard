@@ -402,7 +402,7 @@ test('skipped lock files are listed for the reader, and nothing is added when no
     '\n\n### Lock files not sent for review\n\nDependency risk is covered by the security audit (npm audit, dotnet vulnerable-package check) and Dependabot.\n\n- `frontend/package-lock.json`: 233332 characters of diff, SHA-256 `' + 'ab'.repeat(32) + '`');
 });
 
-test('lock files are found in paths with spaces, quoted paths and renames', async () => {
+test('lock files are found in paths with spaces, quoted paths and renames, and renames to or from other files are reviewed', async () => {
   const { excludeLockFiles } = await import('./codex-pr-review-core.mjs');
   const code = 'diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n+1\n';
   // Git appends a tab to ---/+++ names that contain a space.
@@ -412,10 +412,12 @@ test('lock files are found in paths with spaces, quoted paths and renames', asyn
   const renamedAway = 'diff --git a/package-lock.json b/old-lock.json\nsimilarity index 90%\nrename from package-lock.json\nrename to old-lock.json\n--- a/package-lock.json\n+++ b/old-lock.json\n+x\n';
   const pureRename = 'diff --git a/x y/pnpm-lock.yaml b/z/pnpm-lock.yaml\nsimilarity index 100%\nrename from x y/pnpm-lock.yaml\nrename to z/pnpm-lock.yaml\n';
   const deleted = 'diff --git a/backend/A/packages.lock.json b/backend/A/packages.lock.json\ndeleted file mode 100644\n--- a/backend/A/packages.lock.json\n+++ /dev/null\n-x\n';
-  const result = excludeLockFiles(code + spaced + quoted + renamedAway + pureRename + deleted);
-  assert.equal(result.diff, code);
+  // A rename between a lock file and any other file is reviewed: only lock-file-to-lock-file sections are skipped.
+  const renamedIn = 'diff --git a/notes.txt b/yarn.lock\nrename from notes.txt\nrename to yarn.lock\n--- a/notes.txt\n+++ b/yarn.lock\n+x\n';
+  const result = excludeLockFiles(code + spaced + quoted + renamedAway + renamedIn + pureRename + deleted);
+  assert.equal(result.diff, code + renamedAway + renamedIn);
   assert.deepEqual(result.excluded.map((f) => f.path), [
-    'my app/package-lock.json', 'café "x"/yarn.lock', 'old-lock.json', 'z/pnpm-lock.yaml', 'backend/A/packages.lock.json',
+    'my app/package-lock.json', 'café "x"/yarn.lock', 'z/pnpm-lock.yaml', 'backend/A/packages.lock.json',
   ]);
 });
 

@@ -50,7 +50,7 @@ function sectionPaths(section) {
   return { newPath: rest.slice(2, 2 + half) };
 }
 
-/** Splits a unified diff into per-file sections, removing lock files (by old or new name). */
+/** Splits a unified diff into per-file sections, removing sections whose every path is a lock file. */
 export function excludeLockFiles(diff) {
   const starts = [...diff.matchAll(/^diff --git /gm)];
   if (starts.length === 0) return { diff, excluded: [] };
@@ -59,7 +59,9 @@ export function excludeLockFiles(diff) {
   starts.forEach((match, i) => {
     const section = diff.slice(match.index, i + 1 < starts.length ? starts[i + 1].index : diff.length);
     const { oldPath, newPath } = sectionPaths(section);
-    if ([oldPath, newPath].some((p) => p && LOCK_FILE_NAMES.has(path.posix.basename(p)))) {
+    // Skip only when every named path is a lock file, so a rename to or from another file is still reviewed.
+    const paths = [oldPath, newPath].filter(Boolean);
+    if (paths.length > 0 && paths.every((p) => LOCK_FILE_NAMES.has(path.posix.basename(p)))) {
       excluded.push({ path: newPath ?? oldPath, characters: section.length, sha256: createHash('sha256').update(section).digest('hex') });
     } else {
       kept.push(section);
