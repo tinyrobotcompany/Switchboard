@@ -1,9 +1,6 @@
-var builder = WebApplication.CreateBuilder(args);
-var app = builder.Build();
+using Switchboard.Api;
 
-app.MapGet("/api/health", () => TypedResults.Ok(new { status = "ok" }));
-
-app.Run();
+SwitchboardServer.Create(args).Run();
 
 // Public so the API tests can use WebApplicationFactory<Program>.
 public partial class Program;
