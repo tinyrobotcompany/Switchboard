@@ -496,6 +496,36 @@ public sealed class SessionLogFollowerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_start_cancelled_in_the_middle_of_a_file_reads_the_rest_on_retry()
+    {
+        var lines = Enumerable.Range(0, 2000).Select(i => Line($"line {i:D4} {new string('x', 80)}")).ToList();
+        LogTree.Write(tree.CodexFile(CodexId), string.Join("\n", lines) + "\n"); // Several 64 KB chunks.
+        using var cancelled = new CancellationTokenSource();
+        await using var follower = Follower(new CallbackSink(sink, cancelled.Cancel));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => follower.StartAsync(cancelled.Token));
+
+        await follower.StartAsync();
+
+        await sink.WaitForRawAsync(lines[^1]);
+        Assert.Equal(lines, sink.Raws);
+    }
+
+    [Fact]
+    public async Task An_io_error_from_the_sink_when_replacing_is_a_fault()
+    {
+        var faults = new List<SessionLogFault>();
+        LogTree.Write(tree.ClaudeFile(ClaudeId), Line("boom") + "\n");
+        await using var follower = Follower(new ReplaceFailingSink(), fault => { lock (faults) { faults.Add(fault); } });
+
+        await follower.StartAsync();
+
+        lock (faults)
+        {
+            Assert.Equal(nameof(IOException), Assert.Single(faults).ExceptionType);
+        }
+    }
+
+    [Fact]
     public async Task An_io_error_from_the_sink_is_a_fault_not_an_unreadable_file()
     {
         var faults = new List<SessionLogFault>();
@@ -602,6 +632,15 @@ public sealed class SessionLogFollowerTests : IDisposable
     }
 
     /// <summary>Throws for one session, as a faulty sink or reader would.</summary>
+    private sealed class ReplaceFailingSink : ISessionEventSink
+    {
+        public void Receive(SessionEvent sessionEvent)
+        {
+        }
+
+        public void Replace(string sessionId) => throw new IOException("store unavailable");
+    }
+
     private sealed class CallbackSink(RecordingSink inner, Action onReceive) : ISessionEventSink
     {
         public void Receive(SessionEvent sessionEvent)

@@ -66,6 +66,7 @@ internal sealed class FollowedFile
 
             ReadNewBytes(sink, cancellationToken);
             cleared = false;
+            cancellationToken.ThrowIfCancellationRequested(); // A partial read is not marked as seen.
         }
 
         lastSeen = (length, writtenAtUtc);
@@ -73,7 +74,7 @@ internal sealed class FollowedFile
 
     private void Clear(ISessionEventSink sink)
     {
-        sink.Replace(file.SessionId);
+        ToSink(() => sink.Replace(file.SessionId));
         cleared = true;
     }
 
@@ -110,21 +111,27 @@ internal sealed class FollowedFile
         }
     }
 
-    private void Deliver(string? line, ISessionEventSink sink)
+    private void Deliver(string? line, ISessionEventSink sink) => ToSink(() =>
+    {
+        var events = line is null
+            ? [new SessionEvent(file.SessionId, null, null, "", new UnrecognisedLine("line too long"))]
+            : reader(line);
+        foreach (var sessionEvent in events)
+        {
+            sink.Receive(sessionEvent);
+        }
+    });
+
+    /// <summary>Runs a reader or sink call, so its I/O-shaped errors cannot pass for an unreadable file.</summary>
+    private static void ToSink(Action delivery)
     {
         try
         {
-            var events = line is null
-                ? [new SessionEvent(file.SessionId, null, null, "", new UnrecognisedLine("line too long"))]
-                : reader(line);
-            foreach (var sessionEvent in events)
-            {
-                sink.Receive(sessionEvent);
-            }
+            delivery();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Not a file read error: the line is already consumed, so retrying later would lose it.
+            // Retrying as if the file were unreadable would lose the consumed line or hide the fault.
             throw new DeliveryFailedException(ex);
         }
     }
