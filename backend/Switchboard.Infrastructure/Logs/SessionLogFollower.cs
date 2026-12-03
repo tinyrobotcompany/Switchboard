@@ -20,6 +20,7 @@ public sealed class SessionLogFollower : IAsyncDisposable
     private readonly Action<SessionLogFault>? onFault;
     private readonly Dictionary<string, FollowedFile> files = new(StringComparer.Ordinal);
     private readonly HashSet<string> faulted = new(StringComparer.Ordinal);
+    private readonly HashSet<string> deleted = new(StringComparer.Ordinal); // Followed, then gone: cleared if they return.
     private readonly Dictionary<string, FileSystemWatcher> watchers = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim changed = new(0, 1);
     private readonly CancellationTokenSource stopping = new();
@@ -197,6 +198,12 @@ public sealed class SessionLogFollower : IAsyncDisposable
                 followed = writtenAt < oldestToRead
                     ? FollowedFile.Dormant(file, options.MaxLineBytes, length, writtenAt)
                     : FollowedFile.Active(file, options.MaxLineBytes);
+                if (deleted.Contains(file.Path))
+                {
+                    followed.ClearSession(sink); // Its old events go, even if it came back empty.
+                    deleted.Remove(file.Path);
+                }
+
                 files.Add(file.Path, followed);
             }
 
@@ -234,13 +241,14 @@ public sealed class SessionLogFollower : IAsyncDisposable
 
     /// <summary>
     /// Drops files that no longer exist, so a long run does not keep them. A file only missing from one listing
-    /// (its folder was briefly unreadable) is kept. A file that comes back is read from the start.
+    /// (its folder was briefly unreadable) is kept. A file that comes back starts with a cleared session and is read from the start.
     /// </summary>
     private void ForgetDeletedFiles(HashSet<string> listed)
     {
         foreach (var path in files.Keys.Where(path => !listed.Contains(path) && !File.Exists(path)).ToList())
         {
             files.Remove(path);
+            deleted.Add(path);
         }
     }
 
