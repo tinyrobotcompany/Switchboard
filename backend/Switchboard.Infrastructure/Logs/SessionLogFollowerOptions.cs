@@ -16,4 +16,7 @@ public sealed record SessionLogFollowerOptions
 
     /// <summary>At start-up, only files written within this window are read (PRD start-up target).</summary>
     public TimeSpan StartupWindow { get; init; } = TimeSpan.FromHours(24);
+
+    /// <summary>A line longer than this is not kept: it becomes an unrecognised line without its content.</summary>
+    public long MaxLineBytes { get; init; } = 64L * 1024 * 1024;
 }

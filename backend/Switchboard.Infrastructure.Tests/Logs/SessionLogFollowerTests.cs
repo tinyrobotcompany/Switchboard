@@ -1,4 +1,5 @@
 using System.Text;
+using Switchboard.Application.Sessions;
 using Switchboard.Domain.Sessions;
 using Switchboard.Infrastructure.Logs;
 
@@ -18,9 +19,15 @@ public sealed class SessionLogFollowerTests : IDisposable
 
     public void Dispose() => tree.Dispose();
 
-    private SessionLogFollower Follower() => new(
-        new SessionLogFollowerOptions { ClaudeProjectsRoot = tree.ClaudeRoot, CodexSessionsRoot = tree.CodexRoot },
-        sink);
+    private SessionLogFollower Follower(ISessionEventSink? to = null, Action<SessionLogFault>? onFault = null, long? maxLineBytes = null) => new(
+        new SessionLogFollowerOptions
+        {
+            ClaudeProjectsRoot = tree.ClaudeRoot,
+            CodexSessionsRoot = tree.CodexRoot,
+            MaxLineBytes = maxLineBytes ?? new SessionLogFollowerOptions().MaxLineBytes,
+        },
+        to ?? sink,
+        onFault);
 
     [Fact]
     public async Task Reads_recent_files_at_start_with_the_session_id_from_the_file_name()
@@ -151,6 +158,7 @@ public sealed class SessionLogFollowerTests : IDisposable
         await sink.WaitForRawAsync(Line("new"));
         Assert.Equal(
             [
+                $"replace:{ClaudeId}",
                 $"event:{ClaudeId}:{Line("old one")}",
                 $"event:{ClaudeId}:{Line("old two")}",
                 $"replace:{ClaudeId}",
@@ -317,6 +325,161 @@ public sealed class SessionLogFollowerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_replaced_file_at_least_as_long_rebuilds_its_session_without_mixing_the_files()
+    {
+        var path = tree.ClaudeFile(ClaudeId);
+        var unfinished = Line("old unfinished");
+        LogTree.Write(path, Line("old") + "\n" + unfinished[..12]);
+        await using var follower = Follower();
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("old"));
+
+        File.Delete(path);
+        LogTree.Write(path, Line("new one, longer than before") + "\n" + Line("new two") + "\n");
+
+        await sink.WaitForRawAsync(Line("new two"));
+        Assert.Equal(
+            [
+                $"replace:{ClaudeId}",
+                $"event:{ClaudeId}:{Line("old")}",
+                $"replace:{ClaudeId}",
+                $"event:{ClaudeId}:{Line("new one, longer than before")}",
+                $"event:{ClaudeId}:{Line("new two")}",
+            ],
+            sink.Log);
+    }
+
+    [Fact]
+    public async Task A_deleted_file_is_forgotten_and_read_from_the_start_when_it_returns()
+    {
+        var path = tree.CodexFile(CodexId);
+        LogTree.Write(path, Line("first life") + "\n");
+        await using var follower = Follower();
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("first life"));
+
+        File.Delete(path);
+        await Task.Delay(TimeSpan.FromSeconds(1.5)); // Three polls see it gone.
+        LogTree.Write(path, Line("first life") + "\n");
+
+        await sink.WaitForAsync(log => log.Count(entry => entry == $"replace:{CodexId}") == 2);
+        Assert.Equal(
+            [
+                $"replace:{CodexId}",
+                $"event:{CodexId}:{Line("first life")}",
+                $"replace:{CodexId}",
+                $"event:{CodexId}:{Line("first life")}",
+            ],
+            sink.Log);
+    }
+
+    [Fact]
+    public async Task An_old_file_in_a_folder_that_appears_after_start_waits_until_it_changes()
+    {
+        await using var follower = Follower();
+        await follower.StartAsync();
+        var trigger = tree.CodexFile(CodexId);
+        var old = tree.ClaudeFile(ClaudeId, project: "-Users-example-restored");
+        LogTree.Write(old, Line("restored old") + "\n");
+        LogTree.MakeOld(old);
+        await Task.Delay(TimeSpan.FromSeconds(1.5));
+        LogTree.Write(trigger, Line("trigger") + "\n");
+        await sink.WaitForRawAsync(Line("trigger"));
+        Assert.DoesNotContain(Line("restored old"), sink.Raws);
+
+        LogTree.Append(old, Line("restored new") + "\n");
+
+        await sink.WaitForRawAsync(Line("restored new"));
+        Assert.Equal([Line("restored old"), Line("restored new")], sink.Raws.Where(raw => raw.Contains("restored")));
+    }
+
+    [Fact]
+    public async Task A_fault_while_delivering_stops_only_that_file_and_is_reported_without_content()
+    {
+        var faults = new List<SessionLogFault>();
+        var failing = tree.ClaudeFile(ClaudeId);
+        var healthy = tree.CodexFile(CodexId);
+        LogTree.Write(failing, Line("boom") + "\n");
+        LogTree.Write(healthy, Line("healthy") + "\n");
+        await using var follower = Follower(new FailingSink(sink, ClaudeId), fault => { lock (faults) { faults.Add(fault); } });
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("healthy"));
+
+        LogTree.Append(failing, Line("boom again") + "\n");
+        LogTree.Append(healthy, Line("healthy later") + "\n");
+
+        await sink.WaitForRawAsync(Line("healthy later"));
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        lock (faults)
+        {
+            var fault = Assert.Single(faults);
+            Assert.Equal(Path.GetFullPath(failing), fault.Path);
+            Assert.Equal(nameof(InvalidOperationException), fault.ExceptionType);
+            Assert.DoesNotContain("boom", fault.ToString());
+        }
+    }
+
+    [Fact]
+    public async Task A_line_longer_than_the_limit_is_kept_as_an_unrecognised_line_without_its_content()
+    {
+        var path = tree.CodexFile(CodexId);
+        var huge = Line(new string('x', 100));
+        LogTree.Write(path, Line("before") + "\n" + huge[..60]);
+        await using var follower = Follower(maxLineBytes: 64);
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("before"));
+
+        LogTree.Append(path, huge[60..] + "\n" + Line("after") + "\n");
+
+        await sink.WaitForRawAsync(Line("after"));
+        var events = sink.Events;
+        Assert.Equal(3, events.Count);
+        Assert.Equal("", events[1].Raw);
+        Assert.Equal(new UnrecognisedLine("line too long"), events[1].Payload);
+    }
+
+    [Fact]
+    public async Task Start_and_dispose_at_the_same_time_never_fail_with_another_error()
+    {
+        LogTree.Write(tree.CodexFile(CodexId), Line("one") + "\n");
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            var follower = Follower(new RecordingSink());
+            var start = Task.Run(() => follower.StartAsync());
+            await Task.Delay(attempt % 5);
+            await follower.DisposeAsync();
+            try
+            {
+                await start;
+            }
+            catch (OperationCanceledException)
+            {
+                // Dispose won the race during start-up.
+            }
+            catch (ObjectDisposedException ex) when (ex.ObjectName == typeof(SessionLogFollower).FullName)
+            {
+                // Dispose won the race before start-up began.
+            }
+        }
+    }
+
+    /// <summary>Throws for one session, as a faulty sink or reader would.</summary>
+    private sealed class FailingSink(RecordingSink inner, string failFor) : ISessionEventSink
+    {
+        public void Receive(SessionEvent sessionEvent)
+        {
+            if (sessionEvent.SessionId == failFor)
+            {
+                throw new InvalidOperationException($"boom: {sessionEvent.Raw}");
+            }
+
+            inner.Receive(sessionEvent);
+        }
+
+        public void Replace(string sessionId) => inner.Replace(sessionId);
+    }
+
+    [Fact]
     public void Options_default_to_the_home_folders_and_refuse_bad_values()
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -326,6 +489,9 @@ public sealed class SessionLogFollowerTests : IDisposable
         Assert.Equal(Path.Combine(home, ".codex", "sessions"), defaults.CodexSessionsRoot);
         Assert.Equal(TimeSpan.FromMilliseconds(500), defaults.PollInterval);
         Assert.Equal(TimeSpan.FromHours(24), defaults.StartupWindow);
+        Assert.Equal(64L * 1024 * 1024, defaults.MaxLineBytes);
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => new SessionLogFollower(defaults with { MaxLineBytes = 0 }, sink));
         Assert.Throws<ArgumentNullException>(() => new SessionLogFollower(null!, sink));
         Assert.Throws<ArgumentNullException>(() => new SessionLogFollower(defaults, null!));
         Assert.Throws<ArgumentOutOfRangeException>(

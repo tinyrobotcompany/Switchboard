@@ -5,76 +5,114 @@ namespace Switchboard.Infrastructure.Logs;
 
 /// <summary>
 /// One followed log file: how far it has been read, the partial last line, and its reader. A dormant file
-/// (too old to read at start-up) is not read until it changes, and is then read in full.
+/// (too old to read when first seen) is not read until it changes, and is then read in full.
 /// </summary>
+/// <remarks>
+/// The file's first bytes are kept. When the file changes, they are read again: if they differ, or the file
+/// is shorter than what was read, it is a different file (replaced, or truncated and rewritten), so its
+/// session is rebuilt from the start instead of mixing the two. Every read from the start begins by
+/// replacing the session with an empty one, so reading a file again never duplicates its events.
+/// </remarks>
 internal sealed class FollowedFile
 {
     private const int ChunkSize = 64 * 1024;
+    private const int HeadSize = 4 * 1024;
 
     private readonly SessionLogFile file;
-    private (long Length, DateTime WrittenAt)? dormantAs;
+    private readonly long maxLineBytes;
+    private (long Length, DateTime WrittenAt)? lastSeen;
     private Func<string, IReadOnlyList<SessionEvent>> reader;
-    private LineSplitter lines = new();
+    private LineSplitter lines;
+    private byte[] head = [];
     private long offset;
 
-    private FollowedFile(SessionLogFile file, (long, DateTime)? dormantAs)
+    private FollowedFile(SessionLogFile file, long maxLineBytes, (long, DateTime)? dormantAs)
     {
         this.file = file;
-        this.dormantAs = dormantAs;
+        this.maxLineBytes = maxLineBytes;
+        lastSeen = dormantAs;
         reader = file.NewReader();
+        lines = new LineSplitter(maxLineBytes);
     }
 
-    public static FollowedFile Active(SessionLogFile file) => new(file, null);
+    public static FollowedFile Active(SessionLogFile file, long maxLineBytes) => new(file, maxLineBytes, null);
 
-    public static FollowedFile Dormant(SessionLogFile file, long length, DateTime writtenAtUtc) => new(file, (length, writtenAtUtc));
+    public static FollowedFile Dormant(SessionLogFile file, long maxLineBytes, long length, DateTime writtenAtUtc) =>
+        new(file, maxLineBytes, (length, writtenAtUtc));
 
-    /// <summary>
-    /// Reads what was added since the last call and delivers its events. A file shorter than what was
-    /// already read was truncated or replaced, so its session is rebuilt from the start.
-    /// </summary>
+    /// <summary>Reads what was added since the last call and delivers its events.</summary>
     public void CatchUp(long length, DateTime writtenAtUtc, ISessionEventSink sink, CancellationToken cancellationToken)
     {
-        if (dormantAs is { } seen)
+        if (lastSeen == (length, writtenAtUtc))
         {
-            if (seen == (length, writtenAtUtc))
-            {
-                return;
-            }
-
-            dormantAs = null;
+            return; // Unchanged, or dormant and still untouched.
         }
 
-        if (length < offset)
+        if (offset > 0 && (length < offset || !HeadIsUnchanged()))
         {
-            sink.Replace(file.SessionId);
-            reader = file.NewReader();
-            lines = new LineSplitter();
-            offset = 0;
+            StartOver();
         }
 
         if (length > offset)
         {
             ReadNewBytes(sink, cancellationToken);
         }
+
+        lastSeen = (length, writtenAtUtc);
+    }
+
+    private bool HeadIsUnchanged()
+    {
+        using var stream = Open();
+        var current = new byte[head.Length];
+        stream.ReadExactly(current);
+        return current.AsSpan().SequenceEqual(head);
+    }
+
+    private void StartOver()
+    {
+        reader = file.NewReader();
+        lines = new LineSplitter(maxLineBytes);
+        head = [];
+        offset = 0;
     }
 
     private void ReadNewBytes(ISessionEventSink sink, CancellationToken cancellationToken)
     {
-        using var stream = new FileStream(
-            file.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 1, FileOptions.SequentialScan);
+        using var stream = Open();
         stream.Seek(offset, SeekOrigin.Begin);
         var buffer = new byte[ChunkSize];
         int count;
         while (!cancellationToken.IsCancellationRequested && (count = stream.Read(buffer)) > 0)
         {
+            if (offset == 0)
+            {
+                sink.Replace(file.SessionId);
+            }
+
+            KeepHead(buffer.AsSpan(0, count));
             offset += count;
             foreach (var line in lines.Push(buffer.AsSpan(0, count)))
             {
-                foreach (var sessionEvent in reader(line))
+                var events = line is null
+                    ? [new SessionEvent(file.SessionId, null, null, "", new UnrecognisedLine("line too long"))]
+                    : reader(line);
+                foreach (var sessionEvent in events)
                 {
                     sink.Receive(sessionEvent);
                 }
             }
         }
     }
+
+    private void KeepHead(ReadOnlySpan<byte> read)
+    {
+        if (head.Length < HeadSize)
+        {
+            head = [.. head, .. read[..Math.Min(read.Length, HeadSize - head.Length)]];
+        }
+    }
+
+    private FileStream Open() => new(
+        file.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 1, FileOptions.SequentialScan);
 }

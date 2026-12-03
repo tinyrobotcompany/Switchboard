@@ -85,4 +85,19 @@ internal sealed class RecordingSink : ISessionEventSink
             await Task.Delay(20);
         }
     }
+
+    public async Task WaitForAsync(Func<IReadOnlyList<string>, bool> condition, TimeSpan? timeout = null)
+    {
+        var deadline = Stopwatch.StartNew();
+        var limit = timeout ?? TimeSpan.FromSeconds(5);
+        while (!condition(Log))
+        {
+            if (deadline.Elapsed > limit)
+            {
+                Assert.Fail($"Condition not met within {limit}. Received: {string.Join(" | ", Log)}");
+            }
+
+            await Task.Delay(20);
+        }
+    }
 }

@@ -9,21 +9,30 @@ namespace Switchboard.Infrastructure.Logs;
 /// <remarks>
 /// A file-system watcher on each root triggers a check at once, and a poll every
 /// <see cref="SessionLogFollowerOptions.PollInterval"/> is the fallback and safety net. Each file is read from
-/// its last byte offset. A file that cannot be read is skipped until a later check; nothing else stops.
-/// Line content is never logged (PRD SEC-05).
+/// its last byte offset. A file that cannot be read is skipped until a later check; a file whose delivery
+/// fails unexpectedly is reported once and no longer read. Nothing else stops. Line content is never logged
+/// (PRD SEC-05).
 /// </remarks>
 public sealed class SessionLogFollower : IAsyncDisposable
 {
     private readonly SessionLogFollowerOptions options;
     private readonly ISessionEventSink sink;
+    private readonly Action<SessionLogFault>? onFault;
     private readonly Dictionary<string, FollowedFile> files = new(StringComparer.Ordinal);
+    private readonly HashSet<string> faulted = new(StringComparer.Ordinal);
     private readonly Dictionary<string, FileSystemWatcher> watchers = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim changed = new(0, 1);
     private readonly CancellationTokenSource stopping = new();
+    private readonly Lock state = new();
     private Task? following;
+    private bool started;
     private bool disposed;
 
-    public SessionLogFollower(SessionLogFollowerOptions options, ISessionEventSink sink)
+    /// <param name="onFault">
+    /// Told when a file stops being read because of an unexpected error, for example a bug in a reader or the
+    /// sink. Read errors (permissions, a file removed meanwhile) are not faults: the file is tried again.
+    /// </param>
+    public SessionLogFollower(SessionLogFollowerOptions options, ISessionEventSink sink, Action<SessionLogFault>? onFault = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(sink);
@@ -31,49 +40,80 @@ public sealed class SessionLogFollower : IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(options.CodexSessionsRoot);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.PollInterval, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.StartupWindow, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.MaxLineBytes, 0);
         this.options = options;
         this.sink = sink;
+        this.onFault = onFault;
     }
 
     /// <summary>
     /// Reads every log file written within the start-up window, then keeps following in the background.
-    /// Completes once that first read is done.
+    /// Completes once that first read is done. Files first seen later follow the same rule: one written
+    /// before the window waits until it changes.
     /// </summary>
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
-        if (following is not null)
+        CancellationToken stop;
+        lock (state)
         {
-            throw new InvalidOperationException("The follower has already started.");
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (started)
+            {
+                throw new InvalidOperationException("The follower has already started.");
+            }
+
+            started = true;
+            stop = stopping.Token;
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopping.Token);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stop);
         var oldestToRead = DateTime.UtcNow - options.StartupWindow;
-        // Kept in following, so a dispose during start-up waits for it.
-        following = Task.Run(() => Check(oldestToRead, linked.Token), linked.Token);
-        await following;
-        linked.Token.ThrowIfCancellationRequested();
-        following = Task.Run(() => FollowAsync(stopping.Token), CancellationToken.None);
+        var startup = Task.Run(() => Check(oldestToRead, linked.Token), linked.Token);
+        lock (state)
+        {
+            following = startup; // So a dispose during start-up waits for it.
+        }
+
+        await startup;
+        lock (state)
+        {
+            // A dispose that ran meanwhile has cancelled stop: no loop is started after it.
+            linked.Token.ThrowIfCancellationRequested();
+            following = Task.Run(() => FollowAsync(oldestToRead, stop), CancellationToken.None);
+        }
     }
 
     public async ValueTask DisposeAsync()
     {
-        if (disposed)
+        Task? running;
+        lock (state)
         {
-            return;
+            if (disposed)
+            {
+                return;
+            }
+
+            disposed = true;
+            stopping.Cancel();
+            running = following;
         }
 
-        disposed = true;
-        await stopping.CancelAsync();
         try
         {
-            await (following ?? Task.CompletedTask);
+            await (running ?? Task.CompletedTask);
         }
         catch (OperationCanceledException)
         {
             // Start-up was cancelled by this dispose or by its caller.
         }
+
+        lock (state)
+        {
+            running = following; // The loop, when start-up finished just before the cancel.
+        }
+
+        await (running ?? Task.CompletedTask).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
         // Only after the loop has ended, because the loop adds watchers.
         foreach (var watcher in watchers.Values)
@@ -85,7 +125,7 @@ public sealed class SessionLogFollower : IAsyncDisposable
         changed.Dispose();
     }
 
-    private async Task FollowAsync(CancellationToken cancellationToken)
+    private async Task FollowAsync(DateTime oldestToRead, CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -98,8 +138,7 @@ public sealed class SessionLogFollower : IAsyncDisposable
                 return;
             }
 
-            // After start-up every new file is read in full, whatever its age.
-            Check(oldestToRead: DateTime.MinValue, cancellationToken);
+            Check(oldestToRead, cancellationToken);
         }
     }
 
@@ -110,6 +149,7 @@ public sealed class SessionLogFollower : IAsyncDisposable
         WatchRoot(options.CodexSessionsRoot);
         var found = SessionLogLayout.ClaudeMainSessions(options.ClaudeProjectsRoot)
             .Concat(SessionLogLayout.CodexRollouts(options.CodexSessionsRoot));
+        var listed = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (file, info) in found)
         {
             if (cancellationToken.IsCancellationRequested)
@@ -117,12 +157,20 @@ public sealed class SessionLogFollower : IAsyncDisposable
                 return;
             }
 
+            listed.Add(file.Path);
             CatchUp(file, info, oldestToRead, cancellationToken);
         }
+
+        ForgetDeletedFiles(listed);
     }
 
     private void CatchUp(SessionLogFile file, FileInfo info, DateTime oldestToRead, CancellationToken cancellationToken)
     {
+        if (faulted.Contains(file.Path))
+        {
+            return;
+        }
+
         try
         {
             var length = info.Length;
@@ -130,8 +178,8 @@ public sealed class SessionLogFollower : IAsyncDisposable
             if (!files.TryGetValue(file.Path, out var followed))
             {
                 followed = writtenAt < oldestToRead
-                    ? FollowedFile.Dormant(file, length, writtenAt)
-                    : FollowedFile.Active(file);
+                    ? FollowedFile.Dormant(file, options.MaxLineBytes, length, writtenAt)
+                    : FollowedFile.Active(file, options.MaxLineBytes);
                 files.Add(file.Path, followed);
             }
 
@@ -141,6 +189,26 @@ public sealed class SessionLogFollower : IAsyncDisposable
         {
             // Unreadable, or removed meanwhile: only this file waits for the next check. The exception is not
             // reported, because nothing here may carry line content into a log (PRD SEC-05).
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // A bug in a reader or the sink. Reading on could deliver a half-applied file, so this file stops
+            // and is reported once, by path and exception type only; every other file goes on.
+            faulted.Add(file.Path);
+            files.Remove(file.Path);
+            onFault?.Invoke(new SessionLogFault(file.Path, ex.GetType().Name));
+        }
+    }
+
+    /// <summary>
+    /// Drops files that no longer exist, so a long run does not keep them. A file only missing from one listing
+    /// (its folder was briefly unreadable) is kept. A file that comes back is read from the start.
+    /// </summary>
+    private void ForgetDeletedFiles(HashSet<string> listed)
+    {
+        foreach (var path in files.Keys.Where(path => !listed.Contains(path) && !File.Exists(path)).ToList())
+        {
+            files.Remove(path);
         }
     }
 
