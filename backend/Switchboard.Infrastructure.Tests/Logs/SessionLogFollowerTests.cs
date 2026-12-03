@@ -19,11 +19,13 @@ public sealed class SessionLogFollowerTests : IDisposable
 
     public void Dispose() => tree.Dispose();
 
-    private SessionLogFollower Follower(ISessionEventSink? to = null, Action<SessionLogFault>? onFault = null, long? maxLineBytes = null) => new(
+    private SessionLogFollower Follower(
+        ISessionEventSink? to = null, Action<SessionLogFault>? onFault = null, long? maxLineBytes = null, TimeSpan? startupWindow = null) => new(
         new SessionLogFollowerOptions
         {
             ClaudeProjectsRoot = tree.ClaudeRoot,
             CodexSessionsRoot = tree.CodexRoot,
+            StartupWindow = startupWindow ?? new SessionLogFollowerOptions().StartupWindow,
             MaxLineBytes = maxLineBytes ?? new SessionLogFollowerOptions().MaxLineBytes,
         },
         to ?? sink,
@@ -428,6 +430,58 @@ public sealed class SessionLogFollowerTests : IDisposable
     }
 
     [Fact]
+    public async Task The_window_for_files_first_seen_later_moves_with_time()
+    {
+        var window = TimeSpan.FromSeconds(2);
+        var startedAt = DateTime.UtcNow;
+        await using var follower = Follower(startupWindow: window);
+        await follower.StartAsync();
+        await Task.Delay(window + TimeSpan.FromSeconds(1.5));
+        var trigger = tree.CodexFile(CodexId);
+        var late = tree.ClaudeFile(ClaudeId, project: "-Users-example-restored");
+        LogTree.Write(late, Line("inside the start-up window only") + "\n");
+        File.SetLastWriteTimeUtc(late, startedAt); // Newer than start - window, older than now - window.
+
+        LogTree.Write(trigger, Line("trigger") + "\n");
+
+        await sink.WaitForRawAsync(Line("trigger"));
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        Assert.DoesNotContain(Line("inside the start-up window only"), sink.Raws);
+    }
+
+    [Fact]
+    public async Task A_cancellation_error_from_the_sink_or_fault_callback_stops_only_that_file()
+    {
+        var failing = tree.ClaudeFile(ClaudeId);
+        var healthy = tree.CodexFile(CodexId);
+        LogTree.Write(failing, Line("boom") + "\n");
+        LogTree.Write(healthy, Line("healthy") + "\n");
+        await using var follower = Follower(
+            new FailingSink(sink, ClaudeId, _ => new OperationCanceledException("sink's own token")),
+            _ => throw new OperationCanceledException("callback's own token"));
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("healthy"));
+
+        LogTree.Append(healthy, Line("healthy later") + "\n");
+
+        await sink.WaitForRawAsync(Line("healthy later"));
+    }
+
+    [Fact]
+    public async Task A_start_cancelled_before_it_began_can_be_retried()
+    {
+        LogTree.Write(tree.CodexFile(CodexId), Line("codex") + "\n");
+        await using var follower = Follower();
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => follower.StartAsync(cancelled.Token));
+
+        await follower.StartAsync();
+
+        await sink.WaitForRawAsync(Line("codex"));
+    }
+
+    [Fact]
     public async Task A_fault_while_delivering_stops_only_that_file_and_is_reported_without_content()
     {
         var faults = new List<SessionLogFault>();
@@ -515,13 +569,13 @@ public sealed class SessionLogFollowerTests : IDisposable
     }
 
     /// <summary>Throws for one session, as a faulty sink or reader would.</summary>
-    private sealed class FailingSink(RecordingSink inner, string failFor) : ISessionEventSink
+    private sealed class FailingSink(RecordingSink inner, string failFor, Func<string, Exception>? error = null) : ISessionEventSink
     {
         public void Receive(SessionEvent sessionEvent)
         {
             if (sessionEvent.SessionId == failFor)
             {
-                throw new InvalidOperationException($"boom: {sessionEvent.Raw}");
+                throw error?.Invoke(sessionEvent.Raw) ?? new InvalidOperationException($"boom: {sessionEvent.Raw}");
             }
 
             inner.Receive(sessionEvent);

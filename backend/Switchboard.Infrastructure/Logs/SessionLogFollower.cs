@@ -62,11 +62,11 @@ public sealed class SessionLogFollower : IAsyncDisposable
                 throw new InvalidOperationException("The follower has already started.");
             }
 
+            cancellationToken.ThrowIfCancellationRequested(); // Before marking started, so the caller can retry.
             started = true;
             stop = stopping.Token;
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stop);
         var oldestToRead = DateTime.UtcNow - options.StartupWindow;
         var startup = Task.Run(() => Check(oldestToRead, linked.Token), linked.Token);
@@ -80,7 +80,7 @@ public sealed class SessionLogFollower : IAsyncDisposable
         {
             // A dispose that ran meanwhile has cancelled stop: no loop is started after it.
             linked.Token.ThrowIfCancellationRequested();
-            following = Task.Run(() => FollowAsync(oldestToRead, stop), CancellationToken.None);
+            following = Task.Run(() => FollowAsync(stop), CancellationToken.None);
         }
     }
 
@@ -125,7 +125,7 @@ public sealed class SessionLogFollower : IAsyncDisposable
         changed.Dispose();
     }
 
-    private async Task FollowAsync(DateTime oldestToRead, CancellationToken cancellationToken)
+    private async Task FollowAsync(CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -138,7 +138,7 @@ public sealed class SessionLogFollower : IAsyncDisposable
                 return;
             }
 
-            Check(oldestToRead, cancellationToken);
+            Check(DateTime.UtcNow - options.StartupWindow, cancellationToken); // The window moves with time.
         }
     }
 
@@ -190,9 +190,10 @@ public sealed class SessionLogFollower : IAsyncDisposable
             // Unreadable, or removed meanwhile: only this file waits for the next check. The exception is not
             // reported, because nothing here may carry line content into a log (PRD SEC-05).
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            // A bug in a reader or the sink. Reading on could deliver a half-applied file, so this file stops
+            // A bug in a reader or the sink, including a cancellation error while the follower is not stopping.
+            // Reading on could deliver a half-applied file, so this file stops
             // and is reported once, by path and exception type only; every other file goes on.
             faulted.Add(file.Path);
             files.Remove(file.Path);
@@ -207,7 +208,7 @@ public sealed class SessionLogFollower : IAsyncDisposable
         {
             onFault?.Invoke(fault);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception)
         {
             // Nothing else can report it without risking the follow loop.
         }
