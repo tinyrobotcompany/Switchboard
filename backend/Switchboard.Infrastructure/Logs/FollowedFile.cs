@@ -27,6 +27,7 @@ internal sealed class FollowedFile
     private LineSplitter lines;
     private byte[] head = [];
     private long offset;
+    private bool cleared; // The session was replaced with an empty one and nothing has been read since.
 
     private FollowedFile(SessionLogFile file, long maxLineBytes, (long, DateTime)? dormantAs)
     {
@@ -53,19 +54,27 @@ internal sealed class FollowedFile
         if (offset > 0 && (length < offset || !HeadIsUnchanged()))
         {
             StartOver();
-            sink.Replace(file.SessionId); // Sent even when the file is now empty, so its old events go.
-        }
-        else if (offset == 0 && length > 0)
-        {
-            sink.Replace(file.SessionId);
+            Clear(sink); // Even when the file is now empty, so its old events go.
         }
 
         if (length > offset)
         {
+            if (offset == 0 && !cleared)
+            {
+                Clear(sink); // Every read from the start begins with an empty session.
+            }
+
             ReadNewBytes(sink, cancellationToken);
+            cleared = false;
         }
 
         lastSeen = (length, writtenAtUtc);
+    }
+
+    private void Clear(ISessionEventSink sink)
+    {
+        sink.Replace(file.SessionId);
+        cleared = true;
     }
 
     private bool HeadIsUnchanged()

@@ -183,6 +183,25 @@ public sealed class SessionLogFollowerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_file_emptied_then_rewritten_clears_its_session_once()
+    {
+        var path = tree.ClaudeFile(ClaudeId);
+        LogTree.Write(path, Line("old") + "\n");
+        await using var follower = Follower();
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("old"));
+        File.WriteAllText(path, "");
+        await sink.WaitForAsync(log => log.Count(entry => entry == $"replace:{ClaudeId}") == 2);
+
+        File.WriteAllText(path, Line("new") + "\n");
+
+        await sink.WaitForRawAsync(Line("new"));
+        Assert.Equal(
+            [$"replace:{ClaudeId}", $"event:{ClaudeId}:{Line("old")}", $"replace:{ClaudeId}", $"event:{ClaudeId}:{Line("new")}"],
+            sink.Log);
+    }
+
+    [Fact]
     public async Task Sub_agent_files_and_unknown_files_are_skipped()
     {
         LogTree.Write(tree.ClaudeSubAgentFile(ClaudeId, "a1"), Line("sub-agent at start") + "\n");
