@@ -21,12 +21,10 @@ public static class SwitchboardServer
             .Validate(options => options.HasValidPort, "Switchboard:Port must be between 1 and 65535.");
         builder.Services.AddOptions<KestrelServerOptions>()
             .Configure<IOptions<LocalServerOptions>>((kestrel, local) => ListenOnLoopback(kestrel, local.Value.Port));
-        builder.Services.AddSingleton(services => PublishNewSecrets(services.GetRequiredService<IOptions<LocalServerOptions>>().Value));
+        builder.Services.AddSingleton(_ => StartupSecrets.Create());
+        builder.Services.AddHostedService<TokenPublisher>(); // Writes the token once the server is listening.
 
         var app = builder.Build();
-
-        // Make the secrets and write the token now, at start, not on the first request.
-        app.Services.GetRequiredService<StartupSecrets>();
 
         app.UseMiddleware<LocalRequestGuard>();
         app.MapGet("/api/health", () => TypedResults.Ok(new { status = "ok" }));
@@ -38,12 +36,5 @@ public static class SwitchboardServer
     {
         kestrel.Configure(NoKestrelEndpoints, reloadOnChange: false);
         kestrel.Listen(IPAddress.Loopback, port);
-    }
-
-    private static StartupSecrets PublishNewSecrets(LocalServerOptions options)
-    {
-        var secrets = StartupSecrets.Create();
-        TokenFile.Write(options.StateDirectory, secrets.Token);
-        return secrets;
     }
 }

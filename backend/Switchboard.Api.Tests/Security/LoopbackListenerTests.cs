@@ -76,6 +76,33 @@ public sealed class LoopbackListenerTests : IDisposable
         await app.StopAsync();
     }
 
+    [Fact]
+    public async Task A_second_start_on_a_port_in_use_fails_and_leaves_the_running_server_token()
+    {
+        var port = FreeLoopbackPort();
+        await using var running = SwitchboardServer.Create([.. Settings(port)]);
+        await running.StartAsync();
+        var tokenPath = Path.Combine(stateDirectory, "token");
+        var runningToken = File.ReadAllText(tokenPath);
+
+        await using var second = SwitchboardServer.Create([.. Settings(port)]);
+        await Assert.ThrowsAnyAsync<IOException>(() => second.StartAsync());
+
+        Assert.Equal(runningToken, File.ReadAllText(tokenPath));
+        await running.StopAsync();
+    }
+
+    [Fact]
+    public async Task A_token_that_cannot_be_written_stops_the_start()
+    {
+        var blocked = Path.Combine(stateDirectory, "not-a-directory");
+        File.WriteAllText(blocked, "");
+        await using var app = SwitchboardServer.Create(
+            [$"--Switchboard:Port={FreeLoopbackPort()}", $"--Switchboard:StateDirectory={blocked}"]);
+
+        await Assert.ThrowsAnyAsync<IOException>(() => app.StartAsync());
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(65536)]
