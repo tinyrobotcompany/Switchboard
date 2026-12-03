@@ -76,9 +76,10 @@ public sealed class LocalRequestGuard
             return false;
         }
 
-        // The exemptions match the path exactly as received, so an encoded variant still needs the cookie.
-        var isTokenExchange = HttpMethods.IsPost(request.Method) && request.Path.Equals(SessionPath);
-        var isHealth = HttpMethods.IsGet(request.Method) && request.Path.Equals(HealthPath);
+        // The exemptions match the path exactly as received, case included (PathString.Equals ignores case),
+        // so an encoded or upper-case variant still needs the cookie.
+        var isTokenExchange = HttpMethods.IsPost(request.Method) && IsExactly(request.Path, SessionPath);
+        var isHealth = HttpMethods.IsGet(request.Method) && IsExactly(request.Path, HealthPath);
         return !(isTokenExchange || isHealth);
     }
 
@@ -86,6 +87,9 @@ public sealed class LocalRequestGuard
     /// The path with every encoded slash and backslash turned into a slash and repeated slashes collapsed, so
     /// <c>/api%2Fsessions</c>, <c>/api\sessions</c> and <c>//api/sessions</c> all count as under <c>/api</c>.
     /// </summary>
+    private static bool IsExactly(PathString path, PathString expected) =>
+        string.Equals(path.Value, expected.Value, StringComparison.Ordinal);
+
     private static string Normalised(PathString path)
     {
         var value = (path.Value ?? "")

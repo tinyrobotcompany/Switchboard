@@ -206,6 +206,7 @@ public sealed class SessionCookieTests : IDisposable
     [InlineData("/API/sessions")]
     [InlineData("/api/session")]
     [InlineData("/api/health/extra")]
+    [InlineData("/API/health")]
     public async Task Only_the_exact_open_endpoints_skip_the_cookie(string path)
     {
         using var client = factory.CreateLocalClient();
@@ -213,6 +214,22 @@ public sealed class SessionCookieTests : IDisposable
         using var response = await client.GetAsync(path);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_token_exchange_is_open_only_at_its_exact_lower_case_path()
+    {
+        using var client = factory.CreateLocalClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/API/session")
+        {
+            Content = new StringContent($"{{\"token\":\"{factory.ReadToken()}\"}}", Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Add("Origin", SwitchboardFactory.LocalOrigin);
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
     }
 
     [Theory]
