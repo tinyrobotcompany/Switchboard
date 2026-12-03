@@ -1,0 +1,88 @@
+using System.Diagnostics;
+using Switchboard.Application.Sessions;
+using Switchboard.Domain.Sessions;
+
+namespace Switchboard.Infrastructure.Tests.Logs;
+
+/// <summary>Records what a follower delivers, with the time each event arrived.</summary>
+internal sealed class RecordingSink : ISessionEventSink
+{
+    private readonly Lock gate = new();
+    private readonly List<string> log = [];
+    private readonly List<(SessionEvent Event, long ArrivedAt)> events = [];
+
+    /// <summary>Everything delivered, in order: "event:&lt;session&gt;:&lt;raw&gt;" or "replace:&lt;session&gt;".</summary>
+    public IReadOnlyList<string> Log
+    {
+        get
+        {
+            lock (gate)
+            {
+                return [.. log];
+            }
+        }
+    }
+
+    public IReadOnlyList<string> Raws
+    {
+        get
+        {
+            lock (gate)
+            {
+                return [.. events.Select(e => e.Event.Raw)];
+            }
+        }
+    }
+
+    public IReadOnlyList<SessionEvent> Events
+    {
+        get
+        {
+            lock (gate)
+            {
+                return [.. events.Select(e => e.Event)];
+            }
+        }
+    }
+
+    public void Receive(SessionEvent sessionEvent)
+    {
+        lock (gate)
+        {
+            events.Add((sessionEvent, Stopwatch.GetTimestamp()));
+            log.Add($"event:{sessionEvent.SessionId}:{sessionEvent.Raw}");
+        }
+    }
+
+    public void Replace(string sessionId)
+    {
+        lock (gate)
+        {
+            log.Add($"replace:{sessionId}");
+        }
+    }
+
+    /// <summary>When the event with this raw line arrived (a <see cref="Stopwatch"/> timestamp).</summary>
+    public long? ArrivalOf(string raw)
+    {
+        lock (gate)
+        {
+            return events.Where(e => e.Event.Raw == raw).Select(e => (long?)e.ArrivedAt).FirstOrDefault();
+        }
+    }
+
+    public async Task WaitForRawAsync(string raw, TimeSpan? timeout = null)
+    {
+        var deadline = Stopwatch.StartNew();
+        var limit = timeout ?? TimeSpan.FromSeconds(5);
+        while (!Raws.Contains(raw))
+        {
+            if (deadline.Elapsed > limit)
+            {
+                Assert.Fail($"No event for '{raw}' within {limit}. Received: {string.Join(" | ", Log)}");
+            }
+
+            await Task.Delay(20);
+        }
+    }
+}

@@ -1,0 +1,335 @@
+using System.Text;
+using Switchboard.Domain.Sessions;
+using Switchboard.Infrastructure.Logs;
+
+namespace Switchboard.Infrastructure.Tests.Logs;
+
+/// <summary>Integration tests: a real follower on temporary log folders.</summary>
+public sealed class SessionLogFollowerTests : IDisposable
+{
+    private const string ClaudeId = "69041085-fbe6-4588-a58e-b6b93c29f697";
+    private const string CodexId = "01a232ef-4967-7f02-af00-ba44c25cd040";
+
+    // Lines both readers turn into exactly one event that keeps the line as its raw text.
+    private static string Line(string name) => $"{{\"type\":\"probe\",\"name\":\"{name}\"}}";
+
+    private readonly LogTree tree = new();
+    private readonly RecordingSink sink = new();
+
+    public void Dispose() => tree.Dispose();
+
+    private SessionLogFollower Follower() => new(
+        new SessionLogFollowerOptions { ClaudeProjectsRoot = tree.ClaudeRoot, CodexSessionsRoot = tree.CodexRoot },
+        sink);
+
+    [Fact]
+    public async Task Reads_recent_files_at_start_with_the_session_id_from_the_file_name()
+    {
+        LogTree.Write(tree.ClaudeFile(ClaudeId), Line("claude") + "\n");
+        LogTree.Write(tree.CodexFile(CodexId), Line("codex") + "\n");
+
+        await using var follower = Follower();
+        await follower.StartAsync();
+
+        await sink.WaitForRawAsync(Line("claude"));
+        await sink.WaitForRawAsync(Line("codex"));
+        Assert.Equal(ClaudeId, sink.Events.Single(e => e.Raw == Line("claude")).SessionId);
+        Assert.Equal(CodexId, sink.Events.Single(e => e.Raw == Line("codex")).SessionId);
+    }
+
+    [Fact]
+    public async Task Uses_the_reader_of_each_tool()
+    {
+        LogTree.Write(tree.ClaudeFile(ClaudeId), "{\"type\":\"ai-title\",\"aiTitle\":\"Claude title\"}\n");
+        LogTree.Write(tree.CodexFile(CodexId), "not json\n");
+
+        await using var follower = Follower();
+        await follower.StartAsync();
+
+        await sink.WaitForRawAsync("not json");
+        await sink.WaitForRawAsync("{\"type\":\"ai-title\",\"aiTitle\":\"Claude title\"}");
+        Assert.Contains(sink.Events, e => e.Payload is TitleChanged { Title: "Claude title" });
+        Assert.Contains(sink.Events, e => e.SessionId == CodexId && e.Payload is UnrecognisedLine);
+    }
+
+    [Fact]
+    public async Task Appended_lines_arrive_once_and_in_order()
+    {
+        var claude = tree.ClaudeFile(ClaudeId);
+        var codex = tree.CodexFile(CodexId);
+        LogTree.Write(claude, Line("c1") + "\n");
+        LogTree.Write(codex, Line("x1") + "\n");
+        await using var follower = Follower();
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("c1"));
+
+        LogTree.Append(claude, Line("c2") + "\n" + Line("c3") + "\n");
+        LogTree.Append(codex, Line("x2") + "\n");
+
+        await sink.WaitForRawAsync(Line("c3"));
+        await sink.WaitForRawAsync(Line("x2"));
+        Assert.Equal(
+            [Line("c1"), Line("c2"), Line("c3")],
+            sink.Events.Where(e => e.SessionId == ClaudeId).Select(e => e.Raw));
+        Assert.Equal([Line("x1"), Line("x2")], sink.Events.Where(e => e.SessionId == CodexId).Select(e => e.Raw));
+    }
+
+    [Fact]
+    public async Task A_partial_line_waits_for_its_newline()
+    {
+        var path = tree.ClaudeFile(ClaudeId);
+        LogTree.Write(path, Line("first") + "\n");
+        await using var follower = Follower();
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("first"));
+
+        var partial = Line("second");
+        LogTree.Append(path, partial[..10]);
+        await Task.Delay(TimeSpan.FromSeconds(1.5)); // Three polls.
+        Assert.Single(sink.Events);
+
+        LogTree.Append(path, partial[10..] + "\n");
+        await sink.WaitForRawAsync(partial);
+        Assert.Equal(2, sink.Events.Count);
+    }
+
+    [Fact]
+    public async Task A_character_split_across_writes_is_decoded_whole()
+    {
+        var path = tree.CodexFile(CodexId);
+        LogTree.Write(path, "");
+        await using var follower = Follower();
+        await follower.StartAsync();
+
+        var line = Line("café");
+        var bytes = Encoding.UTF8.GetBytes(line + "\n");
+        var split = Encoding.UTF8.GetByteCount(line[..line.IndexOf('é')]) + 1; // Inside the two-byte é.
+        LogTree.AppendBytes(path, bytes[..split]);
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        LogTree.AppendBytes(path, bytes[split..]);
+
+        await sink.WaitForRawAsync(line);
+        Assert.Single(sink.Events);
+    }
+
+    [Fact]
+    public async Task Line_endings_and_empty_lines_are_not_part_of_the_raw_text()
+    {
+        LogTree.Write(tree.CodexFile(CodexId), Line("one") + "\r\n\n" + Line("two") + "\n");
+
+        await using var follower = Follower();
+        await follower.StartAsync();
+
+        await sink.WaitForRawAsync(Line("two"));
+        Assert.Equal([Line("one"), Line("two")], sink.Raws);
+    }
+
+    [Fact]
+    public async Task A_new_file_is_followed()
+    {
+        await using var follower = Follower();
+        await follower.StartAsync();
+
+        LogTree.Write(tree.ClaudeFile(ClaudeId, project: "-Users-example-other"), Line("new claude") + "\n");
+        LogTree.Write(tree.CodexFile(CodexId, day: "2026/12/04"), Line("new codex") + "\n");
+
+        await sink.WaitForRawAsync(Line("new claude"));
+        await sink.WaitForRawAsync(Line("new codex"));
+    }
+
+    [Fact]
+    public async Task A_truncated_file_rebuilds_its_session()
+    {
+        var path = tree.ClaudeFile(ClaudeId);
+        LogTree.Write(path, Line("old one") + "\n" + Line("old two") + "\n");
+        await using var follower = Follower();
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("old two"));
+
+        File.WriteAllText(path, Line("new") + "\n");
+
+        await sink.WaitForRawAsync(Line("new"));
+        Assert.Equal(
+            [
+                $"event:{ClaudeId}:{Line("old one")}",
+                $"event:{ClaudeId}:{Line("old two")}",
+                $"replace:{ClaudeId}",
+                $"event:{ClaudeId}:{Line("new")}",
+            ],
+            sink.Log);
+    }
+
+    [Fact]
+    public async Task Sub_agent_files_and_unknown_files_are_skipped()
+    {
+        LogTree.Write(tree.ClaudeSubAgentFile(ClaudeId, "a1"), Line("sub-agent at start") + "\n");
+        LogTree.Write(Path.Combine(tree.ClaudeRoot, "stray.jsonl"), Line("claude root file") + "\n");
+        LogTree.Write(Path.Combine(tree.ClaudeRoot, "-Users-example-demo", "notes.txt"), Line("not jsonl") + "\n");
+        LogTree.Write(Path.Combine(tree.CodexRoot, "2026", "12", "03", "history.jsonl"), Line("not a rollout") + "\n");
+        LogTree.Write(Path.Combine(tree.CodexRoot, "rollout-2026-12-03T10-00-00-" + CodexId + ".jsonl"), Line("no day") + "\n");
+        LogTree.Write(tree.CodexFile("not-a-uuid"), Line("no uuid") + "\n");
+        var main = tree.ClaudeFile(ClaudeId);
+        LogTree.Write(main, Line("main at start") + "\n");
+        await using var follower = Follower();
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("main at start"));
+
+        LogTree.Write(tree.ClaudeSubAgentFile(ClaudeId, "a2"), Line("sub-agent later") + "\n");
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        LogTree.Append(main, Line("main later") + "\n");
+        await sink.WaitForRawAsync(Line("main later"));
+
+        Assert.Equal([Line("main at start"), Line("main later")], sink.Raws);
+    }
+
+    [Fact]
+    public async Task Only_files_changed_in_the_last_24_hours_load_at_start()
+    {
+        var recent = tree.CodexFile(CodexId);
+        var old = tree.ClaudeFile(ClaudeId);
+        LogTree.Write(recent, Line("recent") + "\n");
+        LogTree.Write(old, Line("old") + "\n");
+        LogTree.MakeOld(old);
+
+        await using var follower = Follower();
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("recent"));
+        await Task.Delay(TimeSpan.FromSeconds(1));
+
+        Assert.Equal([Line("recent")], sink.Raws);
+    }
+
+    [Fact]
+    public async Task An_old_file_that_changes_is_read_in_full()
+    {
+        var old = tree.ClaudeFile(ClaudeId);
+        LogTree.Write(old, Line("old one") + "\n" + Line("old two") + "\n");
+        LogTree.MakeOld(old);
+        await using var follower = Follower();
+        await follower.StartAsync();
+
+        LogTree.Append(old, Line("new") + "\n");
+
+        await sink.WaitForRawAsync(Line("new"));
+        Assert.Equal([Line("old one"), Line("old two"), Line("new")], sink.Raws);
+    }
+
+    [Fact]
+    public async Task An_unreadable_file_stops_only_itself_and_is_read_once_readable()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // Unix file modes only.
+        }
+
+        var locked = tree.ClaudeFile(ClaudeId);
+        var open = tree.CodexFile(CodexId);
+        LogTree.Write(locked, Line("locked") + "\n");
+        LogTree.Write(open, Line("open") + "\n");
+        File.SetUnixFileMode(locked, UnixFileMode.None);
+        try
+        {
+            await using var follower = Follower();
+            await follower.StartAsync();
+            await sink.WaitForRawAsync(Line("open"));
+
+            LogTree.Append(open, Line("open later") + "\n");
+            await sink.WaitForRawAsync(Line("open later"));
+            Assert.DoesNotContain(Line("locked"), sink.Raws);
+
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            await sink.WaitForRawAsync(Line("locked"));
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+    }
+
+    [Fact]
+    public async Task A_deleted_file_does_not_stop_the_others()
+    {
+        var gone = tree.ClaudeFile(ClaudeId);
+        var kept = tree.CodexFile(CodexId);
+        LogTree.Write(gone, Line("gone") + "\n");
+        LogTree.Write(kept, Line("kept") + "\n");
+        await using var follower = Follower();
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("gone"));
+
+        File.Delete(gone);
+        LogTree.Append(kept, Line("kept later") + "\n");
+
+        await sink.WaitForRawAsync(Line("kept later"));
+    }
+
+    [Fact]
+    public async Task Missing_roots_are_fine_and_followed_once_they_appear()
+    {
+        var follower = new SessionLogFollower(
+            new SessionLogFollowerOptions
+            {
+                ClaudeProjectsRoot = Path.Combine(tree.ClaudeRoot, "missing"),
+                CodexSessionsRoot = Path.Combine(tree.CodexRoot, "missing"),
+            },
+            sink);
+        await using (follower)
+        {
+            await follower.StartAsync();
+
+            LogTree.Write(
+                Path.Combine(tree.CodexRoot, "missing", "2026", "12", "03", $"rollout-2026-12-03T10-00-00-{CodexId}.jsonl"),
+                Line("late root") + "\n");
+
+            await sink.WaitForRawAsync(Line("late root"));
+        }
+    }
+
+    [Fact]
+    public async Task Nothing_arrives_after_the_follower_is_disposed()
+    {
+        var path = tree.CodexFile(CodexId);
+        LogTree.Write(path, Line("before") + "\n");
+        var follower = Follower();
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("before"));
+
+        await follower.DisposeAsync();
+        await follower.DisposeAsync(); // A second dispose does nothing.
+        LogTree.Append(path, Line("after") + "\n");
+        await Task.Delay(TimeSpan.FromSeconds(1));
+
+        Assert.Equal([Line("before")], sink.Raws);
+    }
+
+    [Fact]
+    public async Task Start_can_be_cancelled_and_refuses_a_second_call()
+    {
+        await using var follower = Follower();
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => follower.StartAsync(cancelled.Token));
+
+        await using var other = Follower();
+        await other.StartAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => other.StartAsync());
+    }
+
+    [Fact]
+    public void Options_default_to_the_home_folders_and_refuse_bad_values()
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var defaults = new SessionLogFollowerOptions();
+
+        Assert.Equal(Path.Combine(home, ".claude", "projects"), defaults.ClaudeProjectsRoot);
+        Assert.Equal(Path.Combine(home, ".codex", "sessions"), defaults.CodexSessionsRoot);
+        Assert.Equal(TimeSpan.FromMilliseconds(500), defaults.PollInterval);
+        Assert.Equal(TimeSpan.FromHours(24), defaults.StartupWindow);
+        Assert.Throws<ArgumentNullException>(() => new SessionLogFollower(null!, sink));
+        Assert.Throws<ArgumentNullException>(() => new SessionLogFollower(defaults, null!));
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => new SessionLogFollower(defaults with { PollInterval = TimeSpan.Zero }, sink));
+        Assert.Throws<ArgumentException>(() => new SessionLogFollower(defaults with { ClaudeProjectsRoot = " " }, sink));
+    }
+}
