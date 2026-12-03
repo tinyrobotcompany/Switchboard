@@ -1,16 +1,19 @@
 using System.Net;
 using System.Text.Json;
-using Microsoft.AspNetCore.Mvc.Testing;
+using Switchboard.Api.Tests.Security;
 
 namespace Switchboard.Api.Tests;
 
-public sealed class HealthEndpointTests(WebApplicationFactory<Program> factory)
-    : IClassFixture<WebApplicationFactory<Program>>
+public sealed class HealthEndpointTests : IDisposable
 {
+    private readonly SwitchboardFactory factory = new();
+
+    public void Dispose() => factory.Dispose();
+
     [Fact]
-    public async Task Get_health_returns_ok_status_as_json()
+    public async Task Get_health_returns_ok_status_as_json_without_a_cookie()
     {
-        using var client = factory.CreateClient();
+        using var client = factory.CreateLocalClient();
 
         using var response = await client.GetAsync("/api/health");
 
