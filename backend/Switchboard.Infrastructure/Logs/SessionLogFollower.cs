@@ -196,7 +196,20 @@ public sealed class SessionLogFollower : IAsyncDisposable
             // and is reported once, by path and exception type only; every other file goes on.
             faulted.Add(file.Path);
             files.Remove(file.Path);
-            onFault?.Invoke(new SessionLogFault(file.Path, ex.GetType().Name));
+            Report(new SessionLogFault(file.Path, ex.GetType().Name));
+        }
+    }
+
+    /// <summary>A failing fault callback must not stop the other files, so its own errors are dropped.</summary>
+    private void Report(SessionLogFault fault)
+    {
+        try
+        {
+            onFault?.Invoke(fault);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Nothing else can report it without risking the follow loop.
         }
     }
 

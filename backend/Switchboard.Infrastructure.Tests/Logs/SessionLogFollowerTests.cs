@@ -168,6 +168,21 @@ public sealed class SessionLogFollowerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_file_truncated_to_empty_clears_its_session()
+    {
+        var path = tree.ClaudeFile(ClaudeId);
+        LogTree.Write(path, Line("old") + "\n");
+        await using var follower = Follower();
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("old"));
+
+        File.WriteAllText(path, "");
+
+        await sink.WaitForAsync(log => log.Count(entry => entry == $"replace:{ClaudeId}") == 2);
+        Assert.Equal([$"replace:{ClaudeId}", $"event:{ClaudeId}:{Line("old")}", $"replace:{ClaudeId}"], sink.Log);
+    }
+
+    [Fact]
     public async Task Sub_agent_files_and_unknown_files_are_skipped()
     {
         LogTree.Write(tree.ClaudeSubAgentFile(ClaudeId, "a1"), Line("sub-agent at start") + "\n");
@@ -417,6 +432,23 @@ public sealed class SessionLogFollowerTests : IDisposable
             Assert.Equal(nameof(InvalidOperationException), fault.ExceptionType);
             Assert.DoesNotContain("boom", fault.ToString());
         }
+    }
+
+    [Fact]
+    public async Task A_fault_callback_that_throws_does_not_stop_the_other_files()
+    {
+        var failing = tree.ClaudeFile(ClaudeId);
+        var healthy = tree.CodexFile(CodexId);
+        LogTree.Write(failing, Line("boom") + "\n");
+        LogTree.Write(healthy, Line("healthy") + "\n");
+        await using var follower = Follower(
+            new FailingSink(sink, ClaudeId), _ => throw new InvalidOperationException("callback bug"));
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("healthy"));
+
+        LogTree.Append(healthy, Line("healthy later") + "\n");
+
+        await sink.WaitForRawAsync(Line("healthy later"));
     }
 
     [Fact]

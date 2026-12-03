@@ -12,6 +12,8 @@ namespace Switchboard.Infrastructure.Logs;
 /// is shorter than what was read, it is a different file (replaced, or truncated and rewritten), so its
 /// session is rebuilt from the start instead of mixing the two. Every read from the start begins by
 /// replacing the session with an empty one, so reading a file again never duplicates its events.
+/// Known limit: a replacement at least as long as what was read, whose first 4 KB are identical, is taken for
+/// the same file. Session log lines carry timestamps, so two different logs do not share their first 4 KB.
 /// </remarks>
 internal sealed class FollowedFile
 {
@@ -51,6 +53,11 @@ internal sealed class FollowedFile
         if (offset > 0 && (length < offset || !HeadIsUnchanged()))
         {
             StartOver();
+            sink.Replace(file.SessionId); // Sent even when the file is now empty, so its old events go.
+        }
+        else if (offset == 0 && length > 0)
+        {
+            sink.Replace(file.SessionId);
         }
 
         if (length > offset)
@@ -85,11 +92,6 @@ internal sealed class FollowedFile
         int count;
         while (!cancellationToken.IsCancellationRequested && (count = stream.Read(buffer)) > 0)
         {
-            if (offset == 0)
-            {
-                sink.Replace(file.SessionId);
-            }
-
             KeepHead(buffer.AsSpan(0, count));
             offset += count;
             foreach (var line in lines.Push(buffer.AsSpan(0, count)))
