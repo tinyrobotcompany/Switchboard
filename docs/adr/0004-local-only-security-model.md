@@ -21,7 +21,7 @@ A compromise would effectively mean remote code execution on Simon's Mac.
    `~/.switchboard/token` (directory `0700`, file `0600`) for the hook command, and never logged.
 3. **Browser session:**
    - `switchboard` opens `http://127.0.0.1:<port>/#token=…`. The page exchanges the token once (POST)
-     for an `HttpOnly`, `SameSite=Strict`, path-scoped cookie, then removes it from the URL.
+     for an `HttpOnly`, `Secure`, `SameSite=Strict`, path-scoped cookie, then removes it from the URL.
    - Every request for data (API, SSE stream, WebSocket upgrade) requires that cookie, or, for hooks,
      the token header. The static UI files (HTML, JavaScript, CSS) load without it, because the page must
      load before it can exchange the token; they contain no session data, and the Host check and the CSP
@@ -48,7 +48,10 @@ A compromise would effectively mean remote code execution on Simon's Mac.
 - **Page files:** the static UI files load without the cookie; every data request needs it (above).
   This resolves a conflict in the original text, which required the cookie for every request although
   the page has to load before it can exchange the token.
-- **Cookie:** a separate per-start session secret, not the token (above).
+- **Cookie:** a separate per-start session secret, not the token (above). It is marked `Secure` although
+  the server is plain HTTP: Chrome treats `http://127.0.0.1` as a trustworthy origin and keeps it
+  (checked with Chrome 158), and CodeQL blocks a session cookie without the flag. Chrome is the supported
+  browser for the prototype.
 - **Transcript content:** shown as the terminal shows it, never logged or sent anywhere (interim rule of
   issue #22, kept for the prototype; masking is still an open decision).
 
