@@ -482,6 +482,39 @@ public sealed class SessionLogFollowerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_start_cancelled_while_reading_can_be_retried()
+    {
+        LogTree.Write(tree.CodexFile(CodexId), Line("codex") + "\n");
+        using var cancelled = new CancellationTokenSource();
+        await using var follower = Follower(new CallbackSink(sink, cancelled.Cancel));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => follower.StartAsync(cancelled.Token));
+
+        await follower.StartAsync();
+        LogTree.Write(tree.ClaudeFile(ClaudeId), Line("after retry") + "\n");
+
+        await sink.WaitForRawAsync(Line("after retry"));
+    }
+
+    [Fact]
+    public async Task An_io_error_from_the_sink_is_a_fault_not_an_unreadable_file()
+    {
+        var faults = new List<SessionLogFault>();
+        var failing = tree.ClaudeFile(ClaudeId);
+        LogTree.Write(failing, Line("boom") + "\n");
+        await using var follower = Follower(
+            new FailingSink(sink, ClaudeId, raw => new IOException($"disk full: {raw}")),
+            fault => { lock (faults) { faults.Add(fault); } });
+
+        await follower.StartAsync();
+
+        lock (faults)
+        {
+            var fault = Assert.Single(faults);
+            Assert.Equal(nameof(IOException), fault.ExceptionType);
+        }
+    }
+
+    [Fact]
     public async Task A_fault_while_delivering_stops_only_that_file_and_is_reported_without_content()
     {
         var faults = new List<SessionLogFault>();
@@ -569,6 +602,17 @@ public sealed class SessionLogFollowerTests : IDisposable
     }
 
     /// <summary>Throws for one session, as a faulty sink or reader would.</summary>
+    private sealed class CallbackSink(RecordingSink inner, Action onReceive) : ISessionEventSink
+    {
+        public void Receive(SessionEvent sessionEvent)
+        {
+            inner.Receive(sessionEvent);
+            onReceive();
+        }
+
+        public void Replace(string sessionId) => inner.Replace(sessionId);
+    }
+
     private sealed class FailingSink(RecordingSink inner, string failFor, Func<string, Exception>? error = null) : ISessionEventSink
     {
         public void Receive(SessionEvent sessionEvent)

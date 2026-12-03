@@ -75,12 +75,29 @@ public sealed class SessionLogFollower : IAsyncDisposable
             following = startup; // So a dispose during start-up waits for it.
         }
 
-        await startup;
-        lock (state)
+        try
         {
-            // A dispose that ran meanwhile has cancelled stop: no loop is started after it.
-            linked.Token.ThrowIfCancellationRequested();
-            following = Task.Run(() => FollowAsync(stop), CancellationToken.None);
+            await startup;
+            lock (state)
+            {
+                // A dispose that ran meanwhile has cancelled stop: no loop is started after it.
+                linked.Token.ThrowIfCancellationRequested();
+                following = Task.Run(() => FollowAsync(stop), CancellationToken.None);
+            }
+        }
+        catch
+        {
+            lock (state)
+            {
+                if (!disposed)
+                {
+                    // No loop was started, so the caller may try again. Files already read keep their place.
+                    started = false;
+                    following = null;
+                }
+            }
+
+            throw;
         }
     }
 
@@ -197,7 +214,8 @@ public sealed class SessionLogFollower : IAsyncDisposable
             // and is reported once, by path and exception type only; every other file goes on.
             faulted.Add(file.Path);
             files.Remove(file.Path);
-            Report(new SessionLogFault(file.Path, ex.GetType().Name));
+            var cause = ex is DeliveryFailedException ? ex.InnerException! : ex;
+            Report(new SessionLogFault(file.Path, cause.GetType().Name));
         }
     }
 

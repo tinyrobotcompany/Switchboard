@@ -105,14 +105,27 @@ internal sealed class FollowedFile
             offset += count;
             foreach (var line in lines.Push(buffer.AsSpan(0, count)))
             {
-                var events = line is null
-                    ? [new SessionEvent(file.SessionId, null, null, "", new UnrecognisedLine("line too long"))]
-                    : reader(line);
-                foreach (var sessionEvent in events)
-                {
-                    sink.Receive(sessionEvent);
-                }
+                Deliver(line, sink);
             }
+        }
+    }
+
+    private void Deliver(string? line, ISessionEventSink sink)
+    {
+        try
+        {
+            var events = line is null
+                ? [new SessionEvent(file.SessionId, null, null, "", new UnrecognisedLine("line too long"))]
+                : reader(line);
+            foreach (var sessionEvent in events)
+            {
+                sink.Receive(sessionEvent);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Not a file read error: the line is already consumed, so retrying later would lose it.
+            throw new DeliveryFailedException(ex);
         }
     }
 
@@ -127,3 +140,6 @@ internal sealed class FollowedFile
     private FileStream Open() => new(
         file.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 1, FileOptions.SequentialScan);
 }
+
+/// <summary>A reader or the sink failed with an I/O-shaped error, which must not pass for an unreadable file.</summary>
+internal sealed class DeliveryFailedException(Exception inner) : Exception("Delivering a session event failed.", inner);
