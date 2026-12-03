@@ -11,7 +11,7 @@ public sealed class SessionCookieTests : IDisposable
     public void Dispose() => factory.Dispose();
 
     [Fact]
-    public async Task The_right_token_gives_204_and_a_strict_http_only_cookie_scoped_to_the_api()
+    public async Task The_right_token_gives_204_and_a_strict_secure_http_only_cookie_scoped_to_the_api()
     {
         using var client = factory.CreateLocalClient();
 
@@ -21,7 +21,7 @@ public sealed class SessionCookieTests : IDisposable
         var setCookie = Assert.Single(response.Headers.GetValues("Set-Cookie"));
         var parts = setCookie.Split(';', StringSplitOptions.TrimEntries);
         var attributes = parts[1..].Select(part => part.ToLowerInvariant()).Order().ToArray();
-        Assert.Equal(["httponly", "path=/api", "samesite=strict"], attributes);
+        Assert.Equal(["httponly", "path=/api", "samesite=strict", "secure"], attributes);
         var value = parts[0][(SwitchboardFactory.CookieName.Length + 1)..];
         Assert.Matches("^[A-Za-z0-9_-]{43}$", value);
     }

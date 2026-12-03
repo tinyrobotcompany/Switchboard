@@ -27,6 +27,7 @@ public static class SessionExchange
         context.Response.Cookies.Append(LocalRequestGuard.SessionCookieName, secrets.SessionSecret, new CookieOptions
         {
             HttpOnly = true,
+            Secure = true, // Chrome keeps Secure cookies on http://127.0.0.1, a trustworthy origin.
             SameSite = SameSiteMode.Strict,
             Path = "/api",
         });
