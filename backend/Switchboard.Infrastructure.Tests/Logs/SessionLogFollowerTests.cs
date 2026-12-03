@@ -410,6 +410,32 @@ public sealed class SessionLogFollowerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_deleted_file_that_returns_empty_clears_its_session_once()
+    {
+        var path = tree.CodexFile(CodexId);
+        LogTree.Write(path, Line("first life") + "\n");
+        await using var follower = Follower();
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("first life"));
+        File.Delete(path);
+        await Task.Delay(TimeSpan.FromSeconds(1.5)); // Three polls see it gone.
+
+        LogTree.Write(path, "");
+        await sink.WaitForAsync(log => log.Count(entry => entry == $"replace:{CodexId}") == 2);
+        LogTree.Append(path, Line("second life") + "\n");
+
+        await sink.WaitForRawAsync(Line("second life"));
+        Assert.Equal(
+            [
+                $"replace:{CodexId}",
+                $"event:{CodexId}:{Line("first life")}",
+                $"replace:{CodexId}",
+                $"event:{CodexId}:{Line("second life")}",
+            ],
+            sink.Log);
+    }
+
+    [Fact]
     public async Task An_old_file_in_a_folder_that_appears_after_start_waits_until_it_changes()
     {
         await using var follower = Follower();

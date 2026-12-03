@@ -72,6 +72,9 @@ internal sealed class FollowedFile
         lastSeen = (length, writtenAtUtc);
     }
 
+    /// <summary>Replaces the session with an empty one now, for a file that returned after being deleted.</summary>
+    public void ClearSession(ISessionEventSink sink) => Clear(sink);
+
     private void Clear(ISessionEventSink sink)
     {
         ToSink(() => sink.Replace(file.SessionId));
