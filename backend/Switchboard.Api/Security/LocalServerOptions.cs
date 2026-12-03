@@ -1,0 +1,16 @@
+namespace Switchboard.Api.Security;
+
+/// <summary>The <c>Switchboard</c> configuration section: where the local server listens and keeps its state (ADR-0004).</summary>
+public sealed class LocalServerOptions
+{
+    public const string Section = "Switchboard";
+
+    /// <summary>The TCP port on 127.0.0.1. Default 4820 (Simon, 2026-12-02).</summary>
+    public int Port { get; set; } = 4820;
+
+    /// <summary>Holds the start-up token file. Tests point it at a temporary directory.</summary>
+    public string StateDirectory { get; set; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".switchboard");
+
+    public bool HasValidPort => Port is >= 1 and <= 65535;
+}
