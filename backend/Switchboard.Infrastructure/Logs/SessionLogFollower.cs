@@ -1,0 +1,287 @@
+using Switchboard.Application.Sessions;
+
+namespace Switchboard.Infrastructure.Logs;
+
+/// <summary>
+/// Discovers Claude Code main-session logs and Codex rollouts and follows them as they grow, delivering
+/// every event to an <see cref="ISessionEventSink"/> (PRD OBS-01, OBS-03; ADR-0003).
+/// </summary>
+/// <remarks>
+/// A file-system watcher on each root triggers a check at once, and a poll every
+/// <see cref="SessionLogFollowerOptions.PollInterval"/> is the fallback and safety net. Each file is read from
+/// its last byte offset. A file that cannot be read is skipped until a later check; a file whose delivery
+/// fails unexpectedly is reported once and no longer read. Nothing else stops. Line content is never logged
+/// (PRD SEC-05).
+/// </remarks>
+public sealed class SessionLogFollower : IAsyncDisposable
+{
+    private readonly SessionLogFollowerOptions options;
+    private readonly ISessionEventSink sink;
+    private readonly Action<SessionLogFault>? onFault;
+    private readonly Dictionary<string, FollowedFile> files = new(StringComparer.Ordinal);
+    private readonly HashSet<string> faulted = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, FileSystemWatcher> watchers = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim changed = new(0, 1);
+    private readonly CancellationTokenSource stopping = new();
+    private readonly Lock state = new();
+    private Task? following;
+    private bool started;
+    private bool disposed;
+
+    /// <param name="onFault">
+    /// Told when a file stops being read because of an unexpected error, for example a bug in a reader or the
+    /// sink. Read errors (permissions, a file removed meanwhile) are not faults: the file is tried again.
+    /// </param>
+    public SessionLogFollower(SessionLogFollowerOptions options, ISessionEventSink sink, Action<SessionLogFault>? onFault = null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(sink);
+        ArgumentException.ThrowIfNullOrWhiteSpace(options.ClaudeProjectsRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(options.CodexSessionsRoot);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.PollInterval, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.StartupWindow, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.MaxLineBytes, 0);
+        this.options = options;
+        this.sink = sink;
+        this.onFault = onFault;
+    }
+
+    /// <summary>
+    /// Reads every log file written within the start-up window, then keeps following in the background.
+    /// Completes once that first read is done. Files first seen later follow the same rule: one written
+    /// before the window waits until it changes.
+    /// </summary>
+    public async Task StartAsync(CancellationToken cancellationToken = default)
+    {
+        CancellationToken stop;
+        lock (state)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (started)
+            {
+                throw new InvalidOperationException("The follower has already started.");
+            }
+
+            cancellationToken.ThrowIfCancellationRequested(); // Before marking started, so the caller can retry.
+            started = true;
+            stop = stopping.Token;
+        }
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stop);
+        var oldestToRead = DateTime.UtcNow - options.StartupWindow;
+        var startup = Task.Run(() => Check(oldestToRead, linked.Token), linked.Token);
+        lock (state)
+        {
+            following = startup; // So a dispose during start-up waits for it.
+        }
+
+        try
+        {
+            await startup;
+            lock (state)
+            {
+                // A dispose that ran meanwhile has cancelled stop: no loop is started after it.
+                linked.Token.ThrowIfCancellationRequested();
+                following = Task.Run(() => FollowAsync(stop), CancellationToken.None);
+            }
+        }
+        catch
+        {
+            lock (state)
+            {
+                if (!disposed)
+                {
+                    // No loop was started, so the caller may try again. Files already read keep their place.
+                    started = false;
+                    following = null;
+                }
+            }
+
+            throw;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Task? running;
+        lock (state)
+        {
+            if (disposed)
+            {
+                return;
+            }
+
+            disposed = true;
+            stopping.Cancel();
+            running = following;
+        }
+
+        try
+        {
+            await (running ?? Task.CompletedTask);
+        }
+        catch (OperationCanceledException)
+        {
+            // Start-up was cancelled by this dispose or by its caller.
+        }
+
+        lock (state)
+        {
+            running = following; // The loop, when start-up finished just before the cancel.
+        }
+
+        await (running ?? Task.CompletedTask).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+        // Only after the loop has ended, because the loop adds watchers.
+        foreach (var watcher in watchers.Values)
+        {
+            watcher.Dispose();
+        }
+
+        stopping.Dispose();
+        changed.Dispose();
+    }
+
+    private async Task FollowAsync(CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                await changed.WaitAsync(options.PollInterval, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            Check(DateTime.UtcNow - options.StartupWindow, cancellationToken); // The window moves with time.
+        }
+    }
+
+    /// <summary>Lists both roots and catches up every file. Runs on one thread at a time.</summary>
+    private void Check(DateTime oldestToRead, CancellationToken cancellationToken)
+    {
+        WatchRoot(options.ClaudeProjectsRoot);
+        WatchRoot(options.CodexSessionsRoot);
+        var found = SessionLogLayout.ClaudeMainSessions(options.ClaudeProjectsRoot)
+            .Concat(SessionLogLayout.CodexRollouts(options.CodexSessionsRoot));
+        var listed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (file, info) in found)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            listed.Add(file.Path);
+            CatchUp(file, info, oldestToRead, cancellationToken);
+        }
+
+        ForgetDeletedFiles(listed);
+    }
+
+    private void CatchUp(SessionLogFile file, FileInfo info, DateTime oldestToRead, CancellationToken cancellationToken)
+    {
+        if (faulted.Contains(file.Path))
+        {
+            return;
+        }
+
+        try
+        {
+            var length = info.Length;
+            var writtenAt = info.LastWriteTimeUtc;
+            if (!files.TryGetValue(file.Path, out var followed))
+            {
+                followed = writtenAt < oldestToRead
+                    ? FollowedFile.Dormant(file, options.MaxLineBytes, length, writtenAt)
+                    : FollowedFile.Active(file, options.MaxLineBytes);
+                files.Add(file.Path, followed);
+            }
+
+            followed.CatchUp(length, writtenAt, sink, cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Unreadable, or removed meanwhile: only this file waits for the next check. The exception is not
+            // reported, because nothing here may carry line content into a log (PRD SEC-05).
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // A bug in a reader or the sink, including a cancellation error while the follower is not stopping.
+            // Reading on could deliver a half-applied file, so this file stops
+            // and is reported once, by path and exception type only; every other file goes on.
+            faulted.Add(file.Path);
+            files.Remove(file.Path);
+            var cause = ex is DeliveryFailedException ? ex.InnerException! : ex;
+            Report(new SessionLogFault(file.Path, cause.GetType().Name));
+        }
+    }
+
+    /// <summary>A failing fault callback must not stop the other files, so its own errors are dropped.</summary>
+    private void Report(SessionLogFault fault)
+    {
+        try
+        {
+            onFault?.Invoke(fault);
+        }
+        catch (Exception)
+        {
+            // Nothing else can report it without risking the follow loop.
+        }
+    }
+
+    /// <summary>
+    /// Drops files that no longer exist, so a long run does not keep them. A file only missing from one listing
+    /// (its folder was briefly unreadable) is kept. A file that comes back is read from the start.
+    /// </summary>
+    private void ForgetDeletedFiles(HashSet<string> listed)
+    {
+        foreach (var path in files.Keys.Where(path => !listed.Contains(path) && !File.Exists(path)).ToList())
+        {
+            files.Remove(path);
+        }
+    }
+
+    /// <summary>Watches a root once it exists. Without a watcher, polling still finds every change.</summary>
+    private void WatchRoot(string root)
+    {
+        if (watchers.ContainsKey(root) || !Directory.Exists(root) || stopping.IsCancellationRequested)
+        {
+            return;
+        }
+
+        var watcher = new FileSystemWatcher(root)
+        {
+            IncludeSubdirectories = true,
+            NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size,
+        };
+        watcher.Changed += (_, _) => Signal();
+        watcher.Created += (_, _) => Signal();
+        watcher.Renamed += (_, _) => Signal();
+        watcher.Deleted += (_, _) => Signal();
+        watcher.Error += (_, _) => Signal();
+        try
+        {
+            watcher.EnableRaisingEvents = true;
+            watchers.Add(root, watcher);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            watcher.Dispose(); // For example, the watch limit is reached: polling alone remains.
+        }
+    }
+
+    private void Signal()
+    {
+        try
+        {
+            changed.Release();
+        }
+        catch (Exception ex) when (ex is SemaphoreFullException or ObjectDisposedException)
+        {
+            // A check is already pending, or the follower has stopped.
+        }
+    }
+}
