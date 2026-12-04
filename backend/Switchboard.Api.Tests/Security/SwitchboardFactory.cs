@@ -27,6 +27,9 @@ public sealed class SwitchboardFactory : WebApplicationFactory<Program>
 
     public string StateDirectory { get; }
 
+    /// <summary>The folder of UI files to serve, or null for none (the default when nothing is configured).</summary>
+    public string? UiRoot { get; init; }
+
     public CapturingLoggerProvider Logs { get; } = new();
 
     public string TokenPath => Path.Combine(StateDirectory, "token");
@@ -80,6 +83,11 @@ public sealed class SwitchboardFactory : WebApplicationFactory<Program>
     {
         builder.UseSetting("Switchboard:StateDirectory", StateDirectory);
         builder.UseSetting("Switchboard:Port", Port.ToString(CultureInfo.InvariantCulture));
+        if (UiRoot is not null)
+        {
+            builder.UseSetting("Switchboard:UiRoot", UiRoot);
+        }
+
         builder.ConfigureLogging(logging => logging.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
     }
 
