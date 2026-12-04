@@ -91,6 +91,20 @@ describe('the overview page', () => {
     expect(screen.getByText('This start-up link is no longer valid. Open the link Switchboard printed when it started.')).toBeDefined()
   })
 
+  test('a server that cannot be reached during sign-in says how to try again', () => {
+    render(<OverviewView overview={buildOverview([], now)} status="unreachable" />)
+
+    expect(screen.getByText('Could not reach Switchboard. Open the start-up link again.')).toBeDefined()
+  })
+
+  test('a project folder with spaces still names its section', () => {
+    const spaced = [{ ...sessions[0], id: 'x', projectDirectory: '/p/My Project' }]
+
+    render(<OverviewView overview={buildOverview(spaced, now)} status="live" />)
+
+    expect(screen.getByRole('region', { name: 'My Project' })).toBeDefined()
+  })
+
   test('without sessions the page says so', () => {
     render(<OverviewView overview={buildOverview([], now)} status="live" />)
 

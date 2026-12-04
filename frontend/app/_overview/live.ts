@@ -19,18 +19,22 @@ export function applyMessage(sessions: Sessions, type: 'snapshot' | 'session', d
  * Exchanges the start-up token in the link (`#token=…`) for the session cookie, once, and removes it from
  * the address bar whatever the answer, so it is not kept in history or shown on screen.
  */
-export async function signIn(window: Window): Promise<'signed-in' | 'refused' | 'no-token'> {
+export async function signIn(window: Window): Promise<'signed-in' | 'refused' | 'unreachable' | 'no-token'> {
   const token = new URLSearchParams(window.location.hash.slice(1)).get('token')
   if (!token) return 'no-token'
 
   window.history.replaceState(null, '', window.location.pathname + window.location.search)
-  const response = await fetch('/api/session', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token }),
-    credentials: 'same-origin',
-  })
-  return response.ok ? 'signed-in' : 'refused'
+  try {
+    const response = await fetch('/api/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+      credentials: 'same-origin',
+    })
+    return response.ok ? 'signed-in' : 'refused'
+  } catch {
+    return 'unreachable' // The server is not answering; the page says how to try again.
+  }
 }
 
 /** Opens the stream. EventSource reconnects by itself and resumes with Last-Event-ID. Returns a close function. */

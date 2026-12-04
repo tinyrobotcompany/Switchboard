@@ -52,6 +52,14 @@ describe('signIn', () => {
     expect(window.location.hash).toBe('')
   })
 
+  test('a network failure during the exchange is reported, and the token is still removed', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+    window.history.pushState(null, '', '/#token=abc')
+
+    await expect(signIn(window)).resolves.toBe('unreachable')
+    expect(window.location.hash).toBe('')
+  })
+
   test('without a token there is nothing to exchange (the cookie may still be valid)', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)

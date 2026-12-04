@@ -4,13 +4,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { applyMessage, connect, signIn, type Sessions, type StreamStatus } from './live'
 import { buildOverview, type Card, type Overview as OverviewData } from './overview'
 
-export type PageStatus = StreamStatus | 'signed-out'
+export type PageStatus = StreamStatus | 'signed-out' | 'unreachable'
 
 const statusText: Record<PageStatus, string> = {
   connecting: 'Connecting…',
   live: 'Live',
   reconnecting: 'Reconnecting…',
   'signed-out': 'Signed out',
+  unreachable: 'Not reachable',
 }
 
 /** The overview (PRD UI-01, UI-02), kept up to date from the session stream without reloading. */
@@ -24,8 +25,8 @@ export default function SessionOverview() {
     let stopped = false
     signIn(window).then((result) => {
       if (stopped) return
-      if (result === 'refused') {
-        setStatus('signed-out')
+      if (result === 'refused' || result === 'unreachable') {
+        setStatus(result === 'refused' ? 'signed-out' : 'unreachable')
         return
       }
 
@@ -68,6 +69,12 @@ export function OverviewView({ overview, status }: { overview: OverviewData; sta
           </p>
         )}
 
+        {status === 'unreachable' && (
+          <p className="m-0 rounded-xl border border-attn bg-attn-tint px-5 py-4 text-attn">
+            Could not reach Switchboard. Open the start-up link again.
+          </p>
+        )}
+
         {overview.needsYou.length > 0 && (
           <section aria-labelledby="needs-you" className="flex flex-col gap-3">
             <h2 id="needs-you" className="m-0 text-[13px] font-semibold uppercase tracking-[0.06em] text-attn">
@@ -79,8 +86,8 @@ export function OverviewView({ overview, status }: { overview: OverviewData; sta
           </section>
         )}
 
-        {overview.groups.map((group) => {
-          const headingId = `project-${group.path || 'unknown'}`
+        {overview.groups.map((group, index) => {
+          const headingId = `project-${index}` // Not the path: ids cannot hold spaces.
           return (
             <section key={group.path} aria-labelledby={headingId} className="flex flex-col gap-3">
               <div className="flex items-baseline gap-2.5">
