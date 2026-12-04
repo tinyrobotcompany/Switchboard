@@ -442,8 +442,7 @@ public sealed class SessionLogFollowerTests : IDisposable
         await follower.StartAsync();
         var trigger = tree.CodexFile(CodexId);
         var old = tree.ClaudeFile(ClaudeId, project: "-Users-example-restored");
-        LogTree.Write(old, Line("restored old") + "\n");
-        LogTree.MakeOld(old);
+        tree.WriteOld(old, Line("restored old") + "\n"); // Never seen as recent, even for a moment.
         await Task.Delay(TimeSpan.FromSeconds(1.5));
         LogTree.Write(trigger, Line("trigger") + "\n");
         await sink.WaitForRawAsync(Line("trigger"));

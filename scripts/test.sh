@@ -90,8 +90,9 @@ if [ -d backend ]; then
       exit 1
     fi
     dotnet build Switchboard.sln --no-restore -c Release
-    { dotnet test Switchboard.sln --no-build -c Release /p:CollectCoverage=true \
-        /p:Threshold="$COVERAGE_MIN" /p:ThresholdType=line 2>&1; echo "$?" > "$log.status"; } | tee "$log"
+    # "|| status=$?" keeps set -e from ending the group before the status is written.
+    { status=0; dotnet test Switchboard.sln --no-build -c Release /p:CollectCoverage=true \
+        /p:Threshold="$COVERAGE_MIN" /p:ThresholdType=line 2>&1 || status=$?; echo "$status" > "$log.status"; } | tee "$log"
   )
   [ "$(cat "$log.status")" -eq 0 ] || { echo "Backend tests or the coverage gate failed." >&2; exit 1; }
   expected="$(find backend -mindepth 1 -maxdepth 1 -type d -name '*.Tests' | wc -l | tr -d ' ')"

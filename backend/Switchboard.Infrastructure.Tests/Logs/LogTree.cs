@@ -44,6 +44,19 @@ internal sealed class LogTree : IDisposable
 
     public static void MakeOld(string path) => File.SetLastWriteTimeUtc(path, LongAgo);
 
+    /// <summary>
+    /// Writes a file that is already old when it appears: it is written and dated outside the log roots, then
+    /// moved in (a move keeps the date). A running follower can never see it as a new, recent file.
+    /// </summary>
+    public void WriteOld(string path, string text)
+    {
+        var staged = Path.Combine(root, "staging", Guid.NewGuid().ToString("N"));
+        Write(staged, text);
+        MakeOld(staged);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.Move(staged, path);
+    }
+
     public void Dispose()
     {
         try
