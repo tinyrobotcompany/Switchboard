@@ -12,5 +12,8 @@ public sealed class LocalServerOptions
     public string StateDirectory { get; set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".switchboard");
 
+    /// <summary>The exported UI to serve (<c>frontend/out</c>), or null to serve none. Set by <c>scripts/switchboard.sh</c>.</summary>
+    public string? UiRoot { get; set; }
+
     public bool HasValidPort => Port is >= 1 and <= 65535;
 }

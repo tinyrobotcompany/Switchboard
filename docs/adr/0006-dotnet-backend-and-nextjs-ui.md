@@ -111,8 +111,9 @@ describes.** Nothing in its structure is invented here.
     `.artifacts/`.
 - **Content Security Policy:** a Next.js static export contains inline scripts. A nonce is impossible
   without a server render, so `Switchboard.Api` computes SHA-256 hashes of the exported inline scripts
-  at start-up and lists them in `script-src`. It never allows `'unsafe-inline'`. To be proven in
-  SWB-042.
+  at start-up and lists them in `script-src`. It never allows `'unsafe-inline'`. Proven in SWB-042
+  (#36): the export of 2026-12-04 loads in Chrome 158 with no network and no script violation. Inline
+  `style` attributes stay blocked by `default-src 'self'`, so UI code does not rely on them.
 - **Review size:** `frontend/package-lock.json` is large. If the scaffold PR exceeds the Codex review limit,
   the split or handling is decided with Simon before the PR is opened. The limit is never raised.
 - Existing work still applies. The sanitised fixtures in `test/fixtures/` stay, and the .NET readers

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Options;
 using Switchboard.Api.Events;
 using Switchboard.Api.Security;
+using Switchboard.Api.Ui;
 using Switchboard.Application.Sessions;
 using Switchboard.Infrastructure.Logs;
 
@@ -32,8 +33,11 @@ public static class SwitchboardServer
         builder.Services.AddHostedService<TokenPublisher>(); // Writes the token once the server is listening.
 
         var app = builder.Build();
+        var uiRoot = app.Services.GetRequiredService<IOptions<LocalServerOptions>>().Value.UiRoot;
 
+        app.UseSecurityHeaders(uiRoot);
         app.UseMiddleware<LocalRequestGuard>();
+        app.UseUiFiles(uiRoot);
         app.MapGet("/api/health", () => TypedResults.Ok(new { status = "ok" }));
         app.MapSessionExchange();
         app.MapGet("/api/events", (HttpContext context, SessionEventStream stream) => stream.RunAsync(context));
