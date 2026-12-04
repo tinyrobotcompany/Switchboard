@@ -27,9 +27,12 @@ public sealed class Session : Activity
 
     public TokenUsage TotalTokens => agents.Aggregate(Tokens, (sum, agent) => sum.Add(agent.Tokens));
 
-    /// <summary>The session waits for Simon, or a sub-agent does for anything other than a finished turn.</summary>
+    /// <summary>
+    /// The session or a sub-agent waits for Simon for anything other than a finished turn. A finished turn stays in
+    /// <see cref="Attention"/>, so it can be shown, but it does not need Simon (his decision of 2026-12-04).
+    /// </summary>
     public bool NeedsAttention =>
-        Attention is not null || agents.Any(a => a.Attention is { Kind: not AttentionKind.Finished });
+        Attention is { Kind: not AttentionKind.Finished } || agents.Any(a => a.Attention is { Kind: not AttentionKind.Finished });
 
     public void Apply(SessionEvent e)
     {

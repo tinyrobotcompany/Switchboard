@@ -42,8 +42,9 @@ Rules:
 - Tokens: `total` is input + output + cache read + cache creation. `reasoning` is part of output, so it
   is not added. `totalTokens` on the session includes its sub-agents.
 - Attention kinds: `permissionPrompt`, `workflowLaunchPrompt`, `questionToSimon`,
-  `largeWorkflowWarning`, `error`, `finished`. `needsAttention` is true when the session has any
-  attention, or a sub-agent has one other than `finished`.
+  `largeWorkflowWarning`, `error`, `finished`. `needsAttention` is true when the session or a
+  sub-agent has an attention other than `finished`. A finished turn is shown (as `attention`) but does not
+  need Simon (his decision of 2026-12-04: finished sessions stay in their project, out of "Needs you").
 - Payloads refuse missing values when they are created: identifiers, names, directories, models, titles,
   PR URLs and reasons must not be blank; optional values (Git branch, sub-agent type, model, parent,
   workflow run and phase) may be null but not blank; enum values must be known, and texts (message, tool summary,

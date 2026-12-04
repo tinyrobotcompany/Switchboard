@@ -133,12 +133,21 @@ public sealed class SessionTests
     [InlineData(AttentionKind.QuestionToSimon)]
     [InlineData(AttentionKind.LargeWorkflowWarning)]
     [InlineData(AttentionKind.Error)]
-    [InlineData(AttentionKind.Finished)]
-    public void Every_attention_kind_on_the_session_needs_Simon(AttentionKind kind)
+    public void Every_attention_kind_on_the_session_but_a_finished_turn_needs_Simon(AttentionKind kind)
     {
         var session = Started();
         session.Apply(Ev(new AttentionRaised(kind, null)));
         Assert.True(session.NeedsAttention);
+    }
+
+    [Fact]
+    public void A_finished_turn_of_the_session_is_shown_but_does_not_need_Simon()
+    {
+        // Simon, 2026-12-04: finished sessions stay in their project, out of "Needs you".
+        var session = Started();
+        session.Apply(Ev(new AttentionRaised(AttentionKind.Finished, null)));
+        Assert.Equal(new Attention(AttentionKind.Finished, null), session.Attention);
+        Assert.False(session.NeedsAttention);
     }
 
     [Fact]
