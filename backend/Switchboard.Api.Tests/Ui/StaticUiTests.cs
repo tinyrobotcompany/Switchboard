@@ -55,6 +55,7 @@ public sealed class StaticUiTests : IDisposable
 
     [Theory]
     [InlineData("/.env")]
+    [InlineData("/.hidden.js")]
     [InlineData("/missing.html")]
     public async Task Dot_files_and_missing_files_are_not_found(string path)
     {
@@ -63,6 +64,23 @@ public sealed class StaticUiTests : IDisposable
         using var response = await client.GetAsync(path);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Files_under_api_in_the_ui_folder_never_answer_for_the_api()
+    {
+        using var client = factory.CreateLocalClient();
+
+        using var health = await client.GetAsync("/api/health");
+        using var sessions = await client.GetAsync("/api/sessions/");
+
+        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+        Assert.Contains("\"status\":\"ok\"", await health.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.Unauthorized, sessions.StatusCode);
+        var signedIn = await factory.SignInAsync(client);
+        using var request = SwitchboardFactory.WithCookie(new HttpRequestMessage(HttpMethod.Get, "/api/sessions/"), signedIn);
+        using var authorised = await client.SendAsync(request);
+        Assert.DoesNotContain("shadowing", await authorised.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
     [Fact]

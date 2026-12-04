@@ -37,7 +37,10 @@ public static class StaticUi
         }
 
         var files = new PhysicalFileProvider(Path.GetFullPath(uiRoot));
-        app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
-        return app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+        // /api belongs to the API: a file under api/ in the export never answers for it.
+        return app.UseWhen(
+            context => !context.Request.Path.StartsWithSegments("/api"),
+            ui => ui.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files })
+                .UseStaticFiles(new StaticFileOptions { FileProvider = files }));
     }
 }

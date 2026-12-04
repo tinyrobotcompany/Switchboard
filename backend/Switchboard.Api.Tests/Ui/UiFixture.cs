@@ -24,6 +24,9 @@ internal sealed class UiFixture : IDisposable
         Write("sessions/index.html", $"<html><body><script>{NestedScript}</script><script>{IndexScript}</script></body></html>");
         Write("_next/static/app.js", "console.log('app');");
         Write(".env", "NOT_PUBLIC=1");
+        Write(".hidden.js", "hidden();");
+        Write("api/health", "static file shadowing the API");
+        Write("api/sessions/index.html", "static file shadowing the API");
         File.WriteAllText(Path.Combine(parent, "secret.txt"), SecretText);
     }
 
