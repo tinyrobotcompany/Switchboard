@@ -148,6 +148,67 @@ public sealed class SessionCatalogTests
         Assert.All(sessions, s => Assert.Equal(Writers / 2 * EventsPerWriter, s.Tokens.Input));
     }
 
+    [Fact]
+    public void Every_change_gets_the_next_version_and_changes_since_zero_list_every_session_in_change_order()
+    {
+        var catalog = new SessionCatalog();
+        Assert.Equal(0, catalog.ChangesSince(0).Version);
+
+        catalog.Receive(Title("s2", "Two"));
+        catalog.Receive(Title("s1", "One"));
+        catalog.Replace("s3");
+
+        var changes = catalog.ChangesSince(0);
+        Assert.Equal(3, changes.Version);
+        Assert.Equal(3, catalog.Version);
+        Assert.Equal([(1L, "s2"), (2L, "s1"), (3L, "s3")], changes.Sessions.Select(c => (c.Version, c.Session.Id)));
+    }
+
+    [Fact]
+    public void Changes_since_a_version_list_each_later_changed_session_once_in_its_latest_state()
+    {
+        var catalog = new SessionCatalog();
+        catalog.Receive(Title("s1", "Old"));
+        catalog.Receive(Title("s2", "Untouched"));
+        var seen = catalog.ChangesSince(0).Version;
+
+        catalog.Receive(Title("s1", "Newer"));
+        catalog.Receive(Title("s1", "Newest"));
+
+        var changes = catalog.ChangesSince(seen);
+        var change = Assert.Single(changes.Sessions);
+        Assert.Equal((4L, "Newest"), (change.Version, change.Session.Title));
+        Assert.Equal(4, changes.Version);
+        Assert.Empty(catalog.ChangesSince(changes.Version).Sessions);
+    }
+
+    [Fact]
+    public async Task Waiting_for_a_change_ends_at_the_next_change_or_at_once_when_one_is_already_newer()
+    {
+        var catalog = new SessionCatalog();
+        catalog.Receive(Title("s1", "One"));
+
+        await catalog.WaitForChangeAsync(0, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(1));
+        var waiting = catalog.WaitForChangeAsync(1, CancellationToken.None);
+        Assert.False(waiting.IsCompleted);
+
+        catalog.Receive(Title("s1", "Two"));
+
+        await waiting.WaitAsync(TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
+    public async Task Waiting_for_a_change_can_be_cancelled()
+    {
+        var catalog = new SessionCatalog();
+        using var cancel = new CancellationTokenSource();
+        var waiting = catalog.WaitForChangeAsync(0, cancel.Token);
+
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+    }
+
     private static SessionEvent Title(string sessionId, string title) =>
         new(sessionId, null, Noon, "{}", new TitleChanged(title));
 

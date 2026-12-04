@@ -7,33 +7,48 @@ namespace Switchboard.Application.Sessions;
 /// guards the sessions, because a <see cref="Session"/> itself is not thread-safe and applying an event is
 /// short.
 /// </summary>
+/// <remarks>
+/// Every change gets the next version number, and each session keeps the version of its last change. A reader
+/// that remembers the last version it saw asks for <see cref="ChangesSince"/> and gets each session changed after
+/// it once, in its latest state: nothing is lost and nothing older is repeated, without a buffer of past events.
+/// </remarks>
 public sealed class SessionCatalog : ISessionEventSink
 {
     private readonly Lock gate = new();
-    private readonly Dictionary<string, Session> sessions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Entry> sessions = new(StringComparer.Ordinal);
+    private long version;
+    private TaskCompletionSource changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public void Receive(SessionEvent sessionEvent)
     {
         ArgumentNullException.ThrowIfNull(sessionEvent);
+        TaskCompletionSource waiting;
         lock (gate)
         {
-            if (!sessions.TryGetValue(sessionEvent.SessionId, out var session))
+            if (!sessions.TryGetValue(sessionEvent.SessionId, out var entry))
             {
-                session = new Session(sessionEvent.SessionId);
-                sessions.Add(session.Id, session);
+                entry = new Entry(new Session(sessionEvent.SessionId));
+                sessions.Add(sessionEvent.SessionId, entry);
             }
 
-            session.Apply(sessionEvent);
+            entry.Session.Apply(sessionEvent);
+            waiting = MarkChanged(entry);
         }
+
+        waiting.SetResult();
     }
 
     public void Replace(string sessionId)
     {
-        var empty = new Session(sessionId);
+        var entry = new Entry(new Session(sessionId));
+        TaskCompletionSource waiting;
         lock (gate)
         {
-            sessions[sessionId] = empty;
+            sessions[sessionId] = entry;
+            waiting = MarkChanged(entry);
         }
+
+        waiting.SetResult();
     }
 
     /// <summary>The current state of every session, ordered by id. Later events do not change it.</summary>
@@ -41,7 +56,55 @@ public sealed class SessionCatalog : ISessionEventSink
     {
         lock (gate)
         {
-            return [.. sessions.Values.OrderBy(s => s.Id, StringComparer.Ordinal).Select(s => s.ToSnapshot())];
+            return [.. sessions.Values.OrderBy(e => e.Session.Id, StringComparer.Ordinal).Select(e => e.Session.ToSnapshot())];
         }
+    }
+
+    /// <summary>The version of the latest change; 0 before the first.</summary>
+    public long Version
+    {
+        get
+        {
+            lock (gate)
+            {
+                return version;
+            }
+        }
+    }
+
+    /// <summary>The sessions changed after <paramref name="since"/>, in change order, and the current version.</summary>
+    public CatalogChanges ChangesSince(long since)
+    {
+        lock (gate)
+        {
+            return new CatalogChanges(
+                version,
+                [.. sessions.Values.Where(e => e.Version > since).OrderBy(e => e.Version).Select(e => new SessionChange(e.Version, e.Session.ToSnapshot()))]);
+        }
+    }
+
+    /// <summary>Completes once the catalog is past <paramref name="since"/>; at once if it already is.</summary>
+    public Task WaitForChangeAsync(long since, CancellationToken cancellationToken)
+    {
+        lock (gate)
+        {
+            return version > since ? Task.CompletedTask : changed.Task.WaitAsync(cancellationToken);
+        }
+    }
+
+    /// <returns>The waiters to release once the lock is left.</returns>
+    private TaskCompletionSource MarkChanged(Entry entry)
+    {
+        entry.Version = ++version;
+        var waiting = changed;
+        changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        return waiting;
+    }
+
+    private sealed class Entry(Session session)
+    {
+        public Session Session { get; } = session;
+
+        public long Version { get; set; }
     }
 }

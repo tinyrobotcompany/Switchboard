@@ -27,6 +27,12 @@ public sealed class SwitchboardFactory : WebApplicationFactory<Program>
 
     public string StateDirectory { get; }
 
+    /// <summary>Claude Code project logs for this start: an empty temporary folder, never the real one.</summary>
+    public string ClaudeProjectsRoot => Path.Combine(StateDirectory, "logs", "claude", "projects");
+
+    /// <summary>Codex session logs for this start: an empty temporary folder, never the real one.</summary>
+    public string CodexSessionsRoot => Path.Combine(StateDirectory, "logs", "codex", "sessions");
+
     public CapturingLoggerProvider Logs { get; } = new();
 
     public string TokenPath => Path.Combine(StateDirectory, "token");
@@ -80,6 +86,8 @@ public sealed class SwitchboardFactory : WebApplicationFactory<Program>
     {
         builder.UseSetting("Switchboard:StateDirectory", StateDirectory);
         builder.UseSetting("Switchboard:Port", Port.ToString(CultureInfo.InvariantCulture));
+        builder.UseSetting("Switchboard:Logs:ClaudeProjectsRoot", ClaudeProjectsRoot);
+        builder.UseSetting("Switchboard:Logs:CodexSessionsRoot", CodexSessionsRoot);
         builder.ConfigureLogging(logging => logging.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
     }
 
