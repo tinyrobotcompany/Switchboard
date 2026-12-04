@@ -98,7 +98,7 @@ public sealed class LoopbackListenerTests : IDisposable
         var blocked = Path.Combine(stateDirectory, "not-a-directory");
         File.WriteAllText(blocked, "");
         await using var app = SwitchboardServer.Create(
-            [$"--Switchboard:Port={FreeLoopbackPort()}", $"--Switchboard:StateDirectory={blocked}"]);
+            [$"--Switchboard:Port={FreeLoopbackPort()}", $"--Switchboard:StateDirectory={blocked}", .. EmptyLogFolders()]);
 
         await Assert.ThrowsAnyAsync<IOException>(() => app.StartAsync());
     }
@@ -117,7 +117,18 @@ public sealed class LoopbackListenerTests : IDisposable
     {
         yield return $"--Switchboard:Port={port.ToString(CultureInfo.InvariantCulture)}";
         yield return $"--Switchboard:StateDirectory={stateDirectory}";
+        foreach (var setting in EmptyLogFolders())
+        {
+            yield return setting;
+        }
     }
+
+    /// <summary>Empty log folders, so a started server never reads the real ~/.claude or ~/.codex logs.</summary>
+    private IEnumerable<string> EmptyLogFolders() =>
+    [
+        $"--Switchboard:Logs:ClaudeProjectsRoot={Path.Combine(stateDirectory, "claude")}",
+        $"--Switchboard:Logs:CodexSessionsRoot={Path.Combine(stateDirectory, "codex")}",
+    ];
 
     private static int FreeLoopbackPort()
     {

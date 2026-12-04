@@ -148,6 +148,7 @@ public sealed class StaticUiTests : IDisposable
             $"--Switchboard:Port={port.ToString(CultureInfo.InvariantCulture)}",
             $"--Switchboard:StateDirectory={state.Path}",
             $"--Switchboard:UiRoot={ui.Root}",
+            .. state.EmptyLogFolders,
         ]);
         await app.StartAsync();
 
@@ -170,6 +171,13 @@ public sealed class StaticUiTests : IDisposable
     private sealed class TemporaryState : IDisposable
     {
         public string Path { get; } = TemporaryDirectory.Create();
+
+        /// <summary>Empty log folders, so a started server never reads the real ~/.claude or ~/.codex logs.</summary>
+        public string[] EmptyLogFolders =>
+        [
+            $"--Switchboard:Logs:ClaudeProjectsRoot={System.IO.Path.Combine(Path, "claude")}",
+            $"--Switchboard:Logs:CodexSessionsRoot={System.IO.Path.Combine(Path, "codex")}",
+        ];
 
         public void Dispose() => Directory.Delete(Path, recursive: true);
     }

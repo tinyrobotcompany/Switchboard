@@ -27,6 +27,12 @@ public sealed class SwitchboardFactory : WebApplicationFactory<Program>
 
     public string StateDirectory { get; }
 
+    /// <summary>Claude Code project logs for this start: an empty temporary folder, never the real one.</summary>
+    public string ClaudeProjectsRoot => Path.Combine(StateDirectory, "logs", "claude", "projects");
+
+    /// <summary>Codex session logs for this start: an empty temporary folder, never the real one.</summary>
+    public string CodexSessionsRoot => Path.Combine(StateDirectory, "logs", "codex", "sessions");
+
     /// <summary>The folder of UI files to serve, or null for none (the default when nothing is configured).</summary>
     public string? UiRoot { get; init; }
 
@@ -83,6 +89,8 @@ public sealed class SwitchboardFactory : WebApplicationFactory<Program>
     {
         builder.UseSetting("Switchboard:StateDirectory", StateDirectory);
         builder.UseSetting("Switchboard:Port", Port.ToString(CultureInfo.InvariantCulture));
+        builder.UseSetting("Switchboard:Logs:ClaudeProjectsRoot", ClaudeProjectsRoot);
+        builder.UseSetting("Switchboard:Logs:CodexSessionsRoot", CodexSessionsRoot);
         if (UiRoot is not null)
         {
             builder.UseSetting("Switchboard:UiRoot", UiRoot);

@@ -1,8 +1,11 @@
 using System.Net;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Options;
+using Switchboard.Api.Events;
 using Switchboard.Api.Security;
 using Switchboard.Api.Ui;
+using Switchboard.Application.Sessions;
+using Switchboard.Infrastructure.Logs;
 
 namespace Switchboard.Api;
 
@@ -23,6 +26,10 @@ public static class SwitchboardServer
         builder.Services.AddOptions<KestrelServerOptions>()
             .Configure<IOptions<LocalServerOptions>>((kestrel, local) => ListenOnLoopback(kestrel, local.Value.Port));
         builder.Services.AddSingleton(_ => StartupSecrets.Create());
+        builder.Services.AddOptions<SessionLogFollowerOptions>().BindConfiguration("Switchboard:Logs");
+        builder.Services.AddSingleton<SessionCatalog>();
+        builder.Services.AddSingleton<SessionEventStream>();
+        builder.Services.AddHostedService<SessionLogService>(); // Reads recent logs before the server answers.
         builder.Services.AddHostedService<TokenPublisher>(); // Writes the token once the server is listening.
 
         var app = builder.Build();
@@ -33,6 +40,7 @@ public static class SwitchboardServer
         app.UseUiFiles(uiRoot);
         app.MapGet("/api/health", () => TypedResults.Ok(new { status = "ok" }));
         app.MapSessionExchange();
+        app.MapGet("/api/events", (HttpContext context, SessionEventStream stream) => stream.RunAsync(context));
         return app;
     }
 

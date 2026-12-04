@@ -57,3 +57,22 @@ Serialised with `SessionContract.JsonOptions` in `Switchboard.Api`, so the domai
 nulls included). [session-snapshot.example.json](session-snapshot.example.json) is a complete example
 built from one sample of every payload; `SessionContractTests` (in `Switchboard.Api.Tests`) fails if the output differs from it, or if
 a payload type has no sample.
+
+## Event stream (SWB-041, #35)
+
+`GET /api/events` (session cookie required) is a server-sent event stream, read in the browser with
+`EventSource`. Every message carries a whole session, never a raw event, so the page only replaces state:
+
+| Event | `data` | When |
+|---|---|---|
+| `snapshot` | JSON array of every session (the shape above) | First message of a new connection |
+| `session` | JSON object of one changed session, in its latest state | After each change |
+
+- **Ids** are `<start>:<version>`. `<start>` is new at each server start; `<version>` counts every change
+  in the catalog, and each session keeps the version of its last change.
+- **Resume:** `EventSource` reconnects with `Last-Event-ID`. When its `<start>` matches and its version is not
+  ahead, the stream sends only the sessions changed since, each once and in its latest state, so a
+  reconnect neither loses nor repeats a change. Otherwise (server restarted, unreadable id) it sends a new
+  `snapshot`.
+- **Freshness:** a line written to a log reaches the stream within 1 s at the 95th percentile
+  (`EventStreamTests`).
