@@ -52,6 +52,13 @@ describe('signIn', () => {
     expect(window.location.hash).toBe('')
   })
 
+  test('a server error during the exchange is not taken for an expired link', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 503 }))
+    window.history.pushState(null, '', '/#token=abc')
+
+    await expect(signIn(window)).resolves.toBe('unreachable')
+  })
+
   test('a network failure during the exchange is reported, and the token is still removed', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
     window.history.pushState(null, '', '/#token=abc')

@@ -31,7 +31,9 @@ export async function signIn(window: Window): Promise<'signed-in' | 'refused' | 
       body: JSON.stringify({ token }),
       credentials: 'same-origin',
     })
-    return response.ok ? 'signed-in' : 'refused'
+    if (response.ok) return 'signed-in'
+    // Only an authentication answer means the link is invalid; any other error is the server's.
+    return response.status === 401 || response.status === 403 ? 'refused' : 'unreachable'
   } catch {
     return 'unreachable' // The server is not answering; the page says how to try again.
   }
