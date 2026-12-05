@@ -93,6 +93,19 @@ public sealed class TerminalSocketTests : IDisposable
     }
 
     [Fact]
+    public async Task Input_the_terminal_does_not_accept_closes_the_socket_with_an_error()
+    {
+        terminals.Terminal.RefuseInput = true;
+        using var socket = await ConnectAsync(FakeTerminalHost.KnownId);
+        await ReceiveTextAsync(socket);
+
+        await socket.SendAsync("ls\r"u8.ToArray(), WebSocketMessageType.Binary, endOfMessage: true, CancellationToken.None);
+
+        Assert.Equal(WebSocketCloseStatus.InternalServerError, await ReceiveCloseAsync(socket));
+        Assert.Equal("The terminal did not accept the input.", socket.CloseStatusDescription);
+    }
+
+    [Fact]
     public async Task When_the_terminal_ends_the_socket_closes_normally()
     {
         using var socket = await ConnectAsync(FakeTerminalHost.KnownId);

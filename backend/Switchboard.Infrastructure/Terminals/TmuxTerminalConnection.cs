@@ -30,6 +30,7 @@ internal sealed class TmuxTerminalConnection : ITerminalConnection
     // Cancelled when the view closes, so the reader never waits for room in the output queue that nobody empties.
     private readonly CancellationTokenSource closing = new();
     private volatile bool forwarding;
+    private bool ended; // Guarded by replies: once true, no command is queued.
 
     private TmuxTerminalConnection(Process client, string id)
     {
@@ -72,7 +73,7 @@ internal sealed class TmuxTerminalConnection : ITerminalConnection
         {
             var chunk = keys.Slice(start, Math.Min(KeysPerCommand, keys.Length - start));
             var hex = string.Join(' ', chunk.ToArray().Select(key => key.ToString("x2", CultureInfo.InvariantCulture)));
-            _ = await SendCommandAsync($"send-keys -t {target} -H {hex}", cancellationToken);
+            await SendCommandAsync($"send-keys -t {target} -H {hex}", cancellationToken);
         }
     }
 
@@ -82,25 +83,14 @@ internal sealed class TmuxTerminalConnection : ITerminalConnection
         ArgumentOutOfRangeException.ThrowIfGreaterThan(columns, MaxSize);
         ArgumentOutOfRangeException.ThrowIfLessThan(rows, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxSize);
-        _ = await SendCommandAsync(
+        await SendCommandAsync(
             string.Create(CultureInfo.InvariantCulture, $"resize-window -t {target} -x {columns} -y {rows}"), cancellationToken);
     }
 
     public async ValueTask DisposeAsync()
     {
         await closing.CancelAsync();
-        try
-        {
-            if (!client.HasExited)
-            {
-                client.Kill(); // Ends this client only; the session and its agent keep running.
-            }
-        }
-        catch (InvalidOperationException)
-        {
-            // It ended on its own in the meantime.
-        }
-
+        EndClient();
         await reading; // Ends once the client has ended and nothing waits for the output queue.
         client.Dispose();
         writing.Dispose();
@@ -115,8 +105,8 @@ internal sealed class TmuxTerminalConnection : ITerminalConnection
     {
         var screen = SendCommandAsync($"capture-pane -p -e -t {target}", cancellationToken);
         var cursor = SendCommandAsync($"display-message -p -t {target} \"#{{cursor_x}} #{{cursor_y}}\"", cancellationToken);
-        var lines = (await (await screen)).Lines;
-        var position = Encoding.ASCII.GetString((await (await cursor)).Lines.Single()).Split(' ');
+        var lines = (await screen).Lines;
+        var position = Encoding.ASCII.GetString((await cursor).Lines.Single()).Split(' ');
 
         var drawn = new List<byte>("\u001b[H\u001b[2J"u8.ToArray());
         for (var i = 0; i < lines.Count; i++)
@@ -132,7 +122,11 @@ internal sealed class TmuxTerminalConnection : ITerminalConnection
     }
 
     /// <summary>Writes one command line and returns a task for its reply, so callers that need it can wait.</summary>
-    private async Task<Task<ControlModeEvent.Reply>> SendCommandAsync(string command, CancellationToken cancellationToken)
+    /// <summary>
+    /// Sends one command line and completes with tmux's reply, so a command tmux refuses, or one sent after the
+    /// terminal ended, fails instead of being lost. Commands are written in call order, and tmux replies in that order.
+    /// </summary>
+    private async Task<ControlModeEvent.Reply> SendCommandAsync(string command, CancellationToken cancellationToken)
     {
         var reply = new TaskCompletionSource<ControlModeEvent.Reply>(TaskCreationOptions.RunContinuationsAsynchronously);
         await writing.WaitAsync(cancellationToken);
@@ -140,18 +134,45 @@ internal sealed class TmuxTerminalConnection : ITerminalConnection
         {
             lock (replies)
             {
+                if (ended)
+                {
+                    throw new TmuxException("The terminal has ended.");
+                }
+
                 replies.Enqueue(reply);
             }
 
             await client.StandardInput.BaseStream.WriteAsync(Encoding.UTF8.GetBytes(command + "\n"), CancellationToken.None);
             await client.StandardInput.BaseStream.FlushAsync(CancellationToken.None);
         }
+        catch (Exception error) when (error is IOException or ObjectDisposedException)
+        {
+            // The client is gone. Ending it ends the reader, which fails every queued command, this one included.
+            EndClient();
+            throw new TmuxException("The terminal has ended.");
+        }
         finally
         {
             writing.Release();
         }
 
-        return reply.Task;
+        return await reply.Task;
+    }
+
+    /// <summary>Ends this control client only; the session and its agent keep running.</summary>
+    private void EndClient()
+    {
+        try
+        {
+            if (!client.HasExited)
+            {
+                client.Kill();
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // It ended on its own in the meantime.
+        }
     }
 
     private async Task ReadClientAsync()
@@ -194,6 +215,7 @@ internal sealed class TmuxTerminalConnection : ITerminalConnection
             output.Writer.TryComplete();
             lock (replies)
             {
+                ended = true;
                 while (replies.TryDequeue(out var reply))
                 {
                     reply.TrySetException(new TmuxException("The terminal ended before tmux replied."));

@@ -119,6 +119,31 @@ public sealed class TmuxTerminalConnectionTests : IDisposable
     }
 
     [Fact]
+    public async Task Typing_or_resizing_after_the_terminal_ended_fails_instead_of_being_lost()
+    {
+        var shell = await StartShellAsync();
+        await using var terminal = (await host.AttachAsync(shell.Id, CancellationToken.None))!;
+        var output = new OutputReader(terminal);
+        await host.StopAsync(shell.Id, CancellationToken.None);
+        await output.Completion.WaitAsync(Patience);
+
+        await Assert.ThrowsAsync<TmuxException>(() => terminal.SendAsync("lost\r"u8.ToArray(), CancellationToken.None).WaitAsync(Patience));
+        await Assert.ThrowsAsync<TmuxException>(() => terminal.ResizeAsync(100, 30, CancellationToken.None).WaitAsync(Patience));
+    }
+
+    [Fact]
+    public async Task Typing_completes_only_once_tmux_has_accepted_the_keys()
+    {
+        var shell = await StartShellAsync();
+        await using var terminal = (await host.AttachAsync(shell.Id, CancellationToken.None))!;
+
+        await terminal.SendAsync("x"u8.ToArray(), CancellationToken.None);
+
+        // Accepted means typed: the key is already on the screen line, with no waiting.
+        Assert.Contains("x", Run("tmux", "-L", socket, "capture-pane", "-p", "-t", $"={shell.Id}:"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Closing_the_terminal_view_leaves_the_agent_running()
     {
         var shell = await StartShellAsync();

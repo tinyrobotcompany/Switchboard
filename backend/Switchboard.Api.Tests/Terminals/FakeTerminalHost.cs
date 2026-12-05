@@ -42,6 +42,9 @@ public sealed class FakeTerminal : ITerminalConnection
 
     public List<byte[]> Typed { get; } = [];
 
+    /// <summary>When true, typing fails as when tmux refuses the command.</summary>
+    public bool RefuseInput { get; set; }
+
     /// <summary>Completes when the socket closes its view of the terminal.</summary>
     public Task Closed => closed.Task;
 
@@ -61,6 +64,11 @@ public sealed class FakeTerminal : ITerminalConnection
 
     public Task SendAsync(ReadOnlyMemory<byte> keys, CancellationToken cancellationToken)
     {
+        if (RefuseInput)
+        {
+            return Task.FromException(new InvalidOperationException("tmux refused the keys"));
+        }
+
         var copy = keys.ToArray();
         lock (Typed)
         {

@@ -90,17 +90,23 @@ public static class TerminalSocket
 
             var bytes = message.ToArray();
             message.SetLength(0);
-            if (received.MessageType == WebSocketMessageType.Binary)
-            {
-                await terminal.SendAsync(bytes, stopping);
-            }
-            else if (Resize(bytes) is var (columns, rows))
-            {
-                await terminal.ResizeAsync(columns, rows, stopping);
-            }
-            else
+            var resize = received.MessageType == WebSocketMessageType.Text ? Resize(bytes) : null;
+            if (received.MessageType == WebSocketMessageType.Text && resize is null)
             {
                 await CloseAsync(socket, sending, WebSocketCloseStatus.InvalidPayloadData, "Only resize messages are accepted as text.", stopping);
+                return;
+            }
+
+            try
+            {
+                await (resize is var (columns, rows)
+                    ? terminal.ResizeAsync(columns, rows, stopping)
+                    : terminal.SendAsync(bytes, stopping));
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                // For example the terminal ended, or tmux refused the command: the browser must not keep typing into nothing.
+                await CloseAsync(socket, sending, WebSocketCloseStatus.InternalServerError, "The terminal did not accept the input.", stopping);
                 return;
             }
         }
