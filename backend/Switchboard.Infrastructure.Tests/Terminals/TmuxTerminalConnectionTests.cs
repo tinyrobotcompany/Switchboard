@@ -179,6 +179,59 @@ public sealed class TmuxTerminalConnectionTests : IDisposable
         Assert.Null(await racing.AttachAsync(shell.Id, CancellationToken.None));
     }
 
+    [Fact]
+    public async Task Only_output_after_both_the_screen_and_the_cursor_replies_is_forwarded()
+    {
+        // A scripted control client: output between the two snapshot replies predates the cursor, so it is not
+        // forwarded again; output after both is.
+        var shell = await StartShellAsync();
+        var scripted = ScriptedTmux(
+            "%begin 1 1 1", "screen line", "%end 1 1 1",
+            "%output %0 BETWEEN",
+            "%begin 1 2 1", "3 0", "%end 1 2 1",
+            "%output %0 AFTER");
+
+        await using var terminal = (await scripted.AttachAsync(shell.Id, CancellationToken.None))!;
+        var output = new OutputReader(terminal);
+
+        await output.WaitForAsync("AFTER");
+        Assert.Equal("AFTER", output.Text);
+        Assert.EndsWith("screen line\u001b[0m\u001b[1;4H", Encoding.UTF8.GetString(terminal.Screen.Span), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_attach_cancelled_while_tmux_has_not_replied_ends_its_client()
+    {
+        var shell = await StartShellAsync();
+        var silent = ScriptedTmux(); // Never replies.
+        var pidFile = Path.Combine(project, "client.pid");
+        using var cancel = new CancellationTokenSource();
+
+        var attaching = silent.AttachAsync(shell.Id, cancel.Token);
+        await Eventually(() => File.Exists(pidFile) && File.ReadAllText(pidFile).Trim().Length > 0, started => started);
+        await cancel.CancelAsync(); // The client is running and its reply is awaited.
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => attaching.WaitAsync(Patience));
+        var pid = File.ReadAllText(pidFile).Trim();
+        Assert.True(await Eventually(() => Run("sh", "-c", $"kill -0 {pid} 2>/dev/null && echo alive || echo gone").Trim(), s => s == "gone") == "gone");
+    }
+
+    /// <summary>
+    /// A stand-in tmux: ordinary calls go to the real tmux, but the control client prints these lines and then waits,
+    /// as a client whose tmux is slow or stuck would. It records its process id in client.pid.
+    /// </summary>
+    private TmuxTerminalHost ScriptedTmux(params string[] lines)
+    {
+        var transcript = Path.Combine(project, "transcript");
+        File.WriteAllLines(transcript, lines);
+        var wrapper = Path.Combine(project, "tmux-scripted");
+        File.WriteAllText(wrapper,
+            "#!/bin/sh\nfor a in \"$@\"; do if [ \"$a\" = -C ]; then echo $$ > '" + Path.Combine(project, "client.pid")
+            + "'; cat '" + transcript + "'; exec sleep 30; fi; done\nexec tmux \"$@\"\n");
+        Run("chmod", "u+x", wrapper);
+        return new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper });
+    }
+
     [Theory]
     [InlineData("not-a-session")]
     [InlineData("00000000-0000-0000-0000-000000000000")]
