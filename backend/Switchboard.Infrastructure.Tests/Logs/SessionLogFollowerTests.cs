@@ -398,7 +398,8 @@ public sealed class SessionLogFollowerTests : IDisposable
         await Task.Delay(TimeSpan.FromSeconds(1.5)); // Three polls see it gone.
         LogTree.Write(path, Line("first life") + "\n");
 
-        await sink.WaitForAsync(log => log.Count(entry => entry == $"replace:{CodexId}") == 2);
+        // The second read delivers its replace and then its event, so wait for that event, not only the replace.
+        await sink.WaitForAsync(log => log.Count(entry => entry == $"event:{CodexId}:{Line("first life")}") == 2);
         Assert.Equal(
             [
                 $"replace:{CodexId}",
