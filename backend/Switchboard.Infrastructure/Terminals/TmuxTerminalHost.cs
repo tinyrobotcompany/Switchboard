@@ -31,11 +31,14 @@ public sealed class TmuxException(string message) : Exception(message);
 /// <summary>
 /// Runs agents on Switchboard's own tmux server (<c>tmux -L switchboard</c>). Every value reaches tmux as its own
 /// argument, never through a shell. Each session records its agent in a tmux user option, so a restarted
-/// Switchboard adopts the earlier sessions by listing them, and sessions it did not start are ignored.
+/// Switchboard adopts the earlier sessions by listing them, and sessions it did not start are ignored. The server
+/// itself is marked when Switchboard creates it (with <c>-f /dev/null</c>, so <c>~/.tmux.conf</c> does not apply);
+/// a server on the socket without the mark, for example one started by hand, is refused rather than used.
 /// </summary>
 public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
 {
     private const string AgentOption = "@switchboard-agent";
+    private const string ServerOption = "@switchboard-server";
     private const int MaxSize = 1000;
     private const char Separator = '\t';
     private const string ListFormat = "#{session_name}\t#{" + AgentOption + "}\t#{session_created}\t#{pane_dead}\t#{session_path}";
@@ -54,7 +57,12 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
         ArgumentOutOfRangeException.ThrowIfGreaterThan(start.Columns, MaxSize, nameof(start));
         ArgumentOutOfRangeException.ThrowIfLessThan(start.Rows, 1, nameof(start));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(start.Rows, MaxSize, nameof(start));
+        if (!options.Commands.TryGetValue(start.Agent, out var command) || command.Count == 0)
+        {
+            throw new InvalidOperationException($"No command is configured to start {start.Agent}.");
+        }
 
+        await ServerRunsAsync(cancellationToken); // Refuses a server Switchboard did not create.
         var id = Guid.NewGuid().ToString("D");
         var target = $"={id}:";
         // One tmux call, so the session keeps its terminal and records its agent before an agent that ends at once
@@ -62,7 +70,8 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
         string[] arguments =
         [
             "new-session", "-d", "-s", id, "-c", start.ProjectDirectory,
-            "-x", Number(start.Columns), "-y", Number(start.Rows), "--", .. options.Commands[start.Agent], ";",
+            "-x", Number(start.Columns), "-y", Number(start.Rows), "--", .. command, ";",
+            "set-option", "-g", ServerOption, "1", ";",
             "set-option", "-w", "-t", target, "remain-on-exit", "on", ";",
             "set-option", "-t", target, AgentOption, start.Agent.ToString(),
         ];
@@ -80,17 +89,15 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
 
     public async Task<IReadOnlyList<OwnedTerminal>> ListAsync(CancellationToken cancellationToken)
     {
+        if (!await ServerRunsAsync(cancellationToken))
+        {
+            return [];
+        }
+
         var result = await RunAsync(["list-sessions", "-F", ListFormat], cancellationToken);
         if (result.ExitCode != 0)
         {
-            // Before the first agent starts, or after the last one is stopped, there is no server: tmux says so, or
-            // (3.8) finds no socket. Any other error, such as a socket Switchboard may not open, is reported rather
-            // than taken for "no agents".
-            return result.Error.Contains("no server running", StringComparison.Ordinal)
-                || (result.Error.Contains("error connecting to", StringComparison.Ordinal)
-                    && result.Error.Contains("(No such file or directory)", StringComparison.Ordinal))
-                ? []
-                : throw Failure("list-sessions", result);
+            return NoServer(result) ? [] : throw Failure("list-sessions", result); // It may have just ended.
         }
 
         return [.. result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(Parse).OfType<OwnedTerminal>()];
@@ -112,6 +119,34 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
         // It may have ended since the check above, for example through a second stop request.
         return (await ListAsync(cancellationToken)).Any(terminal => terminal.Id == id) ? throw Failure("kill-session", result) : false;
     }
+
+    /// <summary>
+    /// False when no server runs on the socket. Throws for a server Switchboard did not create, because it may run
+    /// with other settings, such as Simon's ~/.tmux.conf.
+    /// </summary>
+    private async Task<bool> ServerRunsAsync(CancellationToken cancellationToken)
+    {
+        var result = await RunAsync(["show-option", "-gqv", ServerOption], cancellationToken);
+        if (result.ExitCode != 0)
+        {
+            return NoServer(result) ? false : throw Failure("show-option", result);
+        }
+
+        return result.Output.Trim() == "1"
+            ? true
+            : throw new TmuxException(
+                $"The tmux server on socket '{options.Socket}' was not started by Switchboard, so it may use other settings. "
+                + $"Stop it with `tmux -L {options.Socket} kill-server` (this ends its sessions), then try again.");
+    }
+
+    /// <summary>
+    /// Before the first agent starts, or after the last one is stopped, there is no server: tmux says so, or (3.8)
+    /// finds no socket. Any other error, such as a socket Switchboard may not open, is not "no server".
+    /// </summary>
+    private static bool NoServer(TmuxResult result) =>
+        result.Error.Contains("no server running", StringComparison.Ordinal)
+        || (result.Error.Contains("error connecting to", StringComparison.Ordinal)
+            && result.Error.Contains("(No such file or directory)", StringComparison.Ordinal));
 
     /// <summary>One line of <see cref="ListFormat"/>, or null for a session Switchboard did not start.</summary>
     private static OwnedTerminal? Parse(string line)

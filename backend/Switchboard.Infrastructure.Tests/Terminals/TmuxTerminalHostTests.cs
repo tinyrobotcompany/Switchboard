@@ -107,10 +107,27 @@ public sealed class TmuxTerminalHostTests : IDisposable
     [Fact]
     public async Task Sessions_that_Switchboard_did_not_start_are_not_listed()
     {
-        // For example one Simon made by hand with `tmux -L switchboard new-session`.
+        var started = await Host().StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None);
+
+        // For example one Simon added by hand with `tmux -L switchboard new-session` to Switchboard's server.
         Tmux("-L", socket, "-f", "/dev/null", "new-session", "-d", "-s", "by-hand", "--", "sh");
 
-        Assert.Empty(await Host().ListAsync(CancellationToken.None));
+        Assert.Equal([started], await Host().ListAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_tmux_server_on_the_socket_that_Switchboard_did_not_create_is_refused()
+    {
+        // Started by hand before Switchboard, so it may run with Simon's ~/.tmux.conf.
+        Tmux("-L", socket, "-f", "/dev/null", "new-session", "-d", "-s", "by-hand", "--", "sh");
+        var host = Host();
+
+        var refused = await Assert.ThrowsAsync<TmuxException>(
+            () => host.StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None));
+        await Assert.ThrowsAsync<TmuxException>(() => host.ListAsync(CancellationToken.None));
+
+        Assert.Contains($"tmux -L {socket} kill-server", refused.Message);
+        Assert.Equal("by-hand", Tmux("-L", socket, "list-sessions", "-F", "#{session_name}").Output.Trim());
     }
 
     [Fact]
@@ -207,6 +224,25 @@ public sealed class TmuxTerminalHostTests : IDisposable
         var error = await Assert.ThrowsAsync<TmuxException>(() => host.ListAsync(CancellationToken.None));
 
         Assert.Contains("Permission denied", error.Message);
+    }
+
+    [Fact]
+    public async Task An_agent_without_a_configured_command_is_refused_with_a_clear_message()
+    {
+        var host = new TmuxTerminalHost(new TmuxOptions
+        {
+            Socket = socket,
+            Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.ClaudeCode] = [] },
+        });
+
+        var claude = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => host.StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None));
+        var codex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => host.StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None));
+
+        Assert.Contains("ClaudeCode", claude.Message);
+        Assert.Contains("Codex", codex.Message);
+        Assert.Empty(await Host().ListAsync(CancellationToken.None));
     }
 
     [Fact]
