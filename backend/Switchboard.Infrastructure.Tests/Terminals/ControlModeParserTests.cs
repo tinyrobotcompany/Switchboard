@@ -67,6 +67,21 @@ public sealed class ControlModeParserTests
         Assert.Equal("%output %0 typed by the user", Encoding.UTF8.GetString(Assert.Single(reply.Lines)));
     }
 
+    [Theory]
+    [InlineData("%end 1796480017 999 1")]
+    [InlineData("%error 1796480017 999 1")]
+    [InlineData("%end of the screen line")]
+    public void A_reply_line_that_looks_like_an_end_but_does_not_match_its_begin_is_reply_text(string line)
+    {
+        // For example screen text captured from an agent, or another reply's terminator.
+        Parse("%begin 1796480017 322 1");
+        Assert.Null(Parse(line));
+
+        var reply = Assert.IsType<ControlModeEvent.Reply>(Parse("%end 1796480017 322 1"));
+
+        Assert.Equal(line, Encoding.UTF8.GetString(Assert.Single(reply.Lines)));
+    }
+
     [Fact]
     public void Exit_ends_the_connection()
     {

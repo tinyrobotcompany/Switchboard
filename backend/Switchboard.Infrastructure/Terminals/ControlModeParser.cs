@@ -34,6 +34,9 @@ public sealed class ControlModeParser
     private List<byte[]>? reply;
     private bool replyIsOurs;
 
+    // "<time> <number> <flags>" from %begin: only %end or %error with exactly these ends the reply.
+    private byte[] replyIdentity = [];
+
     public ControlModeEvent? ParseLine(ReadOnlySpan<byte> line)
     {
         if (reply is not null)
@@ -45,6 +48,7 @@ public sealed class ControlModeParser
         {
             reply = [];
             replyIsOurs = line.EndsWith(" 1"u8);
+            replyIdentity = line[BeginPrefix.Length..].ToArray();
             return null;
         }
 
@@ -58,8 +62,9 @@ public sealed class ControlModeParser
 
     private ControlModeEvent? InsideReply(ReadOnlySpan<byte> line)
     {
-        var ended = line.StartsWith(EndPrefix);
-        var failed = line.StartsWith(ErrorPrefix);
+        // Reply text, such as a captured screen, may itself start with %end or %error.
+        var ended = line.StartsWith(EndPrefix) && line[EndPrefix.Length..].SequenceEqual(replyIdentity);
+        var failed = line.StartsWith(ErrorPrefix) && line[ErrorPrefix.Length..].SequenceEqual(replyIdentity);
         if (!ended && !failed)
         {
             reply!.Add(line.ToArray());

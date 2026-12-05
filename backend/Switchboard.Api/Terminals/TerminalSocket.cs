@@ -111,7 +111,8 @@ public static class TerminalSocket
     {
         try
         {
-            var root = JsonDocument.Parse(text).RootElement;
+            using var document = JsonDocument.Parse(text);
+            var root = document.RootElement;
             return root.ValueKind == JsonValueKind.Object
                 && root.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "resize"
                 && root.TryGetProperty("columns", out var columns) && columns.ValueKind == JsonValueKind.Number
