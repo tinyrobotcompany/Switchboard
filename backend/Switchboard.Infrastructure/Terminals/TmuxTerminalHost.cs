@@ -13,7 +13,11 @@ public sealed class TmuxOptions
 
     public string Executable { get; init; } = "tmux";
 
-    /// <summary>The argument array that starts each agent. Tests replace the agents with <c>sh</c>.</summary>
+    /// <summary>
+    /// The fixed command that starts each agent. tmux runs a one-element command through its shell and a longer one
+    /// directly, so these are constants of Switchboard, never input from the page. Tests replace the agents with
+    /// <c>sh</c>.
+    /// </summary>
     public IReadOnlyDictionary<AgentKind, IReadOnlyList<string>> Commands { get; init; } = new Dictionary<AgentKind, IReadOnlyList<string>>
     {
         [AgentKind.ClaudeCode] = ["claude"],
@@ -62,13 +66,16 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
             "set-option", "-w", "-t", target, "remain-on-exit", "on", ";",
             "set-option", "-t", target, AgentOption, start.Agent.ToString(),
         ];
-        var result = await RunAsync(arguments, cancellationToken);
+        // Once tmux is asked, the start is finished rather than abandoned, so a cancelled request never leaves an
+        // agent running that its caller believes did not start.
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = await RunAsync(arguments, CancellationToken.None);
         if (result.ExitCode != 0)
         {
             throw Failure("new-session", result);
         }
 
-        return (await ListAsync(cancellationToken)).Single(terminal => terminal.Id == id);
+        return (await ListAsync(CancellationToken.None)).Single(terminal => terminal.Id == id);
     }
 
     public async Task<IReadOnlyList<OwnedTerminal>> ListAsync(CancellationToken cancellationToken)
@@ -76,9 +83,12 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
         var result = await RunAsync(["list-sessions", "-F", ListFormat], cancellationToken);
         if (result.ExitCode != 0)
         {
-            // Before the first agent starts, or after the last one is stopped, there is no server.
+            // Before the first agent starts, or after the last one is stopped, there is no server: tmux says so, or
+            // (3.8) finds no socket. Any other error, such as a socket Switchboard may not open, is reported rather
+            // than taken for "no agents".
             return result.Error.Contains("no server running", StringComparison.Ordinal)
-                || result.Error.Contains("error connecting to", StringComparison.Ordinal)
+                || (result.Error.Contains("error connecting to", StringComparison.Ordinal)
+                    && result.Error.Contains("(No such file or directory)", StringComparison.Ordinal))
                 ? []
                 : throw Failure("list-sessions", result);
         }

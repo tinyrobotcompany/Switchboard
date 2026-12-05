@@ -184,6 +184,32 @@ public sealed class TmuxTerminalHostTests : IDisposable
     }
 
     [Fact]
+    public async Task A_start_cancelled_before_it_reaches_tmux_starts_nothing()
+    {
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => Host().StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), cancelled.Token));
+
+        await Task.Delay(300); // A tmux process started anyway would have created its session by now.
+        Assert.Empty(await Host().ListAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_connection_error_other_than_no_server_is_reported_not_taken_for_no_agents()
+    {
+        var wrapper = Path.Combine(project, "tmux-without-permission");
+        File.WriteAllText(wrapper, "#!/bin/sh\necho 'error connecting to /tmp/tmux-0/switchboard (Permission denied)' >&2\nexit 1\n");
+        Run("chmod", "u+x", wrapper);
+        var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper });
+
+        var error = await Assert.ThrowsAsync<TmuxException>(() => host.ListAsync(CancellationToken.None));
+
+        Assert.Contains("Permission denied", error.Message);
+    }
+
+    [Fact]
     public async Task A_tmux_failure_is_reported_with_its_message()
     {
         var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = "false" });
