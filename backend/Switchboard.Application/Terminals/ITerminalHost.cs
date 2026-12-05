@@ -9,7 +9,7 @@ namespace Switchboard.Application.Terminals;
 public interface ITerminalHost
 {
     /// <summary>Starts the agent in a new detached terminal in <see cref="TerminalStart.ProjectDirectory"/>.</summary>
-    /// <exception cref="ArgumentException">The project folder is not an existing absolute path.</exception>
+    /// <exception cref="ArgumentException">The project folder is not an existing absolute path, or contains a control character.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The size is outside 1 to 1000 columns or rows.</exception>
     Task<OwnedTerminal> StartAsync(TerminalStart start, CancellationToken cancellationToken);
 

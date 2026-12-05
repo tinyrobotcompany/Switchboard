@@ -39,9 +39,11 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
     public async Task<OwnedTerminal> StartAsync(TerminalStart start, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(start);
-        if (!Path.IsPathFullyQualified(start.ProjectDirectory) || !Directory.Exists(start.ProjectDirectory))
+        // tmux lists one session per line, so a control character such as a newline would split the folder's record.
+        if (!Path.IsPathFullyQualified(start.ProjectDirectory) || !Directory.Exists(start.ProjectDirectory)
+            || start.ProjectDirectory.Any(char.IsControl))
         {
-            throw new ArgumentException("The project folder must be an existing absolute path.", nameof(start));
+            throw new ArgumentException("The project folder must be an existing absolute path without control characters.", nameof(start));
         }
 
         ArgumentOutOfRangeException.ThrowIfLessThan(start.Columns, 1, nameof(start));
@@ -92,15 +94,26 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
         }
 
         var result = await RunAsync(["kill-session", "-t", $"={id}"], cancellationToken);
-        return result.ExitCode == 0 ? true : throw Failure("kill-session", result);
+        if (result.ExitCode == 0)
+        {
+            return true;
+        }
+
+        // It may have ended since the check above, for example through a second stop request.
+        return (await ListAsync(cancellationToken)).Any(terminal => terminal.Id == id) ? throw Failure("kill-session", result) : false;
     }
 
     /// <summary>One line of <see cref="ListFormat"/>, or null for a session Switchboard did not start.</summary>
     private static OwnedTerminal? Parse(string line)
     {
         var fields = line.Split(Separator, 5); // The folder comes last, so a tab in it stays in it.
+        if (fields.Length != 5)
+        {
+            return null;
+        }
+
         var agent = Enum.GetValues<AgentKind>().Cast<AgentKind?>().FirstOrDefault(kind => kind.ToString() == fields[1]);
-        return fields.Length == 5 && agent is { } kind
+        return agent is { } kind
             ? new OwnedTerminal(
                 fields[0],
                 kind,

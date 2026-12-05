@@ -136,6 +136,33 @@ public sealed class TmuxTerminalHostTests : IDisposable
         Assert.Empty(await Host().ListAsync(CancellationToken.None));
     }
 
+    [Fact]
+    public async Task A_project_folder_with_a_control_character_is_refused()
+    {
+        // tmux lists one session per line, so a newline in the folder would split its record.
+        var folder = Path.Combine(project, "two\nlines");
+        Directory.CreateDirectory(folder);
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Host().StartAsync(new TerminalStart(AgentKind.ClaudeCode, folder, 80, 24), CancellationToken.None));
+        Assert.Empty(await Host().ListAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Stopping_a_session_that_ends_while_it_is_being_stopped_returns_false()
+    {
+        // A stand-in tmux ends the session just before Switchboard's own kill-session runs, as a second stop
+        // request or Simon's own `tmux kill-session` would.
+        var wrapper = Path.Combine(project, "tmux-racing-a-stop");
+        File.WriteAllText(wrapper, "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = kill-session ] && tmux \"$@\"; done\nexec tmux \"$@\"\n");
+        Run("chmod", "u+x", wrapper);
+        var running = await Host().StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None);
+        var racing = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper });
+
+        Assert.False(await racing.StopAsync(running.Id, CancellationToken.None));
+        Assert.Empty(await Host().ListAsync(CancellationToken.None));
+    }
+
     [Theory]
     [InlineData(0, 24)]
     [InlineData(80, 0)]
