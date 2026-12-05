@@ -14,14 +14,14 @@ A local web dashboard for following and driving several coding agents at once: C
 Codex sessions, their workflow sub-agents, and the points where they wait for you. It runs on your
 own Mac and listens on `127.0.0.1` only.
 
-> **Status:** design (gate G0). What Switchboard must do is in [`docs/PRD.md`](docs/PRD.md), how it is
+> **Status:** watch slice in progress (gate G2): the overview shows your live sessions. What Switchboard must do is in [`docs/PRD.md`](docs/PRD.md), how it is
 > built in [`docs/adr/`](docs/adr/), and the work in the
-> [Switchboard project](https://github.com/orgs/tinyrobotcompany/projects/2). Nothing under `src/` exists yet.
+> [Switchboard project](https://github.com/orgs/tinyrobotcompany/projects/2).
 
 ## One-time setup (per clone)
 
 Requirements: .NET SDK 10 (backend), Node.js 26+ (UI build and repository tooling), Git, Go (only for the
-local secret scanner) and tmux (for the app). The stack is in [ADR-0006](docs/adr/0006-dotnet-backend-and-nextjs-ui.md).
+local secret scanner), tmux (for the app) and Google Chrome (the start command opens it). The stack is in [ADR-0006](docs/adr/0006-dotnet-backend-and-nextjs-ui.md).
 
 ```sh
 sh scripts/setup-hooks.sh        # sets the repo-local core.hooksPath=.githooks; safe to repeat
@@ -31,10 +31,25 @@ git config core.hooksPath        # verify in each worktree: prints .githooks
 Worktrees live under the ignored `.worktrees/`. Temporary files and tool caches live under the
 ignored `.artifacts/`.
 
+## Start Switchboard
+
+```sh
+sh scripts/switchboard.sh
+```
+
+It installs the UI packages and builds the static UI in `frontend/out/` when they are missing or
+older than their sources, builds the server into `.artifacts/switchboard/`, and runs it in the
+foreground on `http://127.0.0.1:4820`. Once the server is listening and has written this start's
+token to `~/.switchboard/token`, Chrome opens the start-up link, which signs the page in. Ctrl+C stops
+the server. A second start while one is running fails because the port is taken, and opens nothing.
+Optional: `Switchboard__Port` and `Switchboard__StateDirectory` change the port and the token folder.
+`.github/scripts/switchboard.test.sh` proves this behaviour.
+
 ## Commands
 
 | Command | What it does |
 |---|---|
+| `sh scripts/switchboard.sh` | Builds what is out of date, starts Switchboard and opens it in Chrome (see above). |
 | `sh scripts/test.sh` | The single validation entry point: repository script tests, application unit tests and the 80% line-coverage gate. The hook and CI both run it. |
 | `sh scripts/test.sh --staged` | The same, against the staged snapshot (what the pre-commit hook runs). |
 | `sh scripts/security.sh` | Scanner self-test, full-history and staged secret scan, action pins and permissions, dependency audit. |
