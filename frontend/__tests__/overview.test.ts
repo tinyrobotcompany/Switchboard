@@ -1,0 +1,158 @@
+import { describe, expect, test } from 'vitest'
+import { buildOverview, cardFor, formatAge, formatTokens } from '../app/_overview/overview'
+import type { SessionSnapshot } from '../app/_overview/types'
+
+const now = new Date('2026-12-04T12:00:00Z')
+
+function session(overrides: Partial<SessionSnapshot> & { id: string }): SessionSnapshot {
+  return {
+    kind: 'claudeCode',
+    title: null,
+    projectDirectory: '/Users/example/Projects/Switchboard',
+    worktreePath: null,
+    gitBranch: 'main',
+    model: null,
+    startedAt: null,
+    lastActivityAt: '2026-12-04T11:59:50Z',
+    totalTokens: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, reasoning: 0, total: 0 },
+    currentTool: null,
+    lastMessage: null,
+    attention: null,
+    needsAttention: false,
+    agents: [],
+    ...overrides,
+  }
+}
+
+describe('formatAge', () => {
+  test.each([
+    ['2026-12-04T11:59:58Z', '2s ago'],
+    ['2026-12-04T11:54:00Z', '6m ago'],
+    ['2026-12-04T10:30:00Z', '1h ago'],
+    ['2026-12-02T12:00:00Z', '2d ago'],
+    ['2026-12-04T12:00:05Z', 'just now'],
+  ])('%s is %s', (at, expected) => {
+    expect(formatAge(at, now)).toBe(expected)
+  })
+
+  test('no activity yet', () => {
+    expect(formatAge(null, now)).toBe('no activity yet')
+  })
+})
+
+describe('formatTokens', () => {
+  test.each([
+    [0, '0 tokens'],
+    [950, '950 tokens'],
+    [41_200, '41k tokens'],
+    [1_250_000, '1.3M tokens'],
+  ])('%d is %s', (total, expected) => {
+    expect(formatTokens(total)).toBe(expected)
+  })
+})
+
+describe('cardFor', () => {
+  test('shows agent, branch, activity, last message, tokens and age', () => {
+    const card = cardFor(session({
+      id: 's1',
+      kind: 'codex',
+      gitBranch: 'fix/retry',
+      currentTool: { name: 'Bash', summary: 'npm test' },
+      lastMessage: { role: 'assistant', text: 'Tests are running.' },
+      totalTokens: { input: 1, output: 1, cacheRead: 0, cacheCreation: 0, reasoning: 0, total: 182_000 },
+    }), now)
+
+    expect(card).toMatchObject({
+      id: 's1',
+      agent: 'Codex',
+      branch: 'fix/retry',
+      state: 'working',
+      stateLabel: 'Working',
+      activity: 'Bash: npm test',
+      lastMessage: 'Tests are running.',
+      tokens: '182k tokens',
+      age: '10s ago',
+    })
+  })
+
+  test('an idle session without branch or messages still has readable fields', () => {
+    const card = cardFor(session({ id: 's1', gitBranch: null }), now)
+
+    expect(card).toMatchObject({ agent: 'Claude Code', branch: 'no branch', state: 'idle', stateLabel: 'Idle', activity: '—', lastMessage: '' })
+  })
+
+  test.each([
+    ['permissionPrompt', 'Permission requested'],
+    ['workflowLaunchPrompt', 'Workflow launch prompt waiting'],
+    ['questionToSimon', 'Question for you'],
+    ['largeWorkflowWarning', 'Large workflow warning'],
+    ['error', 'Stopped with an error'],
+  ] as const)('attention %s reads "%s" with its detail', (kind, label) => {
+    const card = cardFor(session({ id: 's1', attention: { kind, detail: 'Bash: gh pr create' }, needsAttention: true }), now)
+
+    expect(card).toMatchObject({ state: 'needsYou', stateLabel: label, attentionDetail: 'Bash: gh pr create' })
+  })
+
+  test('a finished turn is shown as finished in its project, not as needing Simon', () => {
+    const finished = session({ id: 's1', attention: { kind: 'finished', detail: null }, needsAttention: false })
+
+    expect(cardFor(finished, now)).toMatchObject({ state: 'finished', stateLabel: 'Finished', attentionDetail: null })
+    expect(buildOverview([finished], now)).toMatchObject({ needsYou: [], groups: [{ sessions: [{ id: 's1' }] }] })
+  })
+
+  test('a sub-agent waiting is shown even when the session itself has finished its turn', () => {
+    const card = cardFor(session({
+      id: 's1',
+      needsAttention: true,
+      attention: { kind: 'finished', detail: null },
+      agents: [{ id: 'a1', description: 'Review', attention: { kind: 'questionToSimon', detail: 'Merge now?' } }],
+    }), now)
+
+    expect(card).toMatchObject({ state: 'needsYou', stateLabel: 'Question for you', attentionDetail: 'Review: Merge now?' })
+  })
+
+  test('a sub-agent waiting makes the session need you, named by the sub-agent', () => {
+    const card = cardFor(session({
+      id: 's1',
+      needsAttention: true,
+      agents: [
+        { id: 'a1', description: 'Write tests', attention: { kind: 'finished', detail: null } },
+        { id: 'a2', description: 'Review', attention: { kind: 'permissionPrompt', detail: 'Bash: rm -rf build' } },
+      ],
+    }), now)
+
+    expect(card).toMatchObject({ state: 'needsYou', stateLabel: 'Permission requested', attentionDetail: 'Review: Bash: rm -rf build' })
+  })
+})
+
+describe('buildOverview', () => {
+  test('sessions that need Simon come first, longest waiting first, and leave their project group', () => {
+    const overview = buildOverview([
+      session({ id: 'busy', currentTool: { name: 'Edit', summary: 'a.ts' } }),
+      session({ id: 'waiting-short', needsAttention: true, attention: { kind: 'questionToSimon', detail: null }, lastActivityAt: '2026-12-04T11:59:55Z' }),
+      session({ id: 'waiting-long', needsAttention: true, attention: { kind: 'permissionPrompt', detail: null }, lastActivityAt: '2026-12-04T11:58:00Z' }),
+    ], now)
+
+    expect(overview.needsYou.map((c) => c.id)).toEqual(['waiting-long', 'waiting-short'])
+    expect(overview.groups.flatMap((g) => g.sessions.map((c) => c.id))).toEqual(['busy'])
+  })
+
+  test('the other sessions are grouped by project folder, most recently active project and session first', () => {
+    const overview = buildOverview([
+      session({ id: 'sw-old', projectDirectory: '/p/Switchboard', lastActivityAt: '2026-12-04T10:00:00Z' }),
+      session({ id: 'tempo', projectDirectory: '/p/Tempo', lastActivityAt: '2026-12-04T11:00:00Z' }),
+      session({ id: 'sw-new', projectDirectory: '/p/Switchboard', lastActivityAt: '2026-12-04T11:59:00Z' }),
+      session({ id: 'nowhere', projectDirectory: null, lastActivityAt: null }),
+    ], now)
+
+    expect(overview.groups.map((g) => [g.project, g.path, g.sessions.map((c) => c.id)])).toEqual([
+      ['Switchboard', '/p/Switchboard', ['sw-new', 'sw-old']],
+      ['Tempo', '/p/Tempo', ['tempo']],
+      ['Unknown project', '', ['nowhere']],
+    ])
+  })
+
+  test('no sessions gives an empty overview', () => {
+    expect(buildOverview([], now)).toEqual({ needsYou: [], groups: [] })
+  })
+})
