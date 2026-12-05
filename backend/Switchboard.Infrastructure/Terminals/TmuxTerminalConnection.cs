@@ -27,6 +27,8 @@ internal sealed class TmuxTerminalConnection : ITerminalConnection
     private readonly Queue<TaskCompletionSource<ControlModeEvent.Reply>> replies = new();
     private readonly SemaphoreSlim writing = new(1, 1);
     private readonly Task reading;
+    // Cancelled when the view closes, so the reader never waits for room in the output queue that nobody empties.
+    private readonly CancellationTokenSource closing = new();
     private volatile bool forwarding;
 
     private TmuxTerminalConnection(Process client, string id)
@@ -41,6 +43,7 @@ internal sealed class TmuxTerminalConnection : ITerminalConnection
     public static async Task<ITerminalConnection> OpenAsync(ProcessStartInfo info, string id, CancellationToken cancellationToken)
     {
         info.RedirectStandardInput = true;
+        info.RedirectStandardError = false; // Never read, so a full pipe could not stall the client.
         var client = Process.Start(info) ?? throw new TmuxException($"{info.FileName} did not start.");
         var connection = new TmuxTerminalConnection(client, id);
         try
@@ -85,6 +88,7 @@ internal sealed class TmuxTerminalConnection : ITerminalConnection
 
     public async ValueTask DisposeAsync()
     {
+        await closing.CancelAsync();
         try
         {
             if (!client.HasExited)
@@ -97,9 +101,10 @@ internal sealed class TmuxTerminalConnection : ITerminalConnection
             // It ended on its own in the meantime.
         }
 
-        await reading;
+        await reading; // Ends once the client has ended and nothing waits for the output queue.
         client.Dispose();
         writing.Dispose();
+        closing.Dispose();
     }
 
     /// <summary>
@@ -180,6 +185,10 @@ internal sealed class TmuxTerminalConnection : ITerminalConnection
                 pending.AddRange(buffer.AsSpan(start, read - start));
             }
         }
+        catch (OperationCanceledException) when (closing.IsCancellationRequested)
+        {
+            // The view closed while output was waiting for a reader.
+        }
         finally
         {
             output.Writer.TryComplete();
@@ -199,7 +208,7 @@ internal sealed class TmuxTerminalConnection : ITerminalConnection
         switch (line)
         {
             case ControlModeEvent.Output { Data: var data } when forwarding:
-                await output.Writer.WriteAsync(data);
+                await output.Writer.WriteAsync(data, closing.Token);
                 return true;
             case ControlModeEvent.Reply reply:
                 TaskCompletionSource<ControlModeEvent.Reply>? waiting;

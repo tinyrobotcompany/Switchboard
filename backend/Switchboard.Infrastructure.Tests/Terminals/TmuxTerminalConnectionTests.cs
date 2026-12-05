@@ -130,6 +130,30 @@ public sealed class TmuxTerminalConnectionTests : IDisposable
         Assert.Equal("0", Run("tmux", "-L", socket, "display-message", "-p", "-t", $"={shell.Id}:", "#{session_attached}").Trim());
     }
 
+    [Fact]
+    public async Task Closing_a_view_whose_output_nobody_reads_does_not_hang()
+    {
+        var shell = await StartShellAsync();
+        var terminal = (await host.AttachAsync(shell.Id, CancellationToken.None))!;
+        await terminal.SendAsync("seq 1 300000\r"u8.ToArray(), CancellationToken.None); // Far more output than is buffered.
+        await Task.Delay(1000);
+
+        await terminal.DisposeAsync().AsTask().WaitAsync(Patience);
+    }
+
+    [Fact]
+    public async Task A_session_that_ends_while_it_is_being_attached_is_not_found()
+    {
+        // A stand-in tmux ends the session just before the control client attaches.
+        var shell = await StartShellAsync();
+        var wrapper = Path.Combine(project, "tmux-racing-an-attach");
+        File.WriteAllText(wrapper, "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = -C ] && tmux -L \"$2\" kill-session -t \"=" + shell.Id + "\"; done\nexec tmux \"$@\"\n");
+        Run("chmod", "u+x", wrapper);
+        var racing = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper });
+
+        Assert.Null(await racing.AttachAsync(shell.Id, CancellationToken.None));
+    }
+
     [Theory]
     [InlineData("not-a-session")]
     [InlineData("00000000-0000-0000-0000-000000000000")]

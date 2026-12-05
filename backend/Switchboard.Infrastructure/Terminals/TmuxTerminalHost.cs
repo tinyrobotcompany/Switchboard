@@ -178,7 +178,19 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
             return null;
         }
 
-        return await TmuxTerminalConnection.OpenAsync(StartInfo(["-C", "attach-session", "-t", $"={id}"]), id, cancellationToken);
+        try
+        {
+            return await TmuxTerminalConnection.OpenAsync(StartInfo(["-C", "attach-session", "-t", $"={id}"]), id, cancellationToken);
+        }
+        catch (TmuxException)
+        {
+            if ((await ListAsync(CancellationToken.None)).Any(terminal => terminal.Id == id))
+            {
+                throw;
+            }
+
+            return null; // It ended since the check above, for example because it was stopped.
+        }
     }
 
     /// <summary>A tmux client on Switchboard's socket; every value is its own argument.</summary>
