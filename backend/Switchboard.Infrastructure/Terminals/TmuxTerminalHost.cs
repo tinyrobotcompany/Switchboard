@@ -110,14 +110,17 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
             return false;
         }
 
-        var result = await RunAsync(["kill-session", "-t", $"={id}"], cancellationToken);
+        // As with a start: once tmux is asked, the stop is finished, so a cancelled request never reports a stop that
+        // still happened as not done.
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = await RunAsync(["kill-session", "-t", $"={id}"], CancellationToken.None);
         if (result.ExitCode == 0)
         {
             return true;
         }
 
         // It may have ended since the check above, for example through a second stop request.
-        return (await ListAsync(cancellationToken)).Any(terminal => terminal.Id == id) ? throw Failure("kill-session", result) : false;
+        return (await ListAsync(CancellationToken.None)).Any(terminal => terminal.Id == id) ? throw Failure("kill-session", result) : false;
     }
 
     /// <summary>
@@ -182,11 +185,22 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
             info.ArgumentList.Add(argument);
         }
 
+        cancellationToken.ThrowIfCancellationRequested(); // A cancelled call never starts tmux.
         using var process = Process.Start(info) ?? throw new TmuxException($"{options.Executable} did not start.");
-        var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
-        var error = process.StandardError.ReadToEndAsync(cancellationToken);
-        await process.WaitForExitAsync(cancellationToken);
-        return new TmuxResult(process.ExitCode, await output, await error);
+        try
+        {
+            var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
+            var error = process.StandardError.ReadToEndAsync(cancellationToken);
+            await process.WaitForExitAsync(cancellationToken);
+            return new TmuxResult(process.ExitCode, await output, await error);
+        }
+        catch (OperationCanceledException)
+        {
+            // A cancelled call ends its tmux process rather than leaving it running. Commands that change state are
+            // run without a token once asked (start, stop), so this only ends reads.
+            process.Kill(entireProcessTree: true);
+            throw;
+        }
     }
 
     private static TmuxException Failure(string command, TmuxResult result) =>

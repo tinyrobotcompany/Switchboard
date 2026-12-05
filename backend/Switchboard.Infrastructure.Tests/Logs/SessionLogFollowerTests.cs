@@ -465,8 +465,8 @@ public sealed class SessionLogFollowerTests : IDisposable
         await Task.Delay(window + TimeSpan.FromSeconds(1.5));
         var trigger = tree.CodexFile(CodexId);
         var late = tree.ClaudeFile(ClaudeId, project: "-Users-example-restored");
-        LogTree.Write(late, Line("inside the start-up window only") + "\n");
-        File.SetLastWriteTimeUtc(late, startedAt); // Newer than start - window, older than now - window.
+        // Newer than start - window, older than now - window; dated before it appears, so no poll sees it as new.
+        tree.WriteOld(late, Line("inside the start-up window only") + "\n", startedAt);
 
         LogTree.Write(trigger, Line("trigger") + "\n");
 

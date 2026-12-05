@@ -214,6 +214,38 @@ public sealed class TmuxTerminalHostTests : IDisposable
     }
 
     [Fact]
+    public async Task A_cancelled_call_ends_its_tmux_process_instead_of_leaving_it_running()
+    {
+        // A stand-in tmux that hangs and records its process id.
+        var pidFile = Path.Combine(project, "tmux.pid");
+        var wrapper = Path.Combine(project, "tmux-that-hangs");
+        File.WriteAllText(wrapper, $"#!/bin/sh\necho $$ > '{pidFile}'\nexec sleep 30\n");
+        Run("chmod", "u+x", wrapper);
+        var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper });
+        using var cancel = new CancellationTokenSource();
+
+        var listing = host.ListAsync(cancel.Token);
+        await Eventually(() => Task.FromResult(File.Exists(pidFile) && File.ReadAllText(pidFile).Trim().Length > 0), started => started);
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => listing);
+        var pid = File.ReadAllText(pidFile).Trim();
+        Assert.True(await Eventually(() => Task.FromResult(Run("kill", "-0", pid).Exit != 0), gone => gone), "the hung tmux process is still running");
+    }
+
+    [Fact]
+    public async Task A_stop_cancelled_before_it_reaches_tmux_changes_nothing()
+    {
+        var running = await Host().StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None);
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Host().StopAsync(running.Id, cancelled.Token));
+
+        Assert.Equal([running], await Host().ListAsync(CancellationToken.None));
+    }
+
+    [Fact]
     public async Task A_connection_error_other_than_no_server_is_reported_not_taken_for_no_agents()
     {
         var wrapper = Path.Combine(project, "tmux-without-permission");
