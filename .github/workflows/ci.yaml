@@ -30,6 +30,8 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: backend/global.json
+      - name: Install tmux for the terminal tests
+        run: command -v tmux || { sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends tmux; }
       - name: Changeset check
         run: bash .github/scripts/changeset-check.sh
       - name: Repository script tests, backend tests and 80% coverage gate

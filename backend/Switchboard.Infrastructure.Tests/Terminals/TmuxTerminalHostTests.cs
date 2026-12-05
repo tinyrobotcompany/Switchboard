@@ -1,0 +1,201 @@
+using System.Diagnostics;
+using Switchboard.Application.Terminals;
+using Switchboard.Domain.Sessions;
+using Switchboard.Infrastructure.Terminals;
+
+namespace Switchboard.Infrastructure.Tests.Terminals;
+
+/// <summary>
+/// Integration tests against a real tmux server on a throwaway socket (ADR-0002). The "agents" are `sh`, never a
+/// real Claude Code or Codex.
+/// </summary>
+public sealed class TmuxTerminalHostTests : IDisposable
+{
+    private readonly string socket = $"switchboard-test-{Guid.NewGuid():N}";
+    private readonly string project = Directory.CreateTempSubdirectory("switchboard-project-").FullName;
+
+    private TmuxTerminalHost Host(params string[] command) => new(new TmuxOptions
+    {
+        Socket = socket,
+        Commands = new Dictionary<AgentKind, IReadOnlyList<string>>
+        {
+            [AgentKind.ClaudeCode] = command.Length > 0 ? command : ["sh"],
+            [AgentKind.Codex] = ["sh"],
+        },
+    });
+
+    public void Dispose()
+    {
+        // tmux leaves its socket file behind, even after kill-server or when the last session ends, so the test
+        // removes it from tmux's socket folder: $TMUX_TMPDIR (or /tmp)/tmux-<uid>/<socket>.
+        Tmux("-L", socket, "kill-server");
+        var uid = Run("id", "-u").Output.Trim();
+        File.Delete(Path.Combine(Environment.GetEnvironmentVariable("TMUX_TMPDIR") ?? "/tmp", $"tmux-{uid}", socket));
+        Directory.Delete(project, recursive: true);
+    }
+
+    [Fact]
+    public async Task Starts_the_agent_in_a_detached_session_in_the_project_folder()
+    {
+        var started = await Host().StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 120, 40), CancellationToken.None);
+
+        var listed = Assert.Single(await Host().ListAsync(CancellationToken.None));
+        Assert.Equal(started, listed);
+        Assert.True(Guid.TryParseExact(started.Id, "D", out _));
+        Assert.Equal(AgentKind.ClaudeCode, started.Agent);
+        Assert.Equal(project, started.ProjectDirectory);
+        Assert.False(started.Exited);
+        Assert.InRange(started.StartedAt, DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddSeconds(1));
+        Assert.Equal("120x40", Tmux("-L", socket, "display-message", "-p", "-t", $"={started.Id}:", "#{window_width}x#{window_height}").Output.Trim());
+    }
+
+    [Fact]
+    public async Task A_new_host_on_the_same_socket_adopts_the_sessions_of_an_earlier_start()
+    {
+        var claude = await Host().StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None);
+        var codex = await Host().StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None);
+
+        // A separate instance stands for Switchboard after a restart: tmux kept the agents running.
+        var adopted = await Host().ListAsync(CancellationToken.None);
+
+        Assert.Equal(new[] { claude, codex }.OrderBy(t => t.Id), adopted.OrderBy(t => t.Id));
+    }
+
+    [Fact]
+    public async Task An_agent_that_exits_stays_listed_as_exited_until_it_is_stopped()
+    {
+        var host = Host("sh", "-c", "exit 0");
+        var started = await host.StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None);
+
+        var exited = await Eventually(async () => (await host.ListAsync(CancellationToken.None)).Single(), t => t.Exited);
+
+        Assert.Equal(started.Id, exited.Id);
+    }
+
+    [Fact]
+    public async Task Stopping_ends_that_session_only()
+    {
+        var host = Host();
+        var kept = await host.StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None);
+        var stopped = await host.StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None);
+
+        Assert.True(await host.StopAsync(stopped.Id, CancellationToken.None));
+
+        Assert.Equal([kept], await host.ListAsync(CancellationToken.None));
+        Assert.False(await host.StopAsync(stopped.Id, CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not-a-session")]
+    [InlineData("{0}:0")] // A tmux target with a window would otherwise resolve.
+    public async Task Stopping_something_that_is_not_a_session_id_changes_nothing(string id)
+    {
+        var host = Host();
+        var running = await host.StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None);
+
+        Assert.False(await host.StopAsync(string.Format(id, running.Id), CancellationToken.None));
+        Assert.Equal([running], await host.ListAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Listing_before_any_agent_has_started_is_empty()
+    {
+        Assert.Empty(await Host().ListAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Sessions_that_Switchboard_did_not_start_are_not_listed()
+    {
+        // For example one Simon made by hand with `tmux -L switchboard new-session`.
+        Tmux("-L", socket, "-f", "/dev/null", "new-session", "-d", "-s", "by-hand", "--", "sh");
+
+        Assert.Empty(await Host().ListAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task The_project_folder_reaches_tmux_as_one_argument_and_is_never_run_by_a_shell()
+    {
+        var folder = Path.Combine(project, "a folder; $(touch injected) `touch injected`");
+        Directory.CreateDirectory(folder);
+
+        var started = await Host().StartAsync(new TerminalStart(AgentKind.ClaudeCode, folder, 80, 24), CancellationToken.None);
+
+        Assert.Equal(folder, started.ProjectDirectory);
+        Assert.False(File.Exists(Path.Combine(project, "injected")));
+        Assert.False(File.Exists(Path.Combine(folder, "injected")));
+    }
+
+    [Theory]
+    [InlineData("relative/folder")]
+    [InlineData("/no/such/folder/for/switchboard")]
+    public async Task A_project_folder_that_is_not_an_existing_absolute_path_is_refused(string folder)
+    {
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Host().StartAsync(new TerminalStart(AgentKind.ClaudeCode, folder, 80, 24), CancellationToken.None));
+        Assert.Empty(await Host().ListAsync(CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData(0, 24)]
+    [InlineData(80, 0)]
+    [InlineData(1001, 24)]
+    public async Task A_terminal_size_outside_1_to_1000_is_refused(int columns, int rows)
+    {
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => Host().StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, columns, rows), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task The_default_tmux_server_is_never_used()
+    {
+        var before = Tmux("list-sessions", "-F", "#{session_name}");
+
+        await Host().StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None);
+
+        Assert.Equal(before, Tmux("list-sessions", "-F", "#{session_name}"));
+    }
+
+    [Fact]
+    public async Task A_tmux_failure_is_reported_with_its_message()
+    {
+        var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = "false" });
+
+        var error = await Assert.ThrowsAsync<TmuxException>(
+            () => host.StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None));
+
+        Assert.Contains("exit code 1", error.Message);
+    }
+
+    private static async Task<T> Eventually<T>(Func<Task<T>> read, Func<T, bool> done)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (true)
+        {
+            var value = await read();
+            if (done(value) || DateTime.UtcNow > deadline)
+            {
+                return value;
+            }
+
+            await Task.Delay(50);
+        }
+    }
+
+    private static (int Exit, string Output) Tmux(params string[] arguments) => Run("tmux", arguments);
+
+    private static (int Exit, string Output) Run(string executable, params string[] arguments)
+    {
+        var info = new ProcessStartInfo(executable) { RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var argument in arguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        using var process = Process.Start(info)!;
+        var output = process.StandardOutput.ReadToEnd();
+        process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        return (process.ExitCode, output);
+    }
+}

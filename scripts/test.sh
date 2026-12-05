@@ -75,6 +75,8 @@ if [ -d backend ]; then
   echo ""
   echo "== Backend (.NET): tests and ${COVERAGE_MIN}% line coverage per project"
   command -v dotnet >/dev/null 2>&1 || { echo "dotnet is required (see README)." >&2; exit 1; }
+  # The terminal tests run a real tmux server on a throwaway socket (ADR-0002).
+  command -v tmux >/dev/null 2>&1 || { echo "tmux is required (see README)." >&2; exit 1; }
   DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 NUGET_PACKAGES="$CACHE/nuget"
   export DOTNET_CLI_TELEMETRY_OPTOUT DOTNET_NOLOGO NUGET_PACKAGES
   log="$TMPDIR/backend.log"
