@@ -398,7 +398,8 @@ public sealed class SessionLogFollowerTests : IDisposable
         await Task.Delay(TimeSpan.FromSeconds(1.5)); // Three polls see it gone.
         LogTree.Write(path, Line("first life") + "\n");
 
-        await sink.WaitForAsync(log => log.Count(entry => entry == $"replace:{CodexId}") == 2);
+        // The second read delivers its replace and then its event, so wait for that event, not only the replace.
+        await sink.WaitForAsync(log => log.Count(entry => entry == $"event:{CodexId}:{Line("first life")}") == 2);
         Assert.Equal(
             [
                 $"replace:{CodexId}",
@@ -464,8 +465,8 @@ public sealed class SessionLogFollowerTests : IDisposable
         await Task.Delay(window + TimeSpan.FromSeconds(1.5));
         var trigger = tree.CodexFile(CodexId);
         var late = tree.ClaudeFile(ClaudeId, project: "-Users-example-restored");
-        LogTree.Write(late, Line("inside the start-up window only") + "\n");
-        File.SetLastWriteTimeUtc(late, startedAt); // Newer than start - window, older than now - window.
+        // Newer than start - window, older than now - window; dated before it appears, so no poll sees it as new.
+        tree.WriteOld(late, Line("inside the start-up window only") + "\n", startedAt);
 
         LogTree.Write(trigger, Line("trigger") + "\n");
 

@@ -21,7 +21,7 @@ own Mac and listens on `127.0.0.1` only.
 ## One-time setup (per clone)
 
 Requirements: .NET SDK 10 (backend), Node.js 26+ (UI build and repository tooling), Git, Go (only for the
-local secret scanner), tmux (for the app) and Google Chrome (the start command opens it). The stack is in [ADR-0006](docs/adr/0006-dotnet-backend-and-nextjs-ui.md).
+local secret scanner), tmux (for the app, and for the backend tests: `brew install tmux` on macOS, `apt-get install tmux` on Ubuntu) and Google Chrome (the start command opens it). The stack is in [ADR-0006](docs/adr/0006-dotnet-backend-and-nextjs-ui.md).
 
 ```sh
 sh scripts/setup-hooks.sh        # sets the repo-local core.hooksPath=.githooks; safe to repeat
