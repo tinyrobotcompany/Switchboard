@@ -26,5 +26,6 @@ that is not a WebSocket upgrade gets 400.
 | 1000 Normal, "The terminal ended." | The agent's terminal ended (for example it was stopped). |
 | 1007 Invalid payload | A text message that is not a valid resize. Nothing is typed. |
 | 1009 Message too big | A message over 64 KiB. Nothing is typed. |
+| 1011 Internal error, "The terminal did not accept the input." | tmux refused the keys or the resize, or the terminal ended while they were sent. The browser should not keep typing into this view. |
 
 Closing the socket closes only this view; the agent keeps running in tmux.
