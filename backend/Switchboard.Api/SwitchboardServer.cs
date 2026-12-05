@@ -3,9 +3,12 @@ using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Options;
 using Switchboard.Api.Events;
 using Switchboard.Api.Security;
+using Switchboard.Api.Terminals;
 using Switchboard.Api.Ui;
 using Switchboard.Application.Sessions;
+using Switchboard.Application.Terminals;
 using Switchboard.Infrastructure.Logs;
+using Switchboard.Infrastructure.Terminals;
 
 namespace Switchboard.Api;
 
@@ -31,16 +34,23 @@ public static class SwitchboardServer
         builder.Services.AddSingleton<SessionEventStream>();
         builder.Services.AddHostedService<SessionLogService>(); // Reads recent logs before the server answers.
         builder.Services.AddHostedService<TokenPublisher>(); // Writes the token once the server is listening.
+        // Agents run on Switchboard's own tmux server (ADR-0002); tests point it at a throwaway socket.
+        builder.Services.AddSingleton<ITerminalHost>(_ => new TmuxTerminalHost(new TmuxOptions
+        {
+            Socket = builder.Configuration["Switchboard:Tmux:Socket"] ?? new TmuxOptions().Socket,
+        }));
 
         var app = builder.Build();
         var uiRoot = app.Services.GetRequiredService<IOptions<LocalServerOptions>>().Value.UiRoot;
 
         app.UseSecurityHeaders(uiRoot);
         app.UseMiddleware<LocalRequestGuard>();
+        app.UseWebSockets();
         app.UseUiFiles(uiRoot);
         app.MapGet("/api/health", () => TypedResults.Ok(new { status = "ok" }));
         app.MapSessionExchange();
         app.MapGet("/api/events", (HttpContext context, SessionEventStream stream) => stream.RunAsync(context));
+        app.Map("/api/terminals/{id}/socket", (HttpContext context, string id, ITerminalHost terminals) => TerminalSocket.RunAsync(context, id, terminals));
         return app;
     }
 

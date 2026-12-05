@@ -1,0 +1,30 @@
+# Terminal socket (SWB-061, #44)
+
+A live terminal for an agent Switchboard started (PRD CTL-02, ADR-0002), at
+`ws://127.0.0.1:<port>/api/terminals/<id>/socket`. `<id>` is the terminal id from Switchboard's tmux
+adapter (a UUID).
+
+## Opening
+
+The upgrade passes the same checks as every request (ADR-0004): `Host` is Switchboard, `Origin` is
+exactly Switchboard's own origin, and the session cookie is valid. Otherwise the upgrade gets 403 or 401.
+An id Switchboard did not start gets 404, so nothing else can be typed into (ADR-0004 §7). A request
+that is not a WebSocket upgrade gets 400.
+
+## Messages
+
+| Direction | Type | Content |
+|---|---|---|
+| Server → browser | binary | The first message is the current screen, drawn on a cleared terminal with the cursor in place. Every later message is terminal output, byte for byte. |
+| Browser → server | binary | Keys, typed exactly as sent (hex through `send-keys -H`, so neither a shell nor tmux interprets them). |
+| Browser → server | text | Only `{"type":"resize","columns":C,"rows":R}`, with `C` and `R` from 1 to 1000. |
+
+## Closing
+
+| Close status | When |
+|---|---|
+| 1000 Normal, "The terminal ended." | The agent's terminal ended (for example it was stopped). |
+| 1007 Invalid payload | A text message that is not a valid resize. Nothing is typed. |
+| 1009 Message too big | A message over 64 KiB. Nothing is typed. |
+
+Closing the socket closes only this view; the agent keeps running in tmux.

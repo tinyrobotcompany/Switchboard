@@ -1,0 +1,229 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Threading.Channels;
+using Switchboard.Application.Terminals;
+
+namespace Switchboard.Infrastructure.Terminals;
+
+/// <summary>
+/// A live view of one terminal through its own tmux control-mode client (ADR-0002): <c>%output</c> carries what the
+/// terminal writes, and commands written to the client's input type keys (<c>send-keys -H</c>, hex, so tmux
+/// interprets no character) and resize the window. Closing the view ends only this client; the agent keeps running.
+/// </summary>
+internal sealed class TmuxTerminalConnection : ITerminalConnection
+{
+    private const int MaxSize = 1000;
+    private const int KeysPerCommand = 512;
+
+    private readonly Process client;
+    private readonly string target;
+    private readonly ControlModeParser parser = new();
+    private readonly Channel<ReadOnlyMemory<byte>> output = Channel.CreateBounded<ReadOnlyMemory<byte>>(
+        new BoundedChannelOptions(1024) { SingleReader = true, SingleWriter = true });
+
+    // Every command this client sends gets exactly one reply, in order.
+    private readonly Queue<TaskCompletionSource<ControlModeEvent.Reply>> replies = new();
+    private readonly SemaphoreSlim writing = new(1, 1);
+    private readonly Task reading;
+    private volatile bool forwarding;
+
+    private TmuxTerminalConnection(Process client, string id)
+    {
+        this.client = client;
+        target = $"={id}:";
+        reading = ReadClientAsync();
+    }
+
+    public ReadOnlyMemory<byte> Screen { get; private set; }
+
+    public static async Task<ITerminalConnection> OpenAsync(ProcessStartInfo info, string id, CancellationToken cancellationToken)
+    {
+        info.RedirectStandardInput = true;
+        var client = Process.Start(info) ?? throw new TmuxException($"{info.FileName} did not start.");
+        var connection = new TmuxTerminalConnection(client, id);
+        try
+        {
+            await connection.ReadScreenAsync(cancellationToken);
+            return connection;
+        }
+        catch
+        {
+            await connection.DisposeAsync();
+            throw;
+        }
+    }
+
+    public async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadOutputAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await foreach (var chunk in output.Reader.ReadAllAsync(cancellationToken))
+        {
+            yield return chunk;
+        }
+    }
+
+    public async Task SendAsync(ReadOnlyMemory<byte> keys, CancellationToken cancellationToken)
+    {
+        for (var start = 0; start < keys.Length; start += KeysPerCommand)
+        {
+            var chunk = keys.Slice(start, Math.Min(KeysPerCommand, keys.Length - start));
+            var hex = string.Join(' ', chunk.ToArray().Select(key => key.ToString("x2", CultureInfo.InvariantCulture)));
+            _ = await SendCommandAsync($"send-keys -t {target} -H {hex}", cancellationToken);
+        }
+    }
+
+    public async Task ResizeAsync(int columns, int rows, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(columns, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(columns, MaxSize);
+        ArgumentOutOfRangeException.ThrowIfLessThan(rows, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxSize);
+        _ = await SendCommandAsync(
+            string.Create(CultureInfo.InvariantCulture, $"resize-window -t {target} -x {columns} -y {rows}"), cancellationToken);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (!client.HasExited)
+            {
+                client.Kill(); // Ends this client only; the session and its agent keep running.
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // It ended on its own in the meantime.
+        }
+
+        await reading;
+        client.Dispose();
+        writing.Dispose();
+    }
+
+    /// <summary>
+    /// The screen as it is now, then the cursor. Output that arrived before the screen was captured is already in it,
+    /// so only output after the capture's reply is forwarded.
+    /// </summary>
+    private async Task ReadScreenAsync(CancellationToken cancellationToken)
+    {
+        var screen = SendCommandAsync($"capture-pane -p -e -t {target}", cancellationToken);
+        var cursor = SendCommandAsync($"display-message -p -t {target} \"#{{cursor_x}} #{{cursor_y}}\"", cancellationToken);
+        var lines = (await (await screen)).Lines;
+        var position = Encoding.ASCII.GetString((await (await cursor)).Lines.Single()).Split(' ');
+
+        var drawn = new List<byte>("\u001b[H\u001b[2J"u8.ToArray());
+        for (var i = 0; i < lines.Count; i++)
+        {
+            drawn.AddRange(lines[i]);
+            drawn.AddRange(i < lines.Count - 1 ? "\r\n"u8.ToArray() : []);
+        }
+
+        var x = int.Parse(position[0], CultureInfo.InvariantCulture) + 1;
+        var y = int.Parse(position[1], CultureInfo.InvariantCulture) + 1;
+        drawn.AddRange(Encoding.ASCII.GetBytes(string.Create(CultureInfo.InvariantCulture, $"\u001b[0m\u001b[{y};{x}H")));
+        Screen = drawn.ToArray();
+    }
+
+    /// <summary>Writes one command line and returns a task for its reply, so callers that need it can wait.</summary>
+    private async Task<Task<ControlModeEvent.Reply>> SendCommandAsync(string command, CancellationToken cancellationToken)
+    {
+        var reply = new TaskCompletionSource<ControlModeEvent.Reply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await writing.WaitAsync(cancellationToken);
+        try
+        {
+            lock (replies)
+            {
+                replies.Enqueue(reply);
+            }
+
+            await client.StandardInput.BaseStream.WriteAsync(Encoding.UTF8.GetBytes(command + "\n"), CancellationToken.None);
+            await client.StandardInput.BaseStream.FlushAsync(CancellationToken.None);
+        }
+        finally
+        {
+            writing.Release();
+        }
+
+        return reply.Task;
+    }
+
+    private async Task ReadClientAsync()
+    {
+        var stream = client.StandardOutput.BaseStream;
+        var pending = new List<byte>();
+        var buffer = new byte[64 * 1024];
+        try
+        {
+            int read;
+            while ((read = await stream.ReadAsync(buffer)) > 0)
+            {
+                var start = 0;
+                for (var i = 0; i < read; i++)
+                {
+                    if (buffer[i] != (byte)'\n')
+                    {
+                        continue;
+                    }
+
+                    pending.AddRange(buffer.AsSpan(start, i - start));
+                    if (!await HandleAsync(parser.ParseLine(pending.ToArray())))
+                    {
+                        return;
+                    }
+
+                    pending.Clear();
+                    start = i + 1;
+                }
+
+                pending.AddRange(buffer.AsSpan(start, read - start));
+            }
+        }
+        finally
+        {
+            output.Writer.TryComplete();
+            lock (replies)
+            {
+                while (replies.TryDequeue(out var reply))
+                {
+                    reply.TrySetException(new TmuxException("The terminal ended before tmux replied."));
+                }
+            }
+        }
+    }
+
+    /// <summary>Acts on one line; false once the terminal has ended.</summary>
+    private async Task<bool> HandleAsync(ControlModeEvent? line)
+    {
+        switch (line)
+        {
+            case ControlModeEvent.Output { Data: var data } when forwarding:
+                await output.Writer.WriteAsync(data);
+                return true;
+            case ControlModeEvent.Reply reply:
+                TaskCompletionSource<ControlModeEvent.Reply>? waiting;
+                lock (replies)
+                {
+                    replies.TryDequeue(out waiting);
+                }
+
+                forwarding = true; // The first reply is the screen capture: later output is new.
+                if (reply.Failed)
+                {
+                    waiting?.TrySetException(new TmuxException(
+                        $"tmux refused a command: {string.Join(" ", reply.Lines.Select(Encoding.UTF8.GetString))}"));
+                }
+                else
+                {
+                    waiting?.TrySetResult(reply);
+                }
+
+                return true;
+            case ControlModeEvent.Exited:
+                return false;
+            default:
+                return true;
+        }
+    }
+}

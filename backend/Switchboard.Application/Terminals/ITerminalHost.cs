@@ -18,6 +18,28 @@ public interface ITerminalHost
 
     /// <summary>Ends the terminal and its agent. False when no terminal has that id. Asking Simon first is the caller's job.</summary>
     Task<bool> StopAsync(string id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Opens a live view of the terminal (PRD CTL-02). Null when Switchboard did not start a terminal with that id, so
+    /// nothing else can be typed into (ADR-0004 §7). Closing the view leaves the agent running.
+    /// </summary>
+    Task<ITerminalConnection?> AttachAsync(string id, CancellationToken cancellationToken);
+}
+
+/// <summary>A live view of one terminal: its current screen, then its output, and the keys typed into it.</summary>
+public interface ITerminalConnection : IAsyncDisposable
+{
+    /// <summary>The screen as it was when the view opened, drawn on a cleared terminal with the cursor in place.</summary>
+    ReadOnlyMemory<byte> Screen { get; }
+
+    /// <summary>Everything the terminal writes after <see cref="Screen"/>, until the terminal ends or the view closes.</summary>
+    IAsyncEnumerable<ReadOnlyMemory<byte>> ReadOutputAsync(CancellationToken cancellationToken);
+
+    /// <summary>Types the bytes into the terminal exactly as they are; no character is interpreted on the way.</summary>
+    Task SendAsync(ReadOnlyMemory<byte> keys, CancellationToken cancellationToken);
+
+    /// <exception cref="ArgumentOutOfRangeException">The size is outside 1 to 1000 columns or rows.</exception>
+    Task ResizeAsync(int columns, int rows, CancellationToken cancellationToken);
 }
 
 /// <summary>What to start: which agent, in which project folder, at which terminal size.</summary>

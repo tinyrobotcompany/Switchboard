@@ -171,7 +171,18 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
             : null;
     }
 
-    private async Task<TmuxResult> RunAsync(IEnumerable<string> arguments, CancellationToken cancellationToken)
+    public async Task<ITerminalConnection?> AttachAsync(string id, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParseExact(id, "D", out _) || !(await ListAsync(cancellationToken)).Any(terminal => terminal.Id == id))
+        {
+            return null;
+        }
+
+        return await TmuxTerminalConnection.OpenAsync(StartInfo(["-C", "attach-session", "-t", $"={id}"]), id, cancellationToken);
+    }
+
+    /// <summary>A tmux client on Switchboard's socket; every value is its own argument.</summary>
+    private ProcessStartInfo StartInfo(IEnumerable<string> arguments)
     {
         var info = new ProcessStartInfo(options.Executable)
         {
@@ -179,12 +190,18 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
             RedirectStandardError = true,
             UseShellExecute = false,
         };
-        // -f /dev/null: Switchboard's server ignores ~/.tmux.conf, so Simon's settings cannot change its behaviour.
+        // -f /dev/null: a server Switchboard creates ignores ~/.tmux.conf (a server it did not create is refused).
         foreach (var argument in (string[])["-L", options.Socket, "-f", "/dev/null", .. arguments])
         {
             info.ArgumentList.Add(argument);
         }
 
+        return info;
+    }
+
+    private async Task<TmuxResult> RunAsync(IEnumerable<string> arguments, CancellationToken cancellationToken)
+    {
+        var info = StartInfo(arguments);
         cancellationToken.ThrowIfCancellationRequested(); // A cancelled call never starts tmux.
         using var process = Process.Start(info) ?? throw new TmuxException($"{options.Executable} did not start.");
         try

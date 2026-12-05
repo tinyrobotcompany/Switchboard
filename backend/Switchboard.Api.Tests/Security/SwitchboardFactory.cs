@@ -36,6 +36,9 @@ public sealed class SwitchboardFactory : WebApplicationFactory<Program>
     /// <summary>The folder of UI files to serve, or null for none (the default when nothing is configured).</summary>
     public string? UiRoot { get; init; }
 
+    /// <summary>The tmux socket for this start's terminals: a throwaway name, never Switchboard's real server.</summary>
+    public string TmuxSocket { get; } = $"switchboard-test-{Guid.NewGuid():N}";
+
     public CapturingLoggerProvider Logs { get; } = new();
 
     public string TokenPath => Path.Combine(StateDirectory, "token");
@@ -91,6 +94,7 @@ public sealed class SwitchboardFactory : WebApplicationFactory<Program>
         builder.UseSetting("Switchboard:Port", Port.ToString(CultureInfo.InvariantCulture));
         builder.UseSetting("Switchboard:Logs:ClaudeProjectsRoot", ClaudeProjectsRoot);
         builder.UseSetting("Switchboard:Logs:CodexSessionsRoot", CodexSessionsRoot);
+        builder.UseSetting("Switchboard:Tmux:Socket", TmuxSocket);
         if (UiRoot is not null)
         {
             builder.UseSetting("Switchboard:UiRoot", UiRoot);
