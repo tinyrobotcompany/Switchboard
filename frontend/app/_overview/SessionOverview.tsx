@@ -230,7 +230,6 @@ function TerminalRow({ terminal, onChanged }: { terminal: OwnedTerminal; onChang
       <AgentBadge agent={agent} />
       <span className="font-semibold">{project}</span>
       <span className="font-mono text-xs text-muted">{terminal.projectDirectory}</span>
-      {terminal.exited && <span className="rounded-md bg-raised px-2 py-0.5 text-xs text-muted">Ended</span>}
       <div className="flex-auto" />
       {confirming ? (
         <>

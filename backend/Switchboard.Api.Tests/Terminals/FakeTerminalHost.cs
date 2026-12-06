@@ -41,7 +41,7 @@ public sealed class FakeTerminalHost : ITerminalHost
 
         StartTokens.Add(cancellationToken);
         Starts.Add(start);
-        return Task.FromResult(new OwnedTerminal(KnownId, start.Agent, start.ProjectDirectory, new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero), Exited: false));
+        return Task.FromResult(new OwnedTerminal(KnownId, start.Agent, start.ProjectDirectory, new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero)));
     }
 
     /// <summary>What <see cref="ListAsync"/> answers.</summary>

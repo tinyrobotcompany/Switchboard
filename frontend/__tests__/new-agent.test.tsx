@@ -12,8 +12,8 @@ const session = {
   attention: null, needsAttention: false, agents: [],
   totalTokens: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, reasoning: 0, total: 0 },
 } satisfies SessionSnapshot
-const running: OwnedTerminal = { id: 'run 1', agent: 'codex', projectDirectory: '/Users/simon/Projects/Voxa', startedAt: '2026-12-06T08:00:00+00:00', exited: false }
-const started: OwnedTerminal = { id: 'new-1', agent: 'claudeCode', projectDirectory: '/Users/simon/Projects/Weather_Station', startedAt: '2026-12-06T12:00:00+00:00', exited: false }
+const running: OwnedTerminal = { id: 'run 1', agent: 'codex', projectDirectory: '/Users/simon/Projects/Voxa', startedAt: '2026-12-06T08:00:00+00:00' }
+const started: OwnedTerminal = { id: 'new-1', agent: 'claudeCode', projectDirectory: '/Users/simon/Projects/Weather_Station', startedAt: '2026-12-06T12:00:00+00:00' }
 
 function show(onTerminalsChanged = vi.fn(), status: 'live' | 'signed-out' = 'live') {
   render(<OverviewView overview={buildOverview([session], now)} status={status} terminals={[running]} onTerminalsChanged={onTerminalsChanged} />)

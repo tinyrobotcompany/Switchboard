@@ -95,9 +95,37 @@ describe('the terminal page', () => {
     render(<TerminalPage />)
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
 
+    act(() => FakeSocket.instances[0].onclose?.({ code: 1011, reason: 'The terminal did not accept the input.' }))
+
+    expect(screen.getByText('The terminal did not accept the input.')).toBeDefined()
+  })
+
+  test('when the agent ends, its tab closes, or goes back to the overview if the browser keeps it', async () => {
+    const close = vi.fn()
+    const assign = vi.fn()
+    vi.stubGlobal('close', close)
+    vi.stubGlobal('location', { ...window.location, assign })
+    window.history.pushState(null, '', '/terminal.html?id=6f1c')
+    render(<TerminalPage />)
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
+
     act(() => FakeSocket.instances[0].onclose?.({ code: 1000, reason: 'The terminal ended.' }))
 
-    expect(screen.getByText('The terminal ended.')).toBeDefined()
+    expect(close).toHaveBeenCalledOnce()
+    expect(assign).toHaveBeenCalledWith('/')
+  })
+
+  test('a lost connection keeps the page, so it says why', async () => {
+    const close = vi.fn()
+    vi.stubGlobal('close', close)
+    window.history.pushState(null, '', '/terminal.html?id=6f1c')
+    render(<TerminalPage />)
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
+
+    act(() => FakeSocket.instances[0].onclose?.({ code: 1006, reason: '' }))
+
+    expect(close).not.toHaveBeenCalled()
+    expect(screen.getByText('The connection to the terminal closed.')).toBeDefined()
   })
 
   test('the terminal follows the size of the window', async () => {

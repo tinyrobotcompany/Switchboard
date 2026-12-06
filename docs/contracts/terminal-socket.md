@@ -9,11 +9,11 @@ adapter (a UUID).
 `GET /api/terminals` (session cookie required) lists every terminal Switchboard started, as JSON:
 
 ```json
-[{"id":"6f1c1b7e-…","agent":"claudeCode","projectDirectory":"/p/Voxa","startedAt":"2026-12-06T08:00:00+00:00","exited":false}]
+[{"id":"6f1c1b7e-…","agent":"claudeCode","projectDirectory":"/p/Voxa","startedAt":"2026-12-06T08:00:00+00:00"}]
 ```
 
-`agent` is `claudeCode` or `codex`. `exited` is true once the agent ended; the terminal stays until it
-is stopped. The overview lists these terminals, and each opens live at `/terminal.html?id=<id>`.
+`agent` is `claudeCode` or `codex`. A terminal closes as soon as its agent ends (ADR-0002, issue #24), so
+every listed terminal has its agent running. The overview lists these terminals, and each opens live at `/terminal.html?id=<id>`.
 
 ## Starting and stopping (SWB-062, #45)
 
@@ -47,7 +47,7 @@ that is not a WebSocket upgrade gets 400.
 
 | Close status | When |
 |---|---|
-| 1000 Normal, "The terminal ended." | The agent's terminal ended (for example it was stopped). |
+| 1000 Normal, "The terminal ended." | The agent's terminal ended: the agent exited or was stopped. The page then closes its tab. |
 | 1007 Invalid payload | A text message that is not a valid resize. Nothing is typed. |
 | 1009 Message too big | A message over 64 KiB. Nothing is typed. |
 | 1011 Internal error, "The terminal did not accept the input." | tmux refused the keys or the resize, or the terminal ended while they were sent. The browser should not keep typing into this view. |

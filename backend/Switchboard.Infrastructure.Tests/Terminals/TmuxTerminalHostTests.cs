@@ -44,7 +44,6 @@ public sealed class TmuxTerminalHostTests : IDisposable
         Assert.True(Guid.TryParseExact(started.Id, "D", out _));
         Assert.Equal(AgentKind.ClaudeCode, started.Agent);
         Assert.Equal(project, started.ProjectDirectory);
-        Assert.False(started.Exited);
         Assert.InRange(started.StartedAt, DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddSeconds(1));
         Assert.Equal("120x40", Tmux("-L", socket, "display-message", "-p", "-t", $"={started.Id}:", "#{window_width}x#{window_height}").Output.Trim());
     }
@@ -62,14 +61,31 @@ public sealed class TmuxTerminalHostTests : IDisposable
     }
 
     [Fact]
-    public async Task An_agent_that_exits_stays_listed_as_exited_until_it_is_stopped()
+    public async Task An_agent_that_exits_ends_its_terminal_which_leaves_the_list()
     {
-        var host = Host("sh", "-c", "exit 0");
+        // Simon's decision on issue #24 (2026-12-06): a finished agent closes its terminal at once.
+        var host = Host("sh", "-c", "sleep 1; exit 0");
         var started = await host.StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None);
+        Assert.Equal([started], await host.ListAsync(CancellationToken.None));
 
-        var exited = await Eventually(async () => (await host.ListAsync(CancellationToken.None)).Single(), t => t.Exited);
+        var left = await Eventually(() => host.ListAsync(CancellationToken.None), list => list.Count == 0);
 
-        Assert.Equal(started.Id, exited.Id);
+        Assert.Empty(left);
+    }
+
+    [Fact]
+    public async Task An_agent_that_ends_as_soon_as_it_starts_is_reported()
+    {
+        // A stand-in tmux that runs every command but lists no session, as when the agent has already ended.
+        var wrapper = Path.Combine(project, "tmux-agent-gone");
+        File.WriteAllText(wrapper, "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = list-sessions ] && exit 0; done\nexec tmux \"$@\"\n");
+        Run("chmod", "u+x", wrapper);
+        var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper, Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.Codex] = ["sh"] } });
+
+        var error = await Assert.ThrowsAsync<TmuxException>(
+            () => host.StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None));
+
+        Assert.Equal("The agent ended as soon as it started. Check that it runs in a normal terminal.", error.Message);
     }
 
     [Fact]
