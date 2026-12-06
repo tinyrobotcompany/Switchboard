@@ -60,19 +60,19 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
 
         var directory = cwd.GetString()!;
         // A line without the gitBranch key keeps the branch; an empty value clears it.
-        var branch = root.TryGetProperty("gitBranch", out _)
+        var recorded = root.TryGetProperty("gitBranch", out _)
             ? OptionalString(root, "gitBranch") is { Length: > 0 } name ? name : null
             : State.GitBranch;
-        // The session belongs to the Git repository of its folder (a worktree to its main repository); a folder outside
-        // any repository is taken as it is.
+        // The session belongs to the Git repository of its folder (a worktree to its main repository), on the branch Git
+        // has checked out now; a folder outside any repository, or a detached HEAD, keeps what the line records.
+        var repository = git.Locate(directory);
+        var branch = repository?.Branch ?? recorded;
         if (!State.Started)
         {
-            var repository = git.Locate(directory);
             payloads.Add(new SessionStarted(AgentKind.ClaudeCode, repository?.WorkingTree ?? directory, branch, repository?.Repository));
         }
         else if (directory != State.WorkingDirectory || branch != State.GitBranch)
         {
-            var repository = git.Locate(directory);
             payloads.Add(new LocationChanged(repository?.WorkingTree ?? directory, branch, repository?.Repository));
         }
 

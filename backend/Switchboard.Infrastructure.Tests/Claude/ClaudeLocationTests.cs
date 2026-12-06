@@ -36,6 +36,19 @@ public sealed class ClaudeLocationTests : IDisposable
     }
 
     [Fact]
+    public void The_branch_comes_from_the_repository_and_follows_a_switch_in_the_same_folder()
+    {
+        var voxa = Repository("Voxa");
+        var reader = new ClaudeTranscriptReader("s");
+        Assert.Equal(new SessionStarted(AgentKind.ClaudeCode, voxa, "main", voxa), reader.Read(Line(voxa, "stale"))[0].Payload);
+
+        File.WriteAllText(Path.Combine(voxa, ".git", "HEAD"), "ref: refs/heads/fix/retry\n");
+
+        Assert.Equal(new LocationChanged(voxa, "fix/retry", voxa), reader.Read(Line(voxa, "stale"))[0].Payload);
+        Assert.IsType<MessageAdded>(Assert.Single(reader.Read(Line(voxa, "stale"))).Payload); // Nothing changed again.
+    }
+
+    [Fact]
     public void Moving_to_another_repository_moves_the_session_there()
     {
         const string applications = "/usr/bin"; // Outside any repository, unlike the test run's temporary folder.
@@ -46,6 +59,6 @@ public sealed class ClaudeLocationTests : IDisposable
         var second = reader.Read(Line(voxa, "fix/retry"))[0].Payload;
 
         Assert.Equal(new SessionStarted(AgentKind.ClaudeCode, applications, "main"), first); // Not a repository: as is.
-        Assert.Equal(new LocationChanged(voxa, "fix/retry", voxa), second);
+        Assert.Equal(new LocationChanged(voxa, "main", voxa), second); // The branch Git has checked out wins over the line's.
     }
 }

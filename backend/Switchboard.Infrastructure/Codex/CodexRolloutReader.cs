@@ -185,9 +185,18 @@ public sealed partial class CodexRolloutReader
         if (name == "exec_command")
         {
             var arguments = LineFields.Text(payload, "arguments", "The tool call");
-            using var parsed = arguments is null ? null : JsonDocument.Parse(arguments);
-            return parsed is not null && parsed.RootElement.ValueKind == JsonValueKind.Object
-                && parsed.RootElement.TryGetProperty("workdir", out var workdir) && workdir.ValueKind == JsonValueKind.String
+            if (arguments is null)
+            {
+                return turnDirectory;
+            }
+
+            using var parsed = JsonDocument.Parse(arguments);
+            if (parsed.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return null; // Not the arguments of a command: nothing is known about its folder.
+            }
+
+            return parsed.RootElement.TryGetProperty("workdir", out var workdir) && workdir.ValueKind == JsonValueKind.String
                 ? workdir.GetString()
                 : turnDirectory;
         }

@@ -105,6 +105,7 @@ public sealed class CodexLocationTests : IDisposable
         var voxa = Repository("Voxa");
         var reader = new CodexRolloutReader("s");
         Read(reader, Line("session_meta", new { cwd = voxa }));
+        Read(reader, Line("turn_context", new { model = "gpt-5.5", cwd = Repository("Weather_Station") })); // Not a fallback.
 
         var payload = Assert.Single(Read(reader, Line("response_item", new { type = "function_call", call_id = "c", name = "exec_command", arguments })));
 
