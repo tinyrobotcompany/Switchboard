@@ -1,0 +1,98 @@
+using System.Runtime.CompilerServices;
+using System.Threading.Channels;
+using Switchboard.Application.Terminals;
+
+namespace Switchboard.Api.Tests.Terminals;
+
+/// <summary>A terminal host with one attachable terminal, recording what the socket asks of it.</summary>
+public sealed class FakeTerminalHost : ITerminalHost
+{
+    public const string KnownId = "6f1c1b7e-2f4f-4c55-9d8a-3f1f1e0f9a01";
+
+    public FakeTerminal Terminal { get; } = new();
+
+    public List<string> AttachRequests { get; } = [];
+
+    public Task<ITerminalConnection?> AttachAsync(string id, CancellationToken cancellationToken)
+    {
+        lock (AttachRequests)
+        {
+            AttachRequests.Add(id);
+        }
+
+        return Task.FromResult<ITerminalConnection?>(id == KnownId ? Terminal : null);
+    }
+
+    public Task<OwnedTerminal> StartAsync(TerminalStart start, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<OwnedTerminal>> ListAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<bool> StopAsync(string id, CancellationToken cancellationToken) => throw new NotSupportedException();
+}
+
+public sealed class FakeTerminal : ITerminalConnection
+{
+    private readonly Channel<ReadOnlyMemory<byte>> output = Channel.CreateUnbounded<ReadOnlyMemory<byte>>();
+    private readonly Channel<byte[]> keys = Channel.CreateUnbounded<byte[]>();
+    private readonly TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public ReadOnlyMemory<byte> Screen { get; } = "SCREEN"u8.ToArray();
+
+    public List<(int Columns, int Rows)> Resizes { get; } = [];
+
+    public List<byte[]> Typed { get; } = [];
+
+    /// <summary>When true, typing fails as when tmux refuses the command.</summary>
+    public bool RefuseInput { get; set; }
+
+    /// <summary>Completes when the socket closes its view of the terminal.</summary>
+    public Task Closed => closed.Task;
+
+    public void Write(ReadOnlySpan<byte> data) => output.Writer.TryWrite(data.ToArray());
+
+    public void End() => output.Writer.TryComplete();
+
+    public async Task<byte[]> NextKeysAsync() => await keys.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+
+    public async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadOutputAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await foreach (var chunk in output.Reader.ReadAllAsync(cancellationToken))
+        {
+            yield return chunk;
+        }
+    }
+
+    public Task SendAsync(ReadOnlyMemory<byte> keys, CancellationToken cancellationToken)
+    {
+        if (RefuseInput)
+        {
+            return Task.FromException(new InvalidOperationException("tmux refused the keys"));
+        }
+
+        var copy = keys.ToArray();
+        lock (Typed)
+        {
+            Typed.Add(copy);
+        }
+
+        this.keys.Writer.TryWrite(copy);
+        return Task.CompletedTask;
+    }
+
+    public Task ResizeAsync(int columns, int rows, CancellationToken cancellationToken)
+    {
+        lock (Resizes)
+        {
+            Resizes.Add((columns, rows));
+        }
+
+        keys.Writer.TryWrite([]); // Lets a test wait for the resize like for keys.
+        return Task.CompletedTask;
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        closed.TrySetResult();
+        return ValueTask.CompletedTask;
+    }
+}
