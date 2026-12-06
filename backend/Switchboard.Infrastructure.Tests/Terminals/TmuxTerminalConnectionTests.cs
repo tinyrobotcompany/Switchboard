@@ -227,7 +227,9 @@ public sealed class TmuxTerminalConnectionTests : IDisposable
         var wrapper = Path.Combine(project, "tmux-scripted");
         File.WriteAllText(wrapper,
             "#!/bin/sh\nfor a in \"$@\"; do if [ \"$a\" = -C ]; then echo $$ > '" + Path.Combine(project, "client.pid")
-            + "'; cat '" + transcript + "'; exec sleep 30; fi; done\nexec tmux \"$@\"\n");
+            + "'; read -r command; cat '" + transcript + "'; exec sleep 30; fi; done\nexec tmux \"$@\"\n");
+        // It answers only once the connection has sent its first command, as tmux does, so no reply comes before
+        // the command it answers.
         Run("chmod", "u+x", wrapper);
         return new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper });
     }

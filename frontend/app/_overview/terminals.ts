@@ -17,3 +17,41 @@ export async function loadTerminals(): Promise<OwnedTerminal[]> {
     return []
   }
 }
+
+export type AgentKind = OwnedTerminal['agent']
+
+/** Starts the agent in the folder (PRD CTL-01): the new terminal, or why it did not start. */
+export async function startTerminal(agent: AgentKind, projectDirectory: string): Promise<{ terminal: OwnedTerminal } | { error: string }> {
+  try {
+    const response = await fetch('/api/terminals', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agent, projectDirectory }),
+      credentials: 'same-origin',
+    })
+    return response.ok ? { terminal: (await response.json()) as OwnedTerminal } : { error: await reason(response) }
+  } catch {
+    return { error: 'Could not reach Switchboard.' }
+  }
+}
+
+/** Stops the terminal and its agent (PRD CTL-03; the page asks first). Null once it is gone, otherwise why not. */
+export async function stopTerminal(id: string): Promise<string | null> {
+  try {
+    const response = await fetch(`/api/terminals/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'same-origin' })
+    return response.ok || response.status === 404 ? null : await reason(response)
+  } catch {
+    return 'Could not reach Switchboard.'
+  }
+}
+
+/** The reason in Switchboard's error answer, or the status when it gave none. */
+async function reason(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as { error?: unknown }
+    if (typeof body.error === 'string') return body.error
+  } catch {
+    // No JSON reason: fall back to the status.
+  }
+  return `Switchboard refused the request (${response.status}).`
+}

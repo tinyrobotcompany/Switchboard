@@ -234,6 +234,28 @@ public sealed class TmuxTerminalHostTests : IDisposable
     }
 
     [Fact]
+    public async Task A_tmux_that_does_not_answer_in_time_is_ended_and_reported()
+    {
+        var pidFile = Path.Combine(project, "tmux.pid");
+        var wrapper = Path.Combine(project, "tmux-that-hangs");
+        File.WriteAllText(wrapper, $"#!/bin/sh\necho $$ >> '{pidFile}'\nexec sleep 30\n");
+        Run("chmod", "u+x", wrapper);
+        var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper, Timeout = TimeSpan.FromMilliseconds(300) });
+
+        var start = await Assert.ThrowsAsync<TmuxException>(
+            () => host.StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None));
+        var stop = await Assert.ThrowsAsync<TmuxException>(
+            () => host.StopAsync("6f1c1b7e-2f4f-4c55-9d8a-3f1f1e0f9a01", CancellationToken.None));
+
+        Assert.Equal("tmux did not answer within 0.3 s.", start.Message);
+        Assert.Equal("tmux did not answer within 0.3 s.", stop.Message);
+        foreach (var pid in File.ReadAllLines(pidFile))
+        {
+            Assert.True(await Eventually(() => Task.FromResult(Run("kill", "-0", pid).Exit != 0), gone => gone), "a hung tmux process is still running");
+        }
+    }
+
+    [Fact]
     public async Task A_stop_cancelled_before_it_reaches_tmux_changes_nothing()
     {
         var running = await Host().StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None);
@@ -286,6 +308,7 @@ public sealed class TmuxTerminalHostTests : IDisposable
             () => host.StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None));
 
         Assert.Contains("exit code 1", error.Message);
+        Assert.IsAssignableFrom<TerminalHostException>(error); // The failure the application layer knows, not tmux's own.
     }
 
     private static async Task<T> Eventually<T>(Func<Task<T>> read, Func<T, bool> done)

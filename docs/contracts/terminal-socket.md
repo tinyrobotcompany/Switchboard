@@ -15,6 +15,19 @@ adapter (a UUID).
 `agent` is `claudeCode` or `codex`. `exited` is true once the agent ended; the terminal stays until it
 is stopped. The overview lists these terminals, and each opens live at `/terminal.html?id=<id>`.
 
+## Starting and stopping (SWB-062, #45)
+
+Both need the session cookie and Switchboard's own `Origin` (ADR-0004).
+
+- `POST /api/terminals` with `{"agent":"claudeCode"|"codex","projectDirectory":"/absolute/path"}` starts the agent
+  (PRD CTL-01) and answers 201 with the terminal, as in the list. The folder must be an existing folder
+  inside the home folder (or the home folder itself), after following links, so a link pointing outside it
+  is refused. The agent starts in the real folder. A refused request gets 400 and a failed start gets 500,
+  both with `{"error":"…"}` saying why.
+- `DELETE /api/terminals/<id>` stops the agent and its terminal (PRD CTL-03): 204, or 404 for an id
+  Switchboard did not start, or 500 with `{"error":"…"}`. The page asks Simon before sending it.
+- Every tmux call ends after 10 seconds, so a hung tmux gives an error instead of a request that never ends.
+
 ## Opening
 
 The upgrade passes the same checks as every request (ADR-0004): `Host` is Switchboard, `Origin` is

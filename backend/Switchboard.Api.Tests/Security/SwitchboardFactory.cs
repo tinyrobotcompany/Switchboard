@@ -23,6 +23,7 @@ public sealed class SwitchboardFactory : WebApplicationFactory<Program>
     {
         ownsStateDirectory = stateDirectory is null;
         StateDirectory = stateDirectory ?? TemporaryDirectory.Create();
+        Directory.CreateDirectory(HomeDirectory);
     }
 
     public string StateDirectory { get; }
@@ -35,6 +36,9 @@ public sealed class SwitchboardFactory : WebApplicationFactory<Program>
 
     /// <summary>The folder of UI files to serve, or null for none (the default when nothing is configured).</summary>
     public string? UiRoot { get; init; }
+
+    /// <summary>The home folder agents may be started in: a temporary folder, never the real one.</summary>
+    public string HomeDirectory => Path.Combine(StateDirectory, "home");
 
     /// <summary>The tmux socket for this start's terminals: a throwaway name, never Switchboard's real server.</summary>
     public string TmuxSocket { get; } = $"switchboard-test-{Guid.NewGuid():N}";
@@ -95,6 +99,7 @@ public sealed class SwitchboardFactory : WebApplicationFactory<Program>
         builder.UseSetting("Switchboard:Logs:ClaudeProjectsRoot", ClaudeProjectsRoot);
         builder.UseSetting("Switchboard:Logs:CodexSessionsRoot", CodexSessionsRoot);
         builder.UseSetting("Switchboard:Tmux:Socket", TmuxSocket);
+        builder.UseSetting("Switchboard:HomeDirectory", HomeDirectory);
         if (UiRoot is not null)
         {
             builder.UseSetting("Switchboard:UiRoot", UiRoot);

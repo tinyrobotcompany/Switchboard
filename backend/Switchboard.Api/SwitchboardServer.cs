@@ -50,9 +50,7 @@ public static class SwitchboardServer
         app.MapGet("/api/health", () => TypedResults.Ok(new { status = "ok" }));
         app.MapSessionExchange();
         app.MapGet("/api/events", (HttpContext context, SessionEventStream stream) => stream.RunAsync(context));
-        app.MapGet("/api/terminals", async (ITerminalHost terminals, CancellationToken cancellationToken) =>
-            TypedResults.Json(await terminals.ListAsync(cancellationToken), SessionContract.JsonOptions));
-        app.Map("/api/terminals/{id}/socket", (HttpContext context, string id, ITerminalHost terminals) => TerminalSocket.RunAsync(context, id, terminals));
+        app.MapTerminals();
         return app;
     }
 

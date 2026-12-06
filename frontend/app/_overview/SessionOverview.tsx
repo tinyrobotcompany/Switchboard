@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { applyMessage, connect, signIn, type Sessions, type StreamStatus } from './live'
 import { buildOverview, type Card, type Overview as OverviewData } from './overview'
-import { loadTerminals, type OwnedTerminal } from './terminals'
+import { NewAgent } from './NewAgent'
+import { loadTerminals, stopTerminal, type OwnedTerminal } from './terminals'
 
 const TerminalRefreshMs = 5000
 
@@ -23,9 +24,16 @@ export default function SessionOverview() {
   const [status, setStatus] = useState<PageStatus>('connecting')
   const [now, setNow] = useState(() => new Date())
   const [terminals, setTerminals] = useState<OwnedTerminal[]>([])
+  const mounted = useRef(false)
+  const refreshTerminals = useCallback(() => {
+    loadTerminals().then((list) => {
+      if (mounted.current) setTerminals(list) // A refresh that answers after the page closed changes nothing.
+    })
+  }, [])
 
   useEffect(() => {
     let close = () => {}
+    mounted.current = true
     let terminalPoll: ReturnType<typeof setInterval> | undefined
     let stopped = false
     signIn(window).then((result) => {
@@ -37,26 +45,31 @@ export default function SessionOverview() {
 
       close = connect(EventSource, (type, data) => setSessions((current) => applyMessage(current, type, data)), setStatus)
       // Terminals start and end while the page is open, so the list is read again every few seconds.
-      const refresh = () => loadTerminals().then((list) => {
-        if (!stopped) setTerminals(list)
-      })
-      refresh()
-      terminalPoll = setInterval(refresh, TerminalRefreshMs)
+      refreshTerminals()
+      terminalPoll = setInterval(refreshTerminals, TerminalRefreshMs)
     })
     const clock = setInterval(() => setNow(new Date()), 1000) // Keeps the ages current.
     return () => {
       stopped = true
+      mounted.current = false
       close()
       clearInterval(clock)
       clearInterval(terminalPoll)
     }
-  }, [])
+  }, [refreshTerminals])
 
   const overview = useMemo(() => buildOverview([...sessions.values()], now), [sessions, now])
-  return <OverviewView overview={overview} status={status} terminals={terminals} />
+  return <OverviewView overview={overview} status={status} terminals={terminals} onTerminalsChanged={refreshTerminals} />
 }
 
-export function OverviewView({ overview, status, terminals = [] }: { overview: OverviewData; status: PageStatus; terminals?: OwnedTerminal[] }) {
+export function OverviewView({ overview, status, terminals = [], onTerminalsChanged = () => {} }: {
+  overview: OverviewData
+  status: PageStatus
+  terminals?: OwnedTerminal[]
+  onTerminalsChanged?: () => void
+}) {
+  // Folders Simon worked in recently: those of the sessions on screen, then those of the terminals.
+  const recentProjects = [...new Set([...overview.groups.map((g) => g.path), ...terminals.map((t) => t.projectDirectory)])].filter(Boolean)
   const empty = overview.needsYou.length === 0 && overview.groups.length === 0
   return (
     <div className="flex min-h-full flex-col">
@@ -68,6 +81,7 @@ export function OverviewView({ overview, status, terminals = [] }: { overview: O
           <h1 className="m-0 text-[17px] font-bold tracking-tight">Switchboard</h1>
         </div>
         <div className="flex-auto" />
+        {status !== 'signed-out' && status !== 'unreachable' && <NewAgent recentProjects={recentProjects} onStarted={onTerminalsChanged} />}
         <span className="flex items-center gap-1.5 text-[13px] text-muted">
           <span className={`size-2 rounded-full ${status === 'live' ? 'bg-ok' : 'bg-attn'}`} aria-hidden="true" />
           {statusText[status]}
@@ -98,7 +112,7 @@ export function OverviewView({ overview, status, terminals = [] }: { overview: O
           </section>
         )}
 
-        {terminals.length > 0 && <TerminalList terminals={terminals} />}
+        {terminals.length > 0 && <TerminalList terminals={terminals} onChanged={onTerminalsChanged} />}
 
         {overview.groups.map((group, index) => {
           const headingId = `project-${index}` // Not the path: ids cannot hold spaces.
@@ -181,37 +195,66 @@ function CardFooter({ card }: { card: Card }) {
 
 const agentName: Record<OwnedTerminal['agent'], string> = { claudeCode: 'Claude Code', codex: 'Codex' }
 
-/** The terminals Switchboard started (PRD CTL-02); each opens live in its own tab. */
-function TerminalList({ terminals }: { terminals: OwnedTerminal[] }) {
+/** The terminals Switchboard started (PRD CTL-02); each opens live in its own tab and can be stopped (CTL-03). */
+function TerminalList({ terminals, onChanged }: { terminals: OwnedTerminal[]; onChanged: () => void }) {
   return (
     <section aria-labelledby="terminals" className="flex flex-col gap-3">
       <h2 id="terminals" className="m-0 text-[13px] font-semibold uppercase tracking-[0.06em] text-muted">
         Terminals · {terminals.length}
       </h2>
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
-        {terminals.map((terminal) => {
-          const agent = agentName[terminal.agent]
-          const project = terminal.projectDirectory.split('/').filter(Boolean).at(-1) ?? terminal.projectDirectory
-          return (
-            <li key={terminal.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3">
-              <AgentBadge agent={agent} />
-              <span className="font-semibold">{project}</span>
-              <span className="font-mono text-xs text-muted">{terminal.projectDirectory}</span>
-              {terminal.exited && <span className="rounded-md bg-raised px-2 py-0.5 text-xs text-muted">Ended</span>}
-              <div className="flex-auto" />
-              <a
-                href={`/terminal.html?id=${encodeURIComponent(terminal.id)}`}
-                target="_blank"
-                rel="noopener"
-                aria-label={`Open terminal: ${agent} in ${project}`}
-                className="rounded-lg border border-line px-3 py-1 text-[13px] font-semibold text-accent no-underline hover:bg-raised"
-              >
-                Open
-              </a>
-            </li>
-          )
-        })}
+        {terminals.map((terminal) => <TerminalRow key={terminal.id} terminal={terminal} onChanged={onChanged} />)}
       </ul>
     </section>
+  )
+}
+
+function TerminalRow({ terminal, onChanged }: { terminal: OwnedTerminal; onChanged: () => void }) {
+  const [confirming, setConfirming] = useState(false)
+  const [stopping, setStopping] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const agent = agentName[terminal.agent]
+  const project = terminal.projectDirectory.split('/').filter(Boolean).at(-1) ?? terminal.projectDirectory
+
+  async function stop() {
+    setStopping(true)
+    const failure = await stopTerminal(terminal.id)
+    setStopping(false)
+    setConfirming(false)
+    setError(failure)
+    if (failure === null) onChanged()
+  }
+
+  return (
+    <li className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3">
+      <AgentBadge agent={agent} />
+      <span className="font-semibold">{project}</span>
+      <span className="font-mono text-xs text-muted">{terminal.projectDirectory}</span>
+      {terminal.exited && <span className="rounded-md bg-raised px-2 py-0.5 text-xs text-muted">Ended</span>}
+      <div className="flex-auto" />
+      {confirming ? (
+        <>
+          <span className="text-[13px] text-attn">Stop this agent? It ends the agent and its terminal.</span>
+          <button type="button" onClick={stop} disabled={stopping} className="rounded-lg bg-attn disabled:opacity-50 px-3 py-1 text-[13px] font-semibold text-bg">Stop agent</button>
+          <button type="button" onClick={() => setConfirming(false)} className="rounded-lg border border-line px-3 py-1 text-[13px]">Cancel</button>
+        </>
+      ) : (
+        <>
+          <a
+            href={`/terminal.html?id=${encodeURIComponent(terminal.id)}`}
+            target="_blank"
+            rel="noopener"
+            aria-label={`Open terminal: ${agent} in ${project}`}
+            className="rounded-lg border border-line px-3 py-1 text-[13px] font-semibold text-accent no-underline hover:bg-raised"
+          >
+            Open
+          </a>
+          <button type="button" onClick={() => setConfirming(true)} className="rounded-lg border border-line px-3 py-1 text-[13px] text-muted hover:bg-raised">
+            Stop
+          </button>
+        </>
+      )}
+      {error && <p role="alert" className="m-0 w-full text-[13px] text-attn">{error}</p>}
+    </li>
   )
 }
