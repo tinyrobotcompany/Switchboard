@@ -64,6 +64,28 @@ public sealed class GitLocatorTests : IDisposable
     }
 
     [Fact]
+    public void A_submodule_is_a_repository_of_its_own()
+    {
+        var voxa = Repository("Voxa");
+        var moduleGit = Path.Combine(voxa, ".git", "modules", "lib");
+        Directory.CreateDirectory(moduleGit);
+        File.WriteAllText(Path.Combine(moduleGit, "HEAD"), "ref: refs/heads/develop\n");
+        var lib = Directory.CreateDirectory(Path.Combine(voxa, "lib")).FullName;
+        File.WriteAllText(Path.Combine(lib, ".git"), "gitdir: ../.git/modules/lib\n");
+
+        Assert.Equal(new GitLocation(lib, lib, "develop"), new GitLocator().Locate(lib));
+    }
+
+    [Fact]
+    public void A_dot_git_file_pointing_nowhere_is_not_a_repository()
+    {
+        var broken = Directory.CreateDirectory(Path.Combine(root, "broken")).FullName;
+        File.WriteAllText(Path.Combine(broken, ".git"), $"gitdir: {Path.Combine(root, "gone", ".git", "worktrees", "x")}\n");
+
+        Assert.Null(new GitLocator().Locate(broken));
+    }
+
+    [Fact]
     public void A_detached_head_has_no_branch()
     {
         var voxa = Repository("Voxa", head: "3f1f1e0f9a013f1f1e0f9a013f1f1e0f9a013f1f");

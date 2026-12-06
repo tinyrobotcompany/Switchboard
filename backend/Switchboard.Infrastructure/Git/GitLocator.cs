@@ -66,12 +66,25 @@ public sealed class GitLocator
         }
 
         var gitDirectory = Path.GetFullPath(line[GitDirPrefix.Length..].Trim(), workingTree);
+        if (!Directory.Exists(gitDirectory))
+        {
+            return null; // Points nowhere: not a repository.
+        }
+
+        // A linked worktree shares the .git folder named in its commondir, or the one its gitdir sits in
+        // (<repository>/.git/worktrees/<name>). Any other .git file, such as a submodule's or a separate Git folder,
+        // makes the folder a repository of its own.
         var commonFile = Path.Combine(gitDirectory, "commondir");
-        // The shared .git folder: named in commondir, or two levels up from .git/worktrees/<name>.
-        var common = File.Exists(commonFile)
-            ? Path.GetFullPath(File.ReadAllText(commonFile).Trim(), gitDirectory)
-            : Path.GetFullPath(Path.Combine(gitDirectory, "..", ".."));
-        var repository = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(common));
+        var parent = Directory.GetParent(gitDirectory);
+        var common = File.Exists(commonFile) ? Path.GetFullPath(File.ReadAllText(commonFile).Trim(), gitDirectory)
+            : parent is { Name: "worktrees" } ? parent.Parent?.FullName
+            : null;
+        if (common is null)
+        {
+            return new Place(workingTree, workingTree, gitDirectory);
+        }
+
+        var repository = Directory.Exists(common) ? Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(common)) : null;
         return repository is null ? null : new Place(workingTree, repository, gitDirectory);
     }
 
