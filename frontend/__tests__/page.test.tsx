@@ -104,6 +104,30 @@ describe('the overview page', () => {
     expect(open.getAttribute('rel')).toBe('noopener')
   })
 
+  test('the terminal list stays current while the page is open', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.stubGlobal('EventSource', class { addEventListener() {} close() {} })
+    const terminal = { id: 't', agent: 'codex', projectDirectory: '/p/Voxa', startedAt: '2026-12-06T08:00:00+00:00', exited: false }
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([]) })
+      .mockResolvedValue({ ok: true, json: () => Promise.resolve([{ ...terminal, exited: true }]) })
+    vi.stubGlobal('fetch', fetchMock)
+    window.history.pushState(null, '', '/')
+
+    const { unmount } = render(<Page />)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('region', { name: /Terminals/ })).toBeNull()
+
+    await act(() => vi.advanceTimersByTimeAsync(5000))
+
+    const terminals = await screen.findByRole('region', { name: 'Terminals · 1' })
+    expect(within(terminals).getByText('Ended')).toBeDefined()
+    unmount()
+    await act(() => vi.advanceTimersByTimeAsync(10000))
+    expect(fetchMock).toHaveBeenCalledTimes(2) // No refresh after leaving the page.
+    vi.useRealTimers()
+  })
+
   test('a terminal whose agent ended says so and can still be opened', () => {
     const ended = [{ id: 'e', agent: 'claudeCode' as const, projectDirectory: '/p/Weather_Station', startedAt: '2026-12-06T08:00:00+00:00', exited: true }]
 

@@ -5,6 +5,8 @@ import { applyMessage, connect, signIn, type Sessions, type StreamStatus } from 
 import { buildOverview, type Card, type Overview as OverviewData } from './overview'
 import { loadTerminals, type OwnedTerminal } from './terminals'
 
+const TerminalRefreshMs = 5000
+
 export type PageStatus = StreamStatus | 'signed-out' | 'unreachable'
 
 const statusText: Record<PageStatus, string> = {
@@ -24,6 +26,7 @@ export default function SessionOverview() {
 
   useEffect(() => {
     let close = () => {}
+    let terminalPoll: ReturnType<typeof setInterval> | undefined
     let stopped = false
     signIn(window).then((result) => {
       if (stopped) return
@@ -33,15 +36,19 @@ export default function SessionOverview() {
       }
 
       close = connect(EventSource, (type, data) => setSessions((current) => applyMessage(current, type, data)), setStatus)
-      loadTerminals().then((list) => {
+      // Terminals start and end while the page is open, so the list is read again every few seconds.
+      const refresh = () => loadTerminals().then((list) => {
         if (!stopped) setTerminals(list)
       })
+      refresh()
+      terminalPoll = setInterval(refresh, TerminalRefreshMs)
     })
     const clock = setInterval(() => setNow(new Date()), 1000) // Keeps the ages current.
     return () => {
       stopped = true
       close()
       clearInterval(clock)
+      clearInterval(terminalPoll)
     }
   }, [])
 
