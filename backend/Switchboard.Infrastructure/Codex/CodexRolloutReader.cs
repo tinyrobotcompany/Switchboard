@@ -212,13 +212,17 @@ public sealed partial class CodexRolloutReader
         if (workdirs.Count == 0)
         {
             // A workdir the pattern cannot read leaves the folder unknown; none at all means the turn's folder.
-            return input.Contains("workdir", StringComparison.Ordinal) ? null : turnDirectory;
+            return WorkdirKeyPattern().IsMatch(input) ? null : turnDirectory;
         }
 
         return JsonSerializer.Deserialize<string>(workdirs[^1].Groups["path"].Value);
     }
 
-    [System.Text.RegularExpressions.GeneratedRegex("\"?workdir\"?\\s*:\\s*(?<path>\"(?:[^\"\\\\]|\\\\.)*\")")]
+    // A workdir key in the call's argument object, not the word inside a command's text.
+    [System.Text.RegularExpressions.GeneratedRegex("[{,]\\s*\"?workdir\"?\\s*:")]
+    private static partial System.Text.RegularExpressions.Regex WorkdirKeyPattern();
+
+    [System.Text.RegularExpressions.GeneratedRegex("[{,]\\s*\"?workdir\"?\\s*:\\s*(?<path>\"(?:[^\"\\\\]|\\\\.)*\")")]
     private static partial System.Text.RegularExpressions.Regex WorkdirPattern();
 
     /// <summary>A turn context repeats the model every turn; only a different one is a change.</summary>

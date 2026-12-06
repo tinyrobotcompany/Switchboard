@@ -139,6 +139,20 @@ public sealed class CodexLocationTests : IDisposable
     }
 
     [Fact]
+    public void A_command_that_only_mentions_workdir_runs_in_the_turns_folder()
+    {
+        var voxa = Repository("Voxa");
+        var weather = Repository("Weather_Station");
+        var reader = new CodexRolloutReader("s");
+        Read(reader, Line("session_meta", new { cwd = voxa }));
+        Read(reader, Line("turn_context", new { model = "gpt-5.5", cwd = weather }));
+
+        var payloads = Read(reader, Line("response_item", new { type = "custom_tool_call", call_id = "a", name = "exec", input = "text(await tools.exec_command({cmd:\"grep workdir README.md\"}));" }));
+
+        Assert.Equal(new LocationChanged(weather, "main", weather), payloads[1]);
+    }
+
+    [Fact]
     public void A_function_call_to_exec_command_moves_the_session_too()
     {
         var skills = Repository("skills");
