@@ -15,7 +15,7 @@ public sealed class ContentSecurityPolicyTests : IDisposable
         var policy = ContentSecurityPolicy.For([]);
 
         Assert.Equal(
-            "default-src 'self'; connect-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'",
+            "default-src 'self'; connect-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'",
             policy);
     }
 
@@ -29,7 +29,17 @@ public sealed class ContentSecurityPolicyTests : IDisposable
             hashes);
         var policy = ContentSecurityPolicy.For(hashes);
         Assert.Contains($"script-src 'self' {string.Join(' ', hashes)};", policy, StringComparison.Ordinal);
-        Assert.DoesNotContain("unsafe", policy, StringComparison.Ordinal);
+        var scripts = policy.Split("; ").Single(directive => directive.StartsWith("script-src ", StringComparison.Ordinal));
+        Assert.DoesNotContain("unsafe", scripts, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Only_styles_may_be_inline_because_the_terminal_view_adds_its_own_style_elements()
+    {
+        var directives = ContentSecurityPolicy.For([UiFixture.HashOf(UiFixture.IndexScript)]).Split("; ");
+
+        Assert.Equal(["style-src 'self' 'unsafe-inline'"], directives.Where(d => d.Contains("unsafe", StringComparison.Ordinal)));
+        Assert.DoesNotContain(directives, d => d.StartsWith("script-src", StringComparison.Ordinal) && d.Contains("unsafe", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -4,6 +4,17 @@ A live terminal for an agent Switchboard started (PRD CTL-02, ADR-0002), at
 `ws://127.0.0.1:<port>/api/terminals/<id>/socket`. `<id>` is the terminal id from Switchboard's tmux
 adapter (a UUID).
 
+## Listing
+
+`GET /api/terminals` (session cookie required) lists every terminal Switchboard started, as JSON:
+
+```json
+[{"id":"6f1c1b7e-…","agent":"claudeCode","projectDirectory":"/p/Voxa","startedAt":"2026-12-06T08:00:00+00:00","exited":false}]
+```
+
+`agent` is `claudeCode` or `codex`. `exited` is true once the agent ended; the terminal stays until it
+is stopped. The overview lists these terminals, and each opens live at `/terminal.html?id=<id>`.
+
 ## Opening
 
 The upgrade passes the same checks as every request (ADR-0004): `Host` is Switchboard, `Origin` is

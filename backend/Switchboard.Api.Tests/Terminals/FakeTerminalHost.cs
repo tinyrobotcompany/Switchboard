@@ -25,7 +25,16 @@ public sealed class FakeTerminalHost : ITerminalHost
 
     public Task<OwnedTerminal> StartAsync(TerminalStart start, CancellationToken cancellationToken) => throw new NotSupportedException();
 
-    public Task<IReadOnlyList<OwnedTerminal>> ListAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+    /// <summary>What <see cref="ListAsync"/> answers.</summary>
+    public List<OwnedTerminal> Listed { get; } = [];
+
+    public int ListRequests { get; private set; }
+
+    public Task<IReadOnlyList<OwnedTerminal>> ListAsync(CancellationToken cancellationToken)
+    {
+        ListRequests++;
+        return Task.FromResult<IReadOnlyList<OwnedTerminal>>([.. Listed]);
+    }
 
     public Task<bool> StopAsync(string id, CancellationToken cancellationToken) => throw new NotSupportedException();
 }

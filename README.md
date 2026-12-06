@@ -40,7 +40,9 @@ sh scripts/switchboard.sh
 It installs the UI packages and builds the static UI in `frontend/out/` when they are missing or
 older than their sources, builds the server into `.artifacts/switchboard/`, and runs it in the
 foreground on `http://127.0.0.1:4820`. Once the server is listening and has written this start's
-token to `~/.switchboard/token`, Chrome opens the start-up link, which signs the page in. Ctrl+C stops
+token to `~/.switchboard/token`, Chrome opens the start-up link, which signs the page in. The
+overview lists the terminals Switchboard started; "Open" shows one live in a new tab, where you can type
+into it. Ctrl+C stops
 the server. A second start while one is running fails because the port is taken, and opens nothing.
 Optional: `Switchboard__Port` and `Switchboard__StateDirectory` change the port and the token folder.
 `.github/scripts/switchboard.test.sh` proves this behaviour.

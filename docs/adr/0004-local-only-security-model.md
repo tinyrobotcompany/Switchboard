@@ -33,7 +33,9 @@ A compromise would effectively mean remote code execution on Simon's Mac.
    `Origin`. Anything else gets 403. This blocks DNS rebinding and cross-site WebSockets.
 5. **No CORS.** No `Access-Control-Allow-*` headers.
 6. **Content Security Policy:** `default-src 'self'; connect-src 'self'; script-src 'self';
-   object-src 'none'; frame-ancestors 'none'`. All assets are served locally (ADR-0001).
+   style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'`. All assets are served
+   locally (ADR-0001). Inline styles are allowed since 2026-12-06 (below); scripts never run inline
+   unless listed by hash (ADR-0006).
 7. **Input is only for owned sessions.** The WebSocket accepts keystrokes only for sessions on the
    `switchboard` tmux socket. Session ids are checked against the live list, never interpolated.
 8. **No exfiltration.** No outbound network calls, no telemetry, and transcript content is never
@@ -54,6 +56,15 @@ A compromise would effectively mean remote code execution on Simon's Mac.
   browser for the prototype.
 - **Transcript content:** shown as the terminal shows it, never logged or sent anywhere (interim rule of
   issue #22, kept for the prototype; masking is still an open decision).
+
+## Decision of 2026-12-06 (Simon)
+
+- **Inline styles:** `style-src 'self' 'unsafe-inline'`. The browser terminal (xterm.js 6, issue #44)
+  adds its own `<style>` elements and style attributes as it draws, which `default-src 'self'` blocks.
+  Scripts stay locked down: `script-src` never allows `'unsafe-inline'` or `'unsafe-eval'`, and a test
+  checks that only `style-src` holds an `unsafe` keyword. The remaining risk is small, because the page
+  never inserts HTML from agents or logs: terminal output is drawn by xterm.js as text. Rejected: keeping
+  the strict policy, which was unverified and would likely need fragile workarounds in xterm.js.
 
 ## Alternatives considered
 
