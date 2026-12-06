@@ -48,6 +48,17 @@ public sealed class CodexLocationTests : IDisposable
     }
 
     [Fact]
+    public void A_session_started_on_a_detached_head_shows_no_branch()
+    {
+        var skills = Repository("skills");
+        File.WriteAllText(Path.Combine(skills, ".git", "HEAD"), "3f1f1e0f9a013f1f1e0f9a013f1f1e0f9a013f1f\n");
+
+        var payloads = Read(new CodexRolloutReader("s"), Line("session_meta", new { cwd = skills, git = new { branch = "main" } }));
+
+        Assert.Equal([new SessionStarted(AgentKind.Codex, skills, null, skills)], payloads);
+    }
+
+    [Fact]
     public void A_command_in_another_repository_moves_the_session_there()
     {
         var skills = Repository("skills");

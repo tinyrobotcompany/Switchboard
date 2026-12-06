@@ -49,6 +49,17 @@ public sealed class ClaudeLocationTests : IDisposable
     }
 
     [Fact]
+    public void A_detached_head_shows_no_branch_even_when_the_line_records_one()
+    {
+        var voxa = Repository("Voxa");
+        var reader = new ClaudeTranscriptReader("s");
+        reader.Read(Line(voxa, "main"));
+        File.WriteAllText(Path.Combine(voxa, ".git", "HEAD"), "3f1f1e0f9a013f1f1e0f9a013f1f1e0f9a013f1f\n");
+
+        Assert.Equal(new LocationChanged(voxa, null, voxa), reader.Read(Line(voxa, "main"))[0].Payload);
+    }
+
+    [Fact]
     public void Another_folder_in_the_same_repository_changes_nothing()
     {
         var template = Repository("project-template");

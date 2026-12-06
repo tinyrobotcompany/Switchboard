@@ -64,9 +64,9 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
             ? OptionalString(root, "gitBranch") is { Length: > 0 } name ? name : null
             : State.GitBranch;
         // The session belongs to the Git repository of its folder (a worktree to its main repository), on the branch Git
-        // has checked out now; a folder outside any repository, or a detached HEAD, keeps what the line records.
+        // has checked out now (none for a detached HEAD); a folder outside any repository keeps what the line records.
         var repository = git.Locate(directory);
-        var branch = repository?.Branch ?? recorded;
+        var branch = repository is null ? recorded : repository.Branch;
         var workingTree = repository?.WorkingTree ?? directory; // Another folder of the same repository is no move.
         if (!State.Started)
         {
