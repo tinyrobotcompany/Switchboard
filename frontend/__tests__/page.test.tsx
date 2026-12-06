@@ -85,6 +85,41 @@ describe('the overview page', () => {
     expect(screen.getByText('Live')).toBeDefined()
   })
 
+  test('the page lists the terminals Switchboard started, each opening in its own tab', async () => {
+    vi.stubGlobal('EventSource', class { addEventListener() {} close() {} })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([
+      { id: '6f1c 1', agent: 'codex', projectDirectory: '/p/Voxa', startedAt: '2026-12-06T08:00:00+00:00', exited: false },
+    ]) }))
+    window.history.pushState(null, '', '/')
+
+    render(<Page />)
+
+    const terminals = await screen.findByRole('region', { name: 'Terminals · 1' })
+    expect(within(terminals).getByText('Codex')).toBeDefined()
+    expect(within(terminals).getByText('Voxa')).toBeDefined()
+    expect(within(terminals).getByText('/p/Voxa')).toBeDefined()
+    const open = within(terminals).getByRole('link', { name: 'Open terminal: Codex in Voxa' })
+    expect(open.getAttribute('href')).toBe('/terminal.html?id=6f1c%201')
+    expect(open.getAttribute('target')).toBe('_blank')
+    expect(open.getAttribute('rel')).toBe('noopener')
+  })
+
+  test('a terminal whose agent ended says so and can still be opened', () => {
+    const ended = [{ id: 'e', agent: 'claudeCode' as const, projectDirectory: '/p/Weather_Station', startedAt: '2026-12-06T08:00:00+00:00', exited: true }]
+
+    render(<OverviewView overview={buildOverview([], now)} status="live" terminals={ended} />)
+
+    const terminals = screen.getByRole('region', { name: 'Terminals · 1' })
+    expect(within(terminals).getByText('Ended')).toBeDefined()
+    expect(within(terminals).getByRole('link', { name: 'Open terminal: Claude Code in Weather_Station' })).toBeDefined()
+  })
+
+  test('without terminals there is no terminal section', () => {
+    render(<OverviewView overview={buildOverview([], now)} status="live" />)
+
+    expect(screen.queryByRole('region', { name: /Terminals/ })).toBeNull()
+  })
+
   test('an expired start-up link says how to get in again', () => {
     render(<OverviewView overview={buildOverview([], now)} status="signed-out" />)
 

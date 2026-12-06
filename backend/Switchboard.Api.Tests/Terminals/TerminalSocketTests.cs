@@ -1,11 +1,7 @@
 using System.Net;
 using System.Net.WebSockets;
 using System.Text;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
 using Switchboard.Api.Tests.Security;
-using Switchboard.Application.Terminals;
 
 namespace Switchboard.Api.Tests.Terminals;
 
@@ -19,9 +15,9 @@ public sealed class TerminalSocketTests : IDisposable
 
     private readonly FakeTerminalHost terminals = new();
     private readonly SwitchboardFactory factory = new();
-    private readonly WebApplicationFactoryWithTerminals app;
+    private readonly TerminalsApp app;
 
-    public TerminalSocketTests() => app = new WebApplicationFactoryWithTerminals(factory, terminals);
+    public TerminalSocketTests() => app = new TerminalsApp(factory, terminals);
 
     public void Dispose()
     {
@@ -229,32 +225,5 @@ public sealed class TerminalSocketTests : IDisposable
                 return result.CloseStatus;
             }
         }
-    }
-
-    /// <summary>The Switchboard test host with the terminal host replaced by <see cref="FakeTerminalHost"/>.</summary>
-    private sealed class WebApplicationFactoryWithTerminals(SwitchboardFactory factory, ITerminalHost terminals) : IDisposable
-    {
-        private readonly Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> app = factory.WithWebHostBuilder(
-            builder => builder.ConfigureTestServices(services => services.AddSingleton(terminals)));
-
-        public TestServer Server => app.Server;
-
-        public HttpClient CreateLocalClient() => app.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
-        {
-            BaseAddress = new Uri($"http://127.0.0.1:{SwitchboardFactory.Port}"),
-            HandleCookies = false,
-        });
-
-        /// <summary>Signs in with this start's token, read from the state directory this host writes.</summary>
-        public async Task<string> SignInAsync(HttpClient client)
-        {
-            _ = app.Server;
-            using var response = await SwitchboardFactory.PostSessionAsync(client, File.ReadAllText(factory.TokenPath));
-            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-            var pair = Assert.Single(response.Headers.GetValues("Set-Cookie")).Split(';')[0];
-            return pair[(SwitchboardFactory.CookieName.Length + 1)..];
-        }
-
-        public void Dispose() => app.Dispose();
     }
 }

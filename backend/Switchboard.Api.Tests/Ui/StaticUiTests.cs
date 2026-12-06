@@ -48,7 +48,7 @@ public sealed class StaticUiTests : IDisposable
         var policy = Assert.Single(response.Headers.GetValues("Content-Security-Policy"));
         Assert.StartsWith("default-src 'self'; connect-src 'self'; script-src 'self' 'sha256-", policy, StringComparison.Ordinal);
         Assert.Contains(UiFixture.HashOf(UiFixture.IndexScript), policy, StringComparison.Ordinal);
-        Assert.EndsWith("; object-src 'none'; frame-ancestors 'none'", policy, StringComparison.Ordinal);
+        Assert.EndsWith("; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'", policy, StringComparison.Ordinal);
         Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
         Assert.Equal("no-referrer", Assert.Single(response.Headers.GetValues("Referrer-Policy")));
     }
@@ -95,7 +95,7 @@ public sealed class StaticUiTests : IDisposable
         Assert.Equal(HttpStatusCode.NotFound, page.StatusCode);
         Assert.Equal(HttpStatusCode.OK, health.StatusCode);
         Assert.Equal(
-            "default-src 'self'; connect-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'",
+            "default-src 'self'; connect-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'",
             Assert.Single(health.Headers.GetValues("Content-Security-Policy")));
     }
 

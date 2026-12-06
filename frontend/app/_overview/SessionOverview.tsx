@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { applyMessage, connect, signIn, type Sessions, type StreamStatus } from './live'
 import { buildOverview, type Card, type Overview as OverviewData } from './overview'
+import { loadTerminals, type OwnedTerminal } from './terminals'
 
 export type PageStatus = StreamStatus | 'signed-out' | 'unreachable'
 
@@ -19,6 +20,7 @@ export default function SessionOverview() {
   const [sessions, setSessions] = useState<Sessions>(new Map())
   const [status, setStatus] = useState<PageStatus>('connecting')
   const [now, setNow] = useState(() => new Date())
+  const [terminals, setTerminals] = useState<OwnedTerminal[]>([])
 
   useEffect(() => {
     let close = () => {}
@@ -31,6 +33,9 @@ export default function SessionOverview() {
       }
 
       close = connect(EventSource, (type, data) => setSessions((current) => applyMessage(current, type, data)), setStatus)
+      loadTerminals().then((list) => {
+        if (!stopped) setTerminals(list)
+      })
     })
     const clock = setInterval(() => setNow(new Date()), 1000) // Keeps the ages current.
     return () => {
@@ -41,10 +46,10 @@ export default function SessionOverview() {
   }, [])
 
   const overview = useMemo(() => buildOverview([...sessions.values()], now), [sessions, now])
-  return <OverviewView overview={overview} status={status} />
+  return <OverviewView overview={overview} status={status} terminals={terminals} />
 }
 
-export function OverviewView({ overview, status }: { overview: OverviewData; status: PageStatus }) {
+export function OverviewView({ overview, status, terminals = [] }: { overview: OverviewData; status: PageStatus; terminals?: OwnedTerminal[] }) {
   const empty = overview.needsYou.length === 0 && overview.groups.length === 0
   return (
     <div className="flex min-h-full flex-col">
@@ -85,6 +90,8 @@ export function OverviewView({ overview, status }: { overview: OverviewData; sta
             </div>
           </section>
         )}
+
+        {terminals.length > 0 && <TerminalList terminals={terminals} />}
 
         {overview.groups.map((group, index) => {
           const headingId = `project-${index}` // Not the path: ids cannot hold spaces.
@@ -162,5 +169,42 @@ function CardFooter({ card }: { card: Card }) {
       <span>{card.tokens}</span>
       <span>{card.age}</span>
     </div>
+  )
+}
+
+const agentName: Record<OwnedTerminal['agent'], string> = { claudeCode: 'Claude Code', codex: 'Codex' }
+
+/** The terminals Switchboard started (PRD CTL-02); each opens live in its own tab. */
+function TerminalList({ terminals }: { terminals: OwnedTerminal[] }) {
+  return (
+    <section aria-labelledby="terminals" className="flex flex-col gap-3">
+      <h2 id="terminals" className="m-0 text-[13px] font-semibold uppercase tracking-[0.06em] text-muted">
+        Terminals · {terminals.length}
+      </h2>
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        {terminals.map((terminal) => {
+          const agent = agentName[terminal.agent]
+          const project = terminal.projectDirectory.split('/').filter(Boolean).at(-1) ?? terminal.projectDirectory
+          return (
+            <li key={terminal.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3">
+              <AgentBadge agent={agent} />
+              <span className="font-semibold">{project}</span>
+              <span className="font-mono text-xs text-muted">{terminal.projectDirectory}</span>
+              {terminal.exited && <span className="rounded-md bg-raised px-2 py-0.5 text-xs text-muted">Ended</span>}
+              <div className="flex-auto" />
+              <a
+                href={`/terminal.html?id=${encodeURIComponent(terminal.id)}`}
+                target="_blank"
+                rel="noopener"
+                aria-label={`Open terminal: ${agent} in ${project}`}
+                className="rounded-lg border border-line px-3 py-1 text-[13px] font-semibold text-accent no-underline hover:bg-raised"
+              >
+                Open
+              </a>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }
