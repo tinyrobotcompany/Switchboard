@@ -27,6 +27,8 @@ public sealed class FakeTerminalHost : ITerminalHost
 
     public List<string> Stops { get; } = [];
 
+    public List<CancellationToken> StartTokens { get; } = [];
+
     /// <summary>When set, starting and stopping fail with it, as when tmux fails.</summary>
     public Exception? Failure { get; set; }
 
@@ -37,6 +39,7 @@ public sealed class FakeTerminalHost : ITerminalHost
             return Task.FromException<OwnedTerminal>(Failure);
         }
 
+        StartTokens.Add(cancellationToken);
         Starts.Add(start);
         return Task.FromResult(new OwnedTerminal(KnownId, start.Agent, start.ProjectDirectory, new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero), Exited: false));
     }

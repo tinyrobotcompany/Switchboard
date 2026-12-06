@@ -46,7 +46,9 @@ public static class TerminalEndpoints
 
         try
         {
-            var started = await terminals.StartAsync(new TerminalStart(agent, project, StartColumns, StartRows), cancellationToken);
+            // Not cancelled with the request: once asked, the start finishes or fails by the tmux timeout, so a browser
+            // that goes away never leaves a half-made start behind.
+            var started = await terminals.StartAsync(new TerminalStart(agent, project, StartColumns, StartRows), CancellationToken.None);
             return TypedResults.Json(started, SessionContract.JsonOptions, statusCode: StatusCodes.Status201Created);
         }
         catch (ArgumentException)

@@ -52,6 +52,15 @@ public sealed class TerminalControlTests : IDisposable
     }
 
     [Fact]
+    public async Task Once_asked_the_start_finishes_even_if_the_browser_goes_away()
+    {
+        using var response = await SendAsync(HttpMethod.Post, "/api/terminals", Body("codex", Project("Voxa")));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.False(Assert.Single(terminals.StartTokens).CanBeCanceled); // Bounded by the tmux timeout instead.
+    }
+
+    [Fact]
     public async Task The_home_folder_itself_may_be_chosen()
     {
         using var response = await SendAsync(HttpMethod.Post, "/api/terminals", Body("codex", factory.HomeDirectory));

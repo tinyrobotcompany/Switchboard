@@ -206,12 +206,15 @@ function TerminalList({ terminals, onChanged }: { terminals: OwnedTerminal[]; on
 
 function TerminalRow({ terminal, onChanged }: { terminal: OwnedTerminal; onChanged: () => void }) {
   const [confirming, setConfirming] = useState(false)
+  const [stopping, setStopping] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const agent = agentName[terminal.agent]
   const project = terminal.projectDirectory.split('/').filter(Boolean).at(-1) ?? terminal.projectDirectory
 
   async function stop() {
+    setStopping(true)
     const failure = await stopTerminal(terminal.id)
+    setStopping(false)
     setConfirming(false)
     setError(failure)
     if (failure === null) onChanged()
@@ -227,7 +230,7 @@ function TerminalRow({ terminal, onChanged }: { terminal: OwnedTerminal; onChang
       {confirming ? (
         <>
           <span className="text-[13px] text-attn">Stop this agent? It ends the agent and its terminal.</span>
-          <button type="button" onClick={stop} className="rounded-lg bg-attn px-3 py-1 text-[13px] font-semibold text-bg">Stop agent</button>
+          <button type="button" onClick={stop} disabled={stopping} className="rounded-lg bg-attn disabled:opacity-50 px-3 py-1 text-[13px] font-semibold text-bg">Stop agent</button>
           <button type="button" onClick={() => setConfirming(false)} className="rounded-lg border border-line px-3 py-1 text-[13px]">Cancel</button>
         </>
       ) : (

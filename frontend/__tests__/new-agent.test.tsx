@@ -134,6 +134,23 @@ describe('stopping an agent from the overview', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/terminals/run%201', { method: 'DELETE', credentials: 'same-origin' })
   })
 
+  test('while stopping, the confirmation cannot be sent twice', async () => {
+    let answer: (value: unknown) => void = () => {}
+    const fetchMock = vi.fn(() => new Promise((resolve) => { answer = resolve }))
+    vi.stubGlobal('fetch', fetchMock)
+    const changed = show()
+    const row = within(screen.getByRole('region', { name: 'Terminals · 1' })).getByRole('listitem')
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Stop' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Stop agent' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Stop agent' }))
+
+    expect(within(row).getByRole('button', { name: 'Stop agent' })).toHaveProperty('disabled', true)
+    expect(fetchMock).toHaveBeenCalledOnce()
+    answer({ ok: true, status: 204 })
+    await waitFor(() => expect(changed).toHaveBeenCalledOnce())
+  })
+
   test('cancelling the question stops nothing', () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)

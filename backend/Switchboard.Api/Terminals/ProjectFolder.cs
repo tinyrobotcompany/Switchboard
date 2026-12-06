@@ -17,7 +17,7 @@ public static class ProjectFolder
         var home = RealPath(homeDirectory);
         var real = RealPath(folder);
         return home is not null && real is not null
-            && (real == home || real.StartsWith(home.TrimEnd('/') + "/", StringComparison.Ordinal))
+            && (real == home || real.StartsWith(Path.TrimEndingDirectorySeparator(home) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             ? real
             : null;
     }
@@ -29,7 +29,7 @@ public static class ProjectFolder
         {
             var full = Path.GetFullPath(path);
             var current = Path.GetPathRoot(full)!;
-            foreach (var part in full[current.Length..].Split('/', StringSplitOptions.RemoveEmptyEntries))
+            foreach (var part in full[current.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries))
             {
                 var next = new DirectoryInfo(Path.Combine(current, part));
                 if (!next.Exists)
