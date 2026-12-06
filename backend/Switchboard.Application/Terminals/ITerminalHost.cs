@@ -50,3 +50,6 @@ public sealed record TerminalStart(AgentKind Agent, string ProjectDirectory, int
 /// open until Simon stops it (the interim rule of issue #24).
 /// </summary>
 public sealed record OwnedTerminal(string Id, AgentKind Agent, string ProjectDirectory, DateTimeOffset StartedAt, bool Exited);
+
+/// <summary>The terminal host failed, for example its terminal program refused a command or did not answer in time.</summary>
+public class TerminalHostException(string message) : Exception(message);

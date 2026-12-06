@@ -49,9 +49,9 @@ public static class ProjectFolder
 
             return current;
         }
-        catch (IOException)
+        catch (Exception error) when (error is IOException or ArgumentException or NotSupportedException or UnauthorizedAccessException)
         {
-            return null; // For example a loop of links.
+            return null; // For example a loop of links, a character no path may hold, or a folder that cannot be read.
         }
     }
 }

@@ -3,7 +3,6 @@ using Microsoft.Extensions.Options;
 using Switchboard.Api.Security;
 using Switchboard.Application.Terminals;
 using Switchboard.Domain.Sessions;
-using Switchboard.Infrastructure.Terminals;
 
 namespace Switchboard.Api.Terminals;
 
@@ -55,7 +54,7 @@ public static class TerminalEndpoints
         {
             return Error(StatusCodes.Status400BadRequest, FolderRefused);
         }
-        catch (Exception error) when (error is TmuxException or InvalidOperationException)
+        catch (Exception error) when (error is TerminalHostException or InvalidOperationException)
         {
             return Error(StatusCodes.Status500InternalServerError, $"The agent could not be started: {error.Message}");
         }
@@ -68,7 +67,7 @@ public static class TerminalEndpoints
             // Not cancelled with the request: once asked, the stop finishes (the adapter also bounds each tmux call).
             return await terminals.StopAsync(id, CancellationToken.None) ? TypedResults.NoContent() : TypedResults.NotFound();
         }
-        catch (Exception error) when (error is TmuxException or InvalidOperationException)
+        catch (Exception error) when (error is TerminalHostException or InvalidOperationException)
         {
             return Error(StatusCodes.Status500InternalServerError, $"The agent could not be stopped: {error.Message}");
         }

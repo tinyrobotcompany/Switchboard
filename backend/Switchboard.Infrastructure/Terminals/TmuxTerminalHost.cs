@@ -29,7 +29,7 @@ public sealed class TmuxOptions
 }
 
 /// <summary>A tmux command failed in a way Switchboard does not expect.</summary>
-public sealed class TmuxException(string message) : Exception(message);
+public sealed class TmuxException(string message) : TerminalHostException(message);
 
 /// <summary>
 /// Runs agents on Switchboard's own tmux server (<c>tmux -L switchboard</c>). Every value reaches tmux as its own

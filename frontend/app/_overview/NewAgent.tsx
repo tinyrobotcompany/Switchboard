@@ -41,7 +41,13 @@ function NewAgentDialog({ recentProjects, onClose, onStarted }: { recentProjects
       return
     }
 
-    if (tab) tab.location.href = `/terminal.html?id=${encodeURIComponent(result.terminal.id)}`
+    const terminal = `/terminal.html?id=${encodeURIComponent(result.terminal.id)}`
+    if (!tab) {
+      window.location.assign(terminal) // The browser gave no new tab, so the terminal opens in this one.
+      return
+    }
+
+    tab.location.href = terminal
     onStarted()
     onClose()
   }

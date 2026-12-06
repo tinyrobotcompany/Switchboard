@@ -63,6 +63,21 @@ describe('starting an agent from the overview', () => {
     expect(changed).toHaveBeenCalledOnce()
   })
 
+  test('when the browser gives no new tab, the terminal opens in this one', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 201, json: () => Promise.resolve(started) }))
+    vi.stubGlobal('open', vi.fn(() => null))
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, assign })
+    show()
+    fireEvent.click(screen.getByRole('button', { name: 'New agent' }))
+    const dialog = screen.getByRole('dialog', { name: 'New agent' })
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '/Users/simon/Projects/Weather_Station' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Start' }))
+
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/terminal.html?id=new-1'))
+  })
+
   test('a typed folder and Codex can be chosen', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 201, json: () => Promise.resolve(started) })
     vi.stubGlobal('fetch', fetchMock)

@@ -308,6 +308,7 @@ public sealed class TmuxTerminalHostTests : IDisposable
             () => host.StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None));
 
         Assert.Contains("exit code 1", error.Message);
+        Assert.IsAssignableFrom<TerminalHostException>(error); // The failure the application layer knows, not tmux's own.
     }
 
     private static async Task<T> Eventually<T>(Func<Task<T>> read, Func<T, bool> done)

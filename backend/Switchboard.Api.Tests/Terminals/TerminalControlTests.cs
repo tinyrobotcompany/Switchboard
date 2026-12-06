@@ -88,6 +88,7 @@ public sealed class TerminalControlTests : IDisposable
     [InlineData("missing")]
     [InlineData("relative")]
     [InlineData("file")]
+    [InlineData("nul")]
     public async Task A_folder_that_is_not_an_existing_folder_inside_the_home_folder_is_refused(string kind)
     {
         var outside = Path.Combine(factory.StateDirectory, "outside");
@@ -100,6 +101,7 @@ public sealed class TerminalControlTests : IDisposable
             "link-out" => Directory.CreateSymbolicLink(Path.Combine(factory.HomeDirectory, "link"), outside).FullName,
             "missing" => Path.Combine(factory.HomeDirectory, "missing"),
             "relative" => "Voxa",
+            "nul" => Path.Combine(factory.HomeDirectory, "bad\0name"),
             _ => CreateFile(Path.Combine(factory.HomeDirectory, "notes.txt")),
         };
 
@@ -144,7 +146,7 @@ public sealed class TerminalControlTests : IDisposable
     [Fact]
     public async Task When_tmux_fails_the_page_is_told_why()
     {
-        terminals.Failure = new InvalidOperationException("tmux did not answer within 10 s.");
+        terminals.Failure = new TerminalHostException("tmux did not answer within 10 s.");
 
         using var response = await SendAsync(HttpMethod.Post, "/api/terminals", Body("claudeCode", Project("Voxa")));
 
@@ -187,7 +189,7 @@ public sealed class TerminalControlTests : IDisposable
     [Fact]
     public async Task When_stopping_fails_the_page_is_told_why()
     {
-        terminals.Failure = new Switchboard.Infrastructure.Terminals.TmuxException("tmux did not answer within 10 s.");
+        terminals.Failure = new TerminalHostException("tmux did not answer within 10 s.");
 
         using var response = await SendAsync(HttpMethod.Delete, $"/api/terminals/{FakeTerminalHost.KnownId}");
 
