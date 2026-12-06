@@ -7,6 +7,7 @@ const xterm = vi.hoisted(() => ({
   fits: 0,
   webgl: [] as { disposed: boolean; lost?: () => void }[],
   webglFails: false,
+  webglActivationFails: false,
   fontLoads: [] as string[],
 }))
 
@@ -19,7 +20,10 @@ vi.mock('@xterm/xterm', () => ({
     focused = false
     addons: unknown[] = []
     constructor(public options: Record<string, unknown>) { xterm.terminals.push(this) }
-    loadAddon(addon: unknown) { this.addons.push(addon) }
+    loadAddon(addon: unknown) {
+      if (xterm.webglActivationFails && xterm.webgl.includes(addon as never)) throw new Error('WebGL could not start')
+      this.addons.push(addon)
+    }
     open(element: HTMLElement) { this.openedIn = element }
     focus() { this.focused = true }
     write() {}
@@ -223,6 +227,40 @@ describe('the terminal page drawing', () => {
 
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
     document.documentElement.style.removeProperty('--font-jetbrains-mono')
+  })
+
+  test('a font that never finishes loading delays the terminal by one second at most', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      document.documentElement.style.setProperty('--font-jetbrains-mono', "'JetBrains Mono'")
+      Object.defineProperty(document, 'fonts', { configurable: true, value: { load: () => new Promise(() => {}) } })
+      window.history.pushState(null, '', '/terminal.html?id=6f1c')
+
+      render(<TerminalPage />)
+      await act(() => vi.advanceTimersByTimeAsync(900))
+      expect(FakeSocket.instances).toHaveLength(0)
+      await act(() => vi.advanceTimersByTimeAsync(200))
+
+      await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
+    } finally {
+      document.documentElement.style.removeProperty('--font-jetbrains-mono')
+      vi.useRealTimers()
+    }
+  })
+
+  test('a WebGL renderer that fails to start is freed, and the terminal draws the default way', async () => {
+    xterm.webglActivationFails = true
+    try {
+      window.history.pushState(null, '', '/terminal.html?id=6f1c')
+
+      render(<TerminalPage />)
+
+      await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
+      expect(xterm.webgl[0].disposed).toBe(true)
+      expect(xterm.terminals[0].addons).toHaveLength(1) // Only the fit addon.
+    } finally {
+      xterm.webglActivationFails = false
+    }
   })
 
   // Last in the file: it swaps the WebGL module, which later tests would otherwise see.

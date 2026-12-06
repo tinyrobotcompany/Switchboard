@@ -41,15 +41,17 @@ export default function TerminalView() {
       const fit = new FitAddon()
       terminal.loadAddon(fit)
       terminal.open(container.current)
+      // WebGL draws box and table lines itself, so they join up whatever the font. Without it, the default renderer
+      // still works.
+      let webgl: { dispose(): void } | undefined
       try {
-        // WebGL draws box and table lines itself, so they join up whatever the font. Without it, the default
-        // renderer still works.
         if (!webglModule) throw new Error('No WebGL renderer.')
-        const webgl = new webglModule.WebglAddon()
-        webgl.onContextLoss(() => webgl.dispose())
-        terminal.loadAddon(webgl)
+        const addon = new webglModule.WebglAddon()
+        webgl = addon
+        addon.onContextLoss(() => addon.dispose())
+        terminal.loadAddon(addon)
       } catch {
-        // No WebGL in this browser: keep the default renderer.
+        webgl?.dispose() // No WebGL in this browser: free what was made and keep the default renderer.
       }
       fit.fit()
       const close = openTerminal(WebSocket, window.location, id, terminal, setStatus)
@@ -94,12 +96,20 @@ function StatusText({ status }: { status: TerminalStatus }) {
   )
 }
 
-/** Settles once the font's regular and bold faces are loaded, or at once when the browser cannot load it. */
+/** How long the terminal waits for its font before opening anyway: a slow font must never keep it closed. */
+const FontWaitMs = 1000
+
+/**
+ * Settles once the font's regular and bold faces are loaded, after one second at most, or at once when the browser
+ * cannot load the font.
+ */
 function fontLoaded(font: string): Promise<unknown> {
   if (!font || typeof document.fonts?.load !== 'function') return Promise.resolve()
+  let loading: Promise<unknown>
   try {
-    return Promise.all([document.fonts.load(`13px ${font}`), document.fonts.load(`bold 13px ${font}`)]).catch(() => undefined)
+    loading = Promise.all([document.fonts.load(`13px ${font}`), document.fonts.load(`bold 13px ${font}`)]).catch(() => undefined)
   } catch {
     return Promise.resolve() // For example a font name the browser cannot read.
   }
+  return Promise.race([loading, new Promise((resolve) => setTimeout(resolve, FontWaitMs))])
 }
