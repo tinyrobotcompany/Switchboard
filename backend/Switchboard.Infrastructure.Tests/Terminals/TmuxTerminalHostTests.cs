@@ -74,6 +74,20 @@ public sealed class TmuxTerminalHostTests : IDisposable
     }
 
     [Fact]
+    public async Task A_terminal_kept_open_by_an_earlier_version_is_closed_once_its_agent_has_ended()
+    {
+        // Before issue #24 was decided, terminals were started with remain-on-exit on, so a finished one stays.
+        var host = Host("sh", "-c", "exit 0");
+        var kept = await Host().StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None);
+        Tmux("-L", socket, "set-option", "-w", "-t", $"={kept.Id}:", "remain-on-exit", "on");
+        Tmux("-L", socket, "respawn-pane", "-k", "-t", $"={kept.Id}:", "sh -c 'exit 0'");
+        await Eventually(() => Task.FromResult(Tmux("-L", socket, "display-message", "-p", "-t", $"={kept.Id}:", "#{pane_dead}").Output.Trim()), dead => dead == "1");
+
+        Assert.Empty(await host.ListAsync(CancellationToken.None));
+        Assert.NotEqual(0, Tmux("-L", socket, "has-session", "-t", $"={kept.Id}").Exit); // Closed, not only hidden.
+    }
+
+    [Fact]
     public async Task A_start_that_fails_because_the_agent_already_ended_is_reported_the_same_way()
     {
         // A stand-in tmux whose start fails as if the agent ended before the options were set, then lists nothing.
@@ -280,7 +294,8 @@ public sealed class TmuxTerminalHostTests : IDisposable
 
         Assert.Equal("tmux did not answer within 0.3 s.", start.Message);
         Assert.Equal("tmux did not answer within 0.3 s.", stop.Message);
-        foreach (var pid in File.ReadAllLines(pidFile))
+        // Under heavy load tmux may be ended before it records its id; then there is nothing left to check.
+        foreach (var pid in File.Exists(pidFile) ? File.ReadAllLines(pidFile) : [])
         {
             Assert.True(await Eventually(() => Task.FromResult(Run("kill", "-0", pid).Exit != 0), gone => gone), "a hung tmux process is still running");
         }

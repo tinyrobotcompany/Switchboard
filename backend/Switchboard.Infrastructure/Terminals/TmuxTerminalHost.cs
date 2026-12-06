@@ -44,7 +44,8 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
     private const string ServerOption = "@switchboard-server";
     private const int MaxSize = 1000;
     private const char Separator = '\t';
-    private const string ListFormat = "#{session_name}\t#{" + AgentOption + "}\t#{session_created}\t#{session_path}";
+    // pane_dead is 1 only for a terminal started before issue #24 was decided, with remain-on-exit on.
+    private const string ListFormat = "#{session_name}\t#{" + AgentOption + "}\t#{session_created}\t#{pane_dead}\t#{session_path}";
 
     public async Task<OwnedTerminal> StartAsync(TerminalStart start, CancellationToken cancellationToken)
     {
@@ -104,7 +105,14 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
             return NoServer(result) ? [] : throw Failure("list-sessions", result); // It may have just ended.
         }
 
-        return [.. result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(Parse).OfType<OwnedTerminal>()];
+        var listed = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(Parse).OfType<Listed>().ToList();
+        foreach (var ended in listed.Where(terminal => terminal.AgentEnded))
+        {
+            // A terminal an earlier version kept open after its agent ended: closed now, as every terminal is (#24).
+            await RunAsync(["kill-session", "-t", $"={ended.Terminal.Id}"], CancellationToken.None);
+        }
+
+        return [.. listed.Where(terminal => !terminal.AgentEnded).Select(terminal => terminal.Terminal)];
     }
 
     public async Task<bool> StopAsync(string id, CancellationToken cancellationToken)
@@ -155,22 +163,26 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
         || (result.Error.Contains("error connecting to", StringComparison.Ordinal)
             && result.Error.Contains("(No such file or directory)", StringComparison.Ordinal));
 
+    private sealed record Listed(OwnedTerminal Terminal, bool AgentEnded);
+
     /// <summary>One line of <see cref="ListFormat"/>, or null for a session Switchboard did not start.</summary>
-    private static OwnedTerminal? Parse(string line)
+    private static Listed? Parse(string line)
     {
-        var fields = line.Split(Separator, 4); // The folder comes last, so a tab in it stays in it.
-        if (fields.Length != 4)
+        var fields = line.Split(Separator, 5); // The folder comes last, so a tab in it stays in it.
+        if (fields.Length != 5)
         {
             return null;
         }
 
         var agent = Enum.GetValues<AgentKind>().Cast<AgentKind?>().FirstOrDefault(kind => kind.ToString() == fields[1]);
         return agent is { } kind
-            ? new OwnedTerminal(
-                fields[0],
-                kind,
-                fields[3],
-                DateTimeOffset.FromUnixTimeSeconds(long.Parse(fields[2], CultureInfo.InvariantCulture)))
+            ? new Listed(
+                new OwnedTerminal(
+                    fields[0],
+                    kind,
+                    fields[4],
+                    DateTimeOffset.FromUnixTimeSeconds(long.Parse(fields[2], CultureInfo.InvariantCulture))),
+                AgentEnded: fields[3] == "1")
             : null;
     }
 
