@@ -74,6 +74,21 @@ public sealed class TmuxTerminalHostTests : IDisposable
     }
 
     [Fact]
+    public async Task A_start_that_fails_because_the_agent_already_ended_is_reported_the_same_way()
+    {
+        // A stand-in tmux whose start fails as if the agent ended before the options were set, then lists nothing.
+        var wrapper = Path.Combine(project, "tmux-start-raced");
+        File.WriteAllText(wrapper, "#!/bin/sh\nfor a in \"$@\"; do\n  [ \"$a\" = list-sessions ] && exit 0\n  [ \"$a\" = new-session ] && { echo \"can't find session\" >&2; exit 1; }\ndone\nexec tmux \"$@\"\n");
+        Run("chmod", "u+x", wrapper);
+        var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper, Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.Codex] = ["sh"] } });
+
+        var error = await Assert.ThrowsAsync<TmuxException>(
+            () => host.StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None));
+
+        Assert.Equal("The agent ended as soon as it started. Check that it runs in a normal terminal.", error.Message);
+    }
+
+    [Fact]
     public async Task An_agent_that_ends_as_soon_as_it_starts_is_reported()
     {
         // A stand-in tmux that runs every command but lists no session, as when the agent has already ended.

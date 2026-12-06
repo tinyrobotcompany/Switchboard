@@ -80,14 +80,15 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
         // agent running that its caller believes did not start.
         cancellationToken.ThrowIfCancellationRequested();
         var result = await RunAsync(arguments, CancellationToken.None);
-        if (result.ExitCode != 0)
+        // The terminal closes when its agent ends (Simon, issue #24), so an agent that could not run is already gone,
+        // whether tmux finished the start or not.
+        var started = (await ListAsync(CancellationToken.None)).SingleOrDefault(terminal => terminal.Id == id);
+        if (started is null && result.ExitCode != 0 && !result.Error.Contains("can't find session", StringComparison.Ordinal))
         {
             throw Failure("new-session", result);
         }
 
-        // The terminal closes when its agent ends (Simon, issue #24), so an agent that could not run is already gone.
-        return (await ListAsync(CancellationToken.None)).SingleOrDefault(terminal => terminal.Id == id)
-            ?? throw new TmuxException("The agent ended as soon as it started. Check that it runs in a normal terminal.");
+        return started ?? throw new TmuxException("The agent ended as soon as it started. Check that it runs in a normal terminal.");
     }
 
     public async Task<IReadOnlyList<OwnedTerminal>> ListAsync(CancellationToken cancellationToken)
