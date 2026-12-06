@@ -13,6 +13,9 @@ public sealed class TmuxOptions
 
     public string Executable { get; init; } = "tmux";
 
+    /// <summary>How long one tmux call may take. A tmux that does not answer by then is ended and reported.</summary>
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(10);
+
     /// <summary>
     /// The fixed command that starts each agent. tmux runs a one-element command through its shell and a longer one
     /// directly, so these are constants of Switchboard, never input from the page. Tests replace the agents with
@@ -216,12 +219,20 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
         var info = StartInfo(arguments);
         cancellationToken.ThrowIfCancellationRequested(); // A cancelled call never starts tmux.
         using var process = Process.Start(info) ?? throw new TmuxException($"{options.Executable} did not start.");
+        // Even a call run without the caller's token (start, stop) ends when tmux hangs, so a request never waits forever.
+        using var timeout = new CancellationTokenSource(options.Timeout);
+        using var ending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {
-            var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            var error = process.StandardError.ReadToEndAsync(cancellationToken);
-            await process.WaitForExitAsync(cancellationToken);
+            var output = process.StandardOutput.ReadToEndAsync(ending.Token);
+            var error = process.StandardError.ReadToEndAsync(ending.Token);
+            await process.WaitForExitAsync(ending.Token);
             return new TmuxResult(process.ExitCode, await output, await error);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            process.Kill(entireProcessTree: true);
+            throw new TmuxException(string.Create(CultureInfo.InvariantCulture, $"tmux did not answer within {options.Timeout.TotalSeconds:0.#} s."));
         }
         catch (OperationCanceledException)
         {

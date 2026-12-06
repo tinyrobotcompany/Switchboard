@@ -23,7 +23,23 @@ public sealed class FakeTerminalHost : ITerminalHost
         return Task.FromResult<ITerminalConnection?>(id == KnownId ? Terminal : null);
     }
 
-    public Task<OwnedTerminal> StartAsync(TerminalStart start, CancellationToken cancellationToken) => throw new NotSupportedException();
+    public List<TerminalStart> Starts { get; } = [];
+
+    public List<string> Stops { get; } = [];
+
+    /// <summary>When set, starting and stopping fail with it, as when tmux fails.</summary>
+    public Exception? Failure { get; set; }
+
+    public Task<OwnedTerminal> StartAsync(TerminalStart start, CancellationToken cancellationToken)
+    {
+        if (Failure is not null)
+        {
+            return Task.FromException<OwnedTerminal>(Failure);
+        }
+
+        Starts.Add(start);
+        return Task.FromResult(new OwnedTerminal(KnownId, start.Agent, start.ProjectDirectory, new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero), Exited: false));
+    }
 
     /// <summary>What <see cref="ListAsync"/> answers.</summary>
     public List<OwnedTerminal> Listed { get; } = [];
@@ -36,7 +52,16 @@ public sealed class FakeTerminalHost : ITerminalHost
         return Task.FromResult<IReadOnlyList<OwnedTerminal>>([.. Listed]);
     }
 
-    public Task<bool> StopAsync(string id, CancellationToken cancellationToken) => throw new NotSupportedException();
+    public Task<bool> StopAsync(string id, CancellationToken cancellationToken)
+    {
+        if (Failure is not null)
+        {
+            return Task.FromException<bool>(Failure);
+        }
+
+        Stops.Add(id);
+        return Task.FromResult(id == KnownId);
+    }
 }
 
 public sealed class FakeTerminal : ITerminalConnection

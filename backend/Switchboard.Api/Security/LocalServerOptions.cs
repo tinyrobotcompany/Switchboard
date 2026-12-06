@@ -12,6 +12,9 @@ public sealed class LocalServerOptions
     public string StateDirectory { get; set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".switchboard");
 
+    /// <summary>Agents start only in folders inside this one (SWB-062, #45). Tests point it at a temporary directory.</summary>
+    public string HomeDirectory { get; set; } = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
     /// <summary>The exported UI to serve (<c>frontend/out</c>), or null to serve none. Set by <c>scripts/switchboard.sh</c>.</summary>
     public string? UiRoot { get; set; }
 
