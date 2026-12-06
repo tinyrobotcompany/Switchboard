@@ -26,9 +26,10 @@ export default function TerminalView() {
     Promise.all([
       import('@xterm/xterm'),
       import('@xterm/addon-fit'),
-      import('@xterm/addon-webgl'),
-      font ? Promise.all([document.fonts.load(`13px ${font}`), document.fonts.load(`bold 13px ${font}`)]).catch(() => []) : [],
-    ]).then(([{ Terminal }, { FitAddon }, { WebglAddon }]) => {
+      // WebGL is optional: if its code cannot load, the default renderer draws.
+      import('@xterm/addon-webgl').catch(() => null),
+      fontLoaded(font),
+    ]).then(([{ Terminal }, { FitAddon }, webglModule]) => {
       if (stopped || !container.current) return
 
       const terminal = new Terminal({
@@ -43,7 +44,8 @@ export default function TerminalView() {
       try {
         // WebGL draws box and table lines itself, so they join up whatever the font. Without it, the default
         // renderer still works.
-        const webgl = new WebglAddon()
+        if (!webglModule) throw new Error('No WebGL renderer.')
+        const webgl = new webglModule.WebglAddon()
         webgl.onContextLoss(() => webgl.dispose())
         terminal.loadAddon(webgl)
       } catch {
@@ -90,4 +92,14 @@ function StatusText({ status }: { status: TerminalStatus }) {
       {status === 'live' ? 'Live' : 'Connecting…'}
     </span>
   )
+}
+
+/** Settles once the font's regular and bold faces are loaded, or at once when the browser cannot load it. */
+function fontLoaded(font: string): Promise<unknown> {
+  if (!font || typeof document.fonts?.load !== 'function') return Promise.resolve()
+  try {
+    return Promise.all([document.fonts.load(`13px ${font}`), document.fonts.load(`bold 13px ${font}`)]).catch(() => undefined)
+  } catch {
+    return Promise.resolve() // For example a font name the browser cannot read.
+  }
 }

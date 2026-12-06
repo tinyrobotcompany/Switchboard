@@ -210,4 +210,36 @@ describe('the terminal page drawing', () => {
     xterm.webgl[0].lost?.()
     expect(xterm.webgl[0].disposed).toBe(true)
   })
+
+  test.each([
+    ['no font loading in the browser', undefined],
+    ['a font the browser cannot load', { load: () => { throw new SyntaxError('bad font') } }],
+  ])('with %s, the terminal still opens', async (_, fonts) => {
+    document.documentElement.style.setProperty('--font-jetbrains-mono', "'JetBrains Mono'")
+    Object.defineProperty(document, 'fonts', { configurable: true, value: fonts })
+    window.history.pushState(null, '', '/terminal.html?id=6f1c')
+
+    render(<TerminalPage />)
+
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
+    document.documentElement.style.removeProperty('--font-jetbrains-mono')
+  })
+
+  // Last in the file: it swaps the WebGL module, which later tests would otherwise see.
+  test('when the WebGL code cannot be loaded, the terminal opens with the default drawing', async () => {
+    vi.resetModules()
+    vi.doMock('@xterm/addon-webgl', () => { throw new Error('chunk failed') })
+    try {
+      const { default: Page } = await import('../app/terminal/page')
+      window.history.pushState(null, '', '/terminal.html?id=6f1c')
+
+      render(<Page />)
+
+      await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
+      expect(xterm.terminals[0].addons).toHaveLength(1) // Only the fit addon.
+    } finally {
+      vi.doUnmock('@xterm/addon-webgl')
+      vi.resetModules()
+    }
+  })
 })
