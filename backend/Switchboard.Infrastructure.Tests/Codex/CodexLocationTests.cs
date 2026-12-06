@@ -124,6 +124,21 @@ public sealed class CodexLocationTests : IDisposable
     }
 
     [Fact]
+    public void A_workdir_that_cannot_be_read_moves_nothing_rather_than_falling_back_to_the_turn()
+    {
+        var voxa = Repository("Voxa");
+        var reader = new CodexRolloutReader("s");
+        Read(reader, Line("session_meta", new { cwd = voxa }));
+        Read(reader, Line("turn_context", new { model = "gpt-5.5", cwd = Repository("Weather_Station") }));
+
+        var numeric = Read(reader, Line("response_item", new { type = "function_call", call_id = "a", name = "exec_command", arguments = "{\"cmd\":\"ls\",\"workdir\":7}" }));
+        var unquoted = Read(reader, Line("response_item", new { type = "custom_tool_call", call_id = "b", name = "exec", input = "text(await tools.exec_command({cmd:\"ls\",workdir:here}));" }));
+
+        Assert.IsType<ToolCallStarted>(Assert.Single(numeric));
+        Assert.IsType<ToolCallStarted>(Assert.Single(unquoted));
+    }
+
+    [Fact]
     public void A_function_call_to_exec_command_moves_the_session_too()
     {
         var skills = Repository("skills");

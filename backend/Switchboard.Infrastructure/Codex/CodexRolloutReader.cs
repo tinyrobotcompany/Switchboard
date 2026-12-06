@@ -196,9 +196,10 @@ public sealed partial class CodexRolloutReader
                 return null; // Not the arguments of a command: nothing is known about its folder.
             }
 
-            return parsed.RootElement.TryGetProperty("workdir", out var workdir) && workdir.ValueKind == JsonValueKind.String
-                ? workdir.GetString()
-                : turnDirectory;
+            // No workdir: the turn's folder. A workdir that is not text: unknown, so nothing moves.
+            return !parsed.RootElement.TryGetProperty("workdir", out var workdir) ? turnDirectory
+                : workdir.ValueKind == JsonValueKind.String ? workdir.GetString()
+                : null;
         }
 
         var input = LineFields.Text(payload, "input", "The tool call");
@@ -208,7 +209,13 @@ public sealed partial class CodexRolloutReader
         }
 
         var workdirs = WorkdirPattern().Matches(input);
-        return workdirs.Count == 0 ? turnDirectory : JsonSerializer.Deserialize<string>(workdirs[^1].Groups["path"].Value);
+        if (workdirs.Count == 0)
+        {
+            // A workdir the pattern cannot read leaves the folder unknown; none at all means the turn's folder.
+            return input.Contains("workdir", StringComparison.Ordinal) ? null : turnDirectory;
+        }
+
+        return JsonSerializer.Deserialize<string>(workdirs[^1].Groups["path"].Value);
     }
 
     [System.Text.RegularExpressions.GeneratedRegex("\"?workdir\"?\\s*:\\s*(?<path>\"(?:[^\"\\\\]|\\\\.)*\")")]
