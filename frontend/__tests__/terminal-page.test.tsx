@@ -5,6 +5,9 @@ import TerminalPage from '../app/terminal/page'
 const xterm = vi.hoisted(() => ({
   terminals: [] as { options: Record<string, unknown>; openedIn: HTMLElement | null; disposed: boolean; focused: boolean; addons: unknown[] }[],
   fits: 0,
+  webgl: [] as { disposed: boolean; lost?: () => void }[],
+  webglFails: false,
+  fontLoads: [] as string[],
 }))
 
 vi.mock('@xterm/xterm', () => ({
@@ -23,6 +26,19 @@ vi.mock('@xterm/xterm', () => ({
     onData() { return { dispose() {} } }
     onBinary() { return { dispose() {} } }
     onResize() { return { dispose() {} } }
+    dispose() { this.disposed = true }
+  },
+}))
+
+vi.mock('@xterm/addon-webgl', () => ({
+  WebglAddon: class {
+    disposed = false
+    lost?: () => void
+    constructor() {
+      if (xterm.webglFails) throw new Error('no WebGL')
+      xterm.webgl.push(this)
+    }
+    onContextLoss(listener: () => void) { this.lost = listener; return { dispose() {} } }
     dispose() { this.disposed = true }
   },
 }))
@@ -49,6 +65,10 @@ describe('the terminal page', () => {
   beforeEach(() => {
     xterm.terminals.length = 0
     xterm.fits = 0
+    xterm.webgl.length = 0
+    xterm.webglFails = false
+    xterm.fontLoads.length = 0
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { load: (font: string) => { xterm.fontLoads.push(font); return Promise.resolve([]) } } })
     FakeSocket.instances = []
     vi.stubGlobal('WebSocket', FakeSocket)
   })
@@ -67,7 +87,7 @@ describe('the terminal page', () => {
     expect(FakeSocket.instances[0].url).toBe(`ws://${window.location.host}/api/terminals/6f1c/socket`)
     const terminal = xterm.terminals[0]
     expect(terminal.openedIn).toBe(screen.getByTestId('terminal'))
-    expect(terminal.addons).toHaveLength(1)
+    expect(terminal.addons).toHaveLength(2) // Fit and WebGL.
     expect(terminal.focused).toBe(true)
     expect(xterm.fits).toBe(1)
     expect(screen.getByText('Connecting…')).toBeDefined()
@@ -131,5 +151,63 @@ describe('the terminal page', () => {
     await waitFor(() => expect(screen.getByText('No terminal chosen. Open one from the overview.')).toBeDefined())
     expect(FakeSocket.instances).toHaveLength(0)
     expect(screen.getByRole('link', { name: 'Switchboard' }).getAttribute('href')).toBe('/')
+  })
+})
+
+describe('the terminal page drawing', () => {
+  beforeEach(() => {
+    xterm.terminals.length = 0
+    xterm.webgl.length = 0
+    xterm.webglFails = false
+    xterm.fontLoads.length = 0
+    FakeSocket.instances = []
+    vi.stubGlobal('WebSocket', FakeSocket)
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { load: (font: string) => { xterm.fontLoads.push(font); return Promise.resolve([]) } } })
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  test('waits for the monospace font, so characters are measured in it and line up', async () => {
+    document.documentElement.style.setProperty('--font-jetbrains-mono', "'JetBrains Mono'")
+    const pending: ((value: unknown) => void)[] = []
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { load: (font: string) => { xterm.fontLoads.push(font); return new Promise((resolve) => { pending.push(resolve) }) } } })
+    window.history.pushState(null, '', '/terminal.html?id=6f1c')
+
+    render(<TerminalPage />)
+    await waitFor(() => expect(xterm.fontLoads).toEqual(["13px 'JetBrains Mono'", "bold 13px 'JetBrains Mono'"]))
+    expect(xterm.terminals).toHaveLength(0)
+
+    pending.forEach((loaded) => loaded([]))
+
+    await waitFor(() => expect(xterm.terminals).toHaveLength(1))
+    document.documentElement.style.removeProperty('--font-jetbrains-mono')
+  })
+
+  test('draws with WebGL, which draws table lines itself, and frees it with the terminal', async () => {
+    window.history.pushState(null, '', '/terminal.html?id=6f1c')
+    const { unmount } = render(<TerminalPage />)
+
+    await waitFor(() => expect(xterm.webgl).toHaveLength(1))
+    expect(xterm.terminals[0].addons).toContain(xterm.webgl[0])
+    unmount()
+    expect(xterm.terminals[0].disposed).toBe(true)
+  })
+
+  test('without WebGL, or when it is lost, the terminal keeps drawing the default way', async () => {
+    xterm.webglFails = true
+    window.history.pushState(null, '', '/terminal.html?id=6f1c')
+    render(<TerminalPage />)
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
+    expect(xterm.terminals[0].addons).toHaveLength(1) // Only the fit addon.
+
+    cleanup()
+    xterm.webglFails = false
+    render(<TerminalPage />)
+    await waitFor(() => expect(xterm.webgl).toHaveLength(1))
+    xterm.webgl[0].lost?.()
+    expect(xterm.webgl[0].disposed).toBe(true)
   })
 })

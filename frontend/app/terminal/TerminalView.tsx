@@ -20,11 +20,17 @@ export default function TerminalView() {
 
     let stopped = false
     let stop = () => {}
-    // xterm.js needs the browser, so it loads only here, never in the static export's pre-render.
-    Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit')]).then(([{ Terminal }, { FitAddon }]) => {
+    const font = getComputedStyle(document.documentElement).getPropertyValue('--font-jetbrains-mono').trim()
+    // xterm.js measures one character once, so the font must be loaded first, or every line is laid out with the
+    // fallback font's widths and drifts. xterm.js needs the browser, so it loads only here, never in the pre-render.
+    Promise.all([
+      import('@xterm/xterm'),
+      import('@xterm/addon-fit'),
+      import('@xterm/addon-webgl'),
+      font ? Promise.all([document.fonts.load(`13px ${font}`), document.fonts.load(`bold 13px ${font}`)]).catch(() => []) : [],
+    ]).then(([{ Terminal }, { FitAddon }, { WebglAddon }]) => {
       if (stopped || !container.current) return
 
-      const font = getComputedStyle(document.documentElement).getPropertyValue('--font-jetbrains-mono').trim()
       const terminal = new Terminal({
         fontFamily: font ? `${font}, monospace` : 'monospace',
         fontSize: 13,
@@ -34,6 +40,15 @@ export default function TerminalView() {
       const fit = new FitAddon()
       terminal.loadAddon(fit)
       terminal.open(container.current)
+      try {
+        // WebGL draws box and table lines itself, so they join up whatever the font. Without it, the default
+        // renderer still works.
+        const webgl = new WebglAddon()
+        webgl.onContextLoss(() => webgl.dispose())
+        terminal.loadAddon(webgl)
+      } catch {
+        // No WebGL in this browser: keep the default renderer.
+      }
       fit.fit()
       const close = openTerminal(WebSocket, window.location, id, terminal, setStatus)
       const refit = () => fit.fit()
