@@ -49,6 +49,18 @@ public sealed class ClaudeLocationTests : IDisposable
     }
 
     [Fact]
+    public void Another_folder_in_the_same_repository_changes_nothing()
+    {
+        var template = Repository("project-template");
+        var reader = new ClaudeTranscriptReader("s");
+        reader.Read(Line(Directory.CreateDirectory(Path.Combine(template, "template", "base")).FullName));
+
+        var events = reader.Read(Line(Directory.CreateDirectory(Path.Combine(template, "src")).FullName));
+
+        Assert.IsType<MessageAdded>(Assert.Single(events).Payload);
+    }
+
+    [Fact]
     public void Moving_to_another_repository_moves_the_session_there()
     {
         const string applications = "/usr/bin"; // Outside any repository, unlike the test run's temporary folder.

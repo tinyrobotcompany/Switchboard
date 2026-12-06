@@ -67,16 +67,17 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
         // has checked out now; a folder outside any repository, or a detached HEAD, keeps what the line records.
         var repository = git.Locate(directory);
         var branch = repository?.Branch ?? recorded;
+        var workingTree = repository?.WorkingTree ?? directory; // Another folder of the same repository is no move.
         if (!State.Started)
         {
-            payloads.Add(new SessionStarted(AgentKind.ClaudeCode, repository?.WorkingTree ?? directory, branch, repository?.Repository));
+            payloads.Add(new SessionStarted(AgentKind.ClaudeCode, workingTree, branch, repository?.Repository));
         }
-        else if (directory != State.WorkingDirectory || branch != State.GitBranch)
+        else if (workingTree != State.WorkingDirectory || branch != State.GitBranch)
         {
-            payloads.Add(new LocationChanged(repository?.WorkingTree ?? directory, branch, repository?.Repository));
+            payloads.Add(new LocationChanged(workingTree, branch, repository?.Repository));
         }
 
-        State = State with { Started = true, WorkingDirectory = directory, GitBranch = branch };
+        State = State with { Started = true, WorkingDirectory = workingTree, GitBranch = branch };
     }
 
     private string ReadUser(JsonElement root)
