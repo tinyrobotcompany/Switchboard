@@ -61,6 +61,18 @@ public sealed class TerminalControlTests : IDisposable
     }
 
     [Fact]
+    public async Task A_folder_typed_in_another_case_is_accepted_where_the_file_system_ignores_case()
+    {
+        var project = Project("Voxa");
+        var otherCase = project.ToUpperInvariant();
+        var ignoresCase = Directory.Exists(otherCase); // macOS and Windows by default; Linux not.
+
+        using var response = await SendAsync(HttpMethod.Post, "/api/terminals", Body("codex", otherCase));
+
+        Assert.Equal(ignoresCase ? HttpStatusCode.Created : HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
     public async Task The_home_folder_itself_may_be_chosen()
     {
         using var response = await SendAsync(HttpMethod.Post, "/api/terminals", Body("codex", factory.HomeDirectory));

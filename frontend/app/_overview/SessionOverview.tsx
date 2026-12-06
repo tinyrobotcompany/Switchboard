@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { applyMessage, connect, signIn, type Sessions, type StreamStatus } from './live'
 import { buildOverview, type Card, type Overview as OverviewData } from './overview'
 import { NewAgent } from './NewAgent'
@@ -24,12 +24,16 @@ export default function SessionOverview() {
   const [status, setStatus] = useState<PageStatus>('connecting')
   const [now, setNow] = useState(() => new Date())
   const [terminals, setTerminals] = useState<OwnedTerminal[]>([])
+  const mounted = useRef(false)
   const refreshTerminals = useCallback(() => {
-    loadTerminals().then(setTerminals)
+    loadTerminals().then((list) => {
+      if (mounted.current) setTerminals(list) // A refresh that answers after the page closed changes nothing.
+    })
   }, [])
 
   useEffect(() => {
     let close = () => {}
+    mounted.current = true
     let terminalPoll: ReturnType<typeof setInterval> | undefined
     let stopped = false
     signIn(window).then((result) => {
@@ -47,6 +51,7 @@ export default function SessionOverview() {
     const clock = setInterval(() => setNow(new Date()), 1000) // Keeps the ages current.
     return () => {
       stopped = true
+      mounted.current = false
       close()
       clearInterval(clock)
       clearInterval(terminalPoll)

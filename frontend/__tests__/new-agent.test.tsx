@@ -93,6 +93,25 @@ describe('starting an agent from the overview', () => {
     expect(within(dialog).getByRole('button', { name: 'Start' })).toHaveProperty('disabled', false)
   })
 
+  test('once started, the dialog cannot be cancelled, since the start goes on', async () => {
+    let answer: (value: unknown) => void = () => {}
+    vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => { answer = resolve })))
+    show()
+    fireEvent.click(screen.getByRole('button', { name: 'New agent' }))
+    const dialog = screen.getByRole('dialog', { name: 'New agent' })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Project folder' }), { target: { value: '/etc' } })
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Start' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('dialog', { name: 'New agent' })).toBeDefined()
+    expect(within(dialog).getByText('Starting…')).toBeDefined()
+    answer({ ok: false, status: 400, json: () => Promise.resolve({ error: 'Choose an existing folder inside your home folder.' }) })
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toBeDefined())
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveProperty('disabled', false)
+  })
+
   test('cancel closes the dialog without starting anything', () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)

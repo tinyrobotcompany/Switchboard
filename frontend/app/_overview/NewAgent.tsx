@@ -93,7 +93,9 @@ function NewAgentDialog({ recentProjects, onClose, onStarted }: { recentProjects
         {error && <p role="alert" className="m-0 text-attn">{error}</p>}
 
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-lg border border-line px-3 py-1.5 text-[13px]">Cancel</button>
+          {starting && <span className="self-center text-[13px] text-muted">Starting…</span>}
+          {/* Once asked, Switchboard finishes the start, so it cannot be cancelled from here. */}
+          <button type="button" onClick={onClose} disabled={starting} className="rounded-lg border border-line px-3 py-1.5 text-[13px] disabled:opacity-50">Cancel</button>
           <button
             type="button"
             onClick={start}

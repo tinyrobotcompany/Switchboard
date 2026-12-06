@@ -14,10 +14,12 @@ public static class ProjectFolder
             return null;
         }
 
+        // macOS and Windows ignore case by default, so a folder typed in another case is the same folder there.
+        var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         var home = RealPath(homeDirectory);
         var real = RealPath(folder);
         return home is not null && real is not null
-            && (real == home || real.StartsWith(Path.TrimEndingDirectorySeparator(home) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            && (string.Equals(real, home, comparison) || real.StartsWith(Path.TrimEndingDirectorySeparator(home) + Path.DirectorySeparatorChar, comparison))
             ? real
             : null;
     }
