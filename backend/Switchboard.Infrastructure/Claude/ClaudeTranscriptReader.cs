@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Switchboard.Domain.Sessions;
+using Switchboard.Infrastructure.Git;
 
 namespace Switchboard.Infrastructure.Claude;
 
@@ -14,12 +15,14 @@ public sealed class ClaudeTranscriptReader
 {
     private readonly string sessionId;
     private readonly HashSet<string> countedMessages = new(StringComparer.Ordinal);
+    private readonly GitLocator git;
     private ReaderState state = ReaderState.Initial;
 
-    public ClaudeTranscriptReader(string sessionId)
+    public ClaudeTranscriptReader(string sessionId, GitLocator? git = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         this.sessionId = sessionId;
+        this.git = git ?? new GitLocator();
     }
 
     public IReadOnlyList<SessionEvent> Read(string line)
@@ -51,7 +54,7 @@ public sealed class ClaudeTranscriptReader
             var timestamp = TimestampOf(root);
             try
             {
-                var interpreter = new ClaudeLineInterpreter(state, countedMessages);
+                var interpreter = new ClaudeLineInterpreter(state, countedMessages, git);
                 var events = interpreter.Interpret(root)
                     .Select(payload => new SessionEvent(sessionId, null, timestamp, line, payload))
                     .ToList();

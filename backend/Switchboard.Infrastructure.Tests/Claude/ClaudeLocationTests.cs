@@ -1,0 +1,51 @@
+using Switchboard.Domain.Sessions;
+using Switchboard.Infrastructure.Claude;
+
+namespace Switchboard.Infrastructure.Tests.Claude;
+
+/// <summary>
+/// Point 1 of Simon's review (2026-12-06): a Claude Code session belongs to the Git repository of the folder it works
+/// in (its <c>cwd</c>, recorded on every line), with a worktree counted under its main repository.
+/// </summary>
+public sealed class ClaudeLocationTests : IDisposable
+{
+    private readonly string root = Directory.CreateTempSubdirectory("switchboard-claude-git-").FullName;
+
+    public void Dispose() => Directory.Delete(root, recursive: true);
+
+    private string Repository(string name)
+    {
+        var path = Path.Combine(root, name);
+        Directory.CreateDirectory(Path.Combine(path, ".git"));
+        File.WriteAllText(Path.Combine(path, ".git", "HEAD"), "ref: refs/heads/main\n");
+        return path;
+    }
+
+    private static string Line(string cwd, string branch = "main") =>
+        $$$"""{"type":"user","timestamp":"2026-12-06T08:00:00Z","cwd":{{{System.Text.Json.JsonSerializer.Serialize(cwd)}}},"gitBranch":"{{{branch}}}","message":{"role":"user","content":"hello"}}""";
+
+    [Fact]
+    public void A_session_in_a_subfolder_belongs_to_its_repository()
+    {
+        var template = Repository("project-template");
+        var subfolder = Directory.CreateDirectory(Path.Combine(template, "template", "base")).FullName;
+
+        var events = new ClaudeTranscriptReader("s").Read(Line(subfolder));
+
+        Assert.Equal(new SessionStarted(AgentKind.ClaudeCode, template, "main", template), events[0].Payload);
+    }
+
+    [Fact]
+    public void Moving_to_another_repository_moves_the_session_there()
+    {
+        const string applications = "/usr/bin"; // Outside any repository, unlike the test run's temporary folder.
+        var voxa = Repository("Voxa");
+        var reader = new ClaudeTranscriptReader("s");
+
+        var first = reader.Read(Line(applications))[0].Payload;
+        var second = reader.Read(Line(voxa, "fix/retry"))[0].Payload;
+
+        Assert.Equal(new SessionStarted(AgentKind.ClaudeCode, applications, "main"), first); // Not a repository: as is.
+        Assert.Equal(new LocationChanged(voxa, "fix/retry", voxa), second);
+    }
+}

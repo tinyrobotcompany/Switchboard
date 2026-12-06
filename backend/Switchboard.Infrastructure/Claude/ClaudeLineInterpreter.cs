@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Switchboard.Domain.Sessions;
+using Switchboard.Infrastructure.Git;
 
 namespace Switchboard.Infrastructure.Claude;
 
@@ -7,7 +8,7 @@ namespace Switchboard.Infrastructure.Claude;
 /// Interprets one parsed transcript line. It works on a copy of the reader's state, which the reader keeps
 /// only when the whole line was read, so a bad line changes nothing.
 /// </summary>
-internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<string> countedMessages)
+internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<string> countedMessages, GitLocator git)
 {
     // Claude Code writes this model name on lines it makes up itself, such as API error messages.
     private const string SyntheticModel = "<synthetic>";
@@ -62,13 +63,17 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
         var branch = root.TryGetProperty("gitBranch", out _)
             ? OptionalString(root, "gitBranch") is { Length: > 0 } name ? name : null
             : State.GitBranch;
+        // The session belongs to the Git repository of its folder (a worktree to its main repository); a folder outside
+        // any repository is taken as it is.
         if (!State.Started)
         {
-            payloads.Add(new SessionStarted(AgentKind.ClaudeCode, directory, branch));
+            var repository = git.Locate(directory);
+            payloads.Add(new SessionStarted(AgentKind.ClaudeCode, repository?.WorkingTree ?? directory, branch, repository?.Repository));
         }
         else if (directory != State.WorkingDirectory || branch != State.GitBranch)
         {
-            payloads.Add(new LocationChanged(directory, branch));
+            var repository = git.Locate(directory);
+            payloads.Add(new LocationChanged(repository?.WorkingTree ?? directory, branch, repository?.Repository));
         }
 
         State = State with { Started = true, WorkingDirectory = directory, GitBranch = branch };

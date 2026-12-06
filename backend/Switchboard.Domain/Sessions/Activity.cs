@@ -41,7 +41,7 @@ public abstract class Activity
         switch (payload)
         {
             case LocationChanged location:
-                MoveTo(location.WorkingDirectory, location.GitBranch);
+                MoveTo(location.WorkingDirectory, location.GitBranch, location.Repository);
                 return true;
             case ModelChanged model:
                 Model = model.Model;
@@ -69,9 +69,11 @@ public abstract class Activity
         }
     }
 
-    internal void MoveTo(string workingDirectory, string? gitBranch)
+    internal void MoveTo(string workingDirectory, string? gitBranch, string? repository)
     {
-        (ProjectDirectory, WorktreePath) = WorkingDirectory.Split(workingDirectory);
+        (ProjectDirectory, WorktreePath) = repository is null
+            ? WorkingDirectory.Split(workingDirectory)
+            : (repository, workingDirectory == repository ? null : workingDirectory);
         GitBranch = gitBranch;
     }
 }

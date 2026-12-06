@@ -18,8 +18,8 @@ A `SessionEvent` is an envelope around one payload:
 
 | Payload | Effect |
 |---|---|
-| `sessionStarted` (`kind`, `workingDirectory`, `gitBranch`) | Sets the agent kind and location. |
-| `locationChanged` (`workingDirectory`, `gitBranch`) | Moves the session or sub-agent. |
+| `sessionStarted` (`kind`, `workingDirectory`, `gitBranch`, `repository`) | Sets the agent kind and location. |
+| `locationChanged` (`workingDirectory`, `gitBranch`, `repository`) | Moves the session or sub-agent. A session belongs to the Git repository of its latest command (Codex: the command's `workdir`, or the turn's `cwd`; Claude Code: the line's `cwd`). `repository` is that main repository, and `workingDirectory` the top of its working tree (a worktree's own folder). Without `repository`, the project comes from the path. A command outside any repository moves nothing. |
 | `modelChanged` (`model`) | Sets the model. |
 | `titleChanged` (`title`) | Sets the session title. |
 | `messageAdded` (`role`, `text`) | Keeps the last message. Clears attention. |

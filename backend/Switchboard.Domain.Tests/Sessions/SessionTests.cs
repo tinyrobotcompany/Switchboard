@@ -89,6 +89,33 @@ public sealed class SessionTests
     }
 
     [Fact]
+    public void A_location_with_its_repository_puts_the_session_in_that_repository()
+    {
+        var session = Started("/Users/example/skills");
+
+        session.Apply(Ev(new LocationChanged("/Users/example/codex-worktrees/voxa-fix", "fix/retry", "/Users/example/Voxa")));
+
+        Assert.Equal("/Users/example/Voxa", session.ProjectDirectory);
+        Assert.Equal("/Users/example/codex-worktrees/voxa-fix", session.WorktreePath);
+        Assert.Equal("fix/retry", session.GitBranch);
+
+        session.Apply(Ev(new LocationChanged("/Users/example/Weather_Station", "main", "/Users/example/Weather_Station")));
+
+        Assert.Equal("/Users/example/Weather_Station", session.ProjectDirectory);
+        Assert.Null(session.WorktreePath); // The repository's own working tree is no worktree.
+    }
+
+    [Fact]
+    public void A_session_started_in_a_repository_belongs_to_it()
+    {
+        var session = new Session(Id);
+
+        session.Apply(Ev(new SessionStarted(AgentKind.Codex, "/Users/example/Voxa/.worktrees/fix", "fix/x", "/Users/example/Voxa")));
+
+        Assert.Equal(("/Users/example/Voxa", "/Users/example/Voxa/.worktrees/fix"), (session.ProjectDirectory, session.WorktreePath));
+    }
+
+    [Fact]
     public void The_current_tool_is_the_latest_call_still_running()
     {
         var session = Started();
