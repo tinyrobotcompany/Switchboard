@@ -1,18 +1,20 @@
 'use client'
 
 import '@xterm/xterm/css/xterm.css'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { openTerminal, type TerminalStatus } from './socket'
 
 /**
  * One agent terminal, live and typeable (PRD CTL-02), shown beside the sidebar. A hidden terminal stays connected, so
  * Simon can move between agents without losing any; `onEnded` tells the page when the agent has ended.
  */
-export default function TerminalView({ id, title, visible, onEnded }: {
+export default function TerminalView({ id, title, visible, onEnded, actions }: {
   id: string
   title: string
   visible: boolean
   onEnded: () => void
+  /** What the page offers for this agent, shown in the terminal's header (for example, ending it). */
+  actions?: ReactNode
 }) {
   const container = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<TerminalStatus>('connecting')
@@ -95,6 +97,7 @@ export default function TerminalView({ id, title, visible, onEnded }: {
         <span className="font-semibold">{title}</span>
         <div className="flex-auto" />
         <StatusText status={status} />
+        {actions}
       </div>
       <div className="min-h-0 flex-1 bg-bg p-2">
         <div ref={container} data-testid="terminal" className="h-full w-full" />

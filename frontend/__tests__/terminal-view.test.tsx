@@ -117,10 +117,11 @@ describe('the terminal view', () => {
     document.documentElement.style.removeProperty('--font-jetbrains-mono')
   })
 
-  test('shows which agent it is', async () => {
-    render(<View />)
+  test('shows which agent it is, with the actions the page gives it', async () => {
+    render(<TerminalView id="6f1c" title="Codex · Voxa" visible onEnded={() => {}} actions={<button type="button">End agent</button>} />)
 
     expect(screen.getByText('Codex · Voxa')).toBeDefined()
+    expect(screen.getByRole('button', { name: 'End agent' })).toBeDefined()
   })
 
   test('when the terminal closes, the view says why', async () => {
