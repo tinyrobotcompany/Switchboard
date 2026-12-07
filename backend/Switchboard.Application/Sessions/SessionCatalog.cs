@@ -71,6 +71,18 @@ public sealed class SessionCatalog : ISessionEventSink
         }
     }
 
+    /// <summary>Every session whose agent and start folder are known.</summary>
+    public IReadOnlyList<KnownLaunch> Launches()
+    {
+        lock (gate)
+        {
+            return [.. sessions.Values
+                .Select(e => e.Session)
+                .Where(s => s.Kind is not null && s.LaunchDirectory is not null)
+                .Select(s => new KnownLaunch(s.Id, s.Kind!.Value, s.LaunchDirectory!, s.StartedAt))];
+        }
+    }
+
     /// <summary>The version of the latest change; 0 before the first.</summary>
     public long Version
     {

@@ -50,9 +50,10 @@ public sealed record TerminalStart(AgentKind Agent, string ProjectDirectory, int
 
 /// <summary>
 /// A terminal Switchboard started. It closes as soon as its agent ends (Simon's decision on issue #24, 2026-12-06),
-/// so every listed terminal has its agent running.
+/// so every listed terminal has its agent running. <see cref="SessionId"/> is the session it runs, when known: one
+/// Switchboard chose (Claude Code) or resumed; a new Codex session is only known once its log appears.
 /// </summary>
-public sealed record OwnedTerminal(string Id, AgentKind Agent, string ProjectDirectory, DateTimeOffset StartedAt);
+public sealed record OwnedTerminal(string Id, AgentKind Agent, string ProjectDirectory, DateTimeOffset StartedAt, string? SessionId = null);
 
 /// <summary>The terminal host failed, for example its terminal program refused a command or did not answer in time.</summary>
 public class TerminalHostException(string message) : Exception(message);

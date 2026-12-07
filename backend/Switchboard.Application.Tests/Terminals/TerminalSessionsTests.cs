@@ -1,0 +1,66 @@
+using Switchboard.Application.Sessions;
+using Switchboard.Application.Terminals;
+using Switchboard.Domain.Sessions;
+
+namespace Switchboard.Application.Tests.Terminals;
+
+/// <summary>
+/// Point 3 of Simon's test (2026-12-07): a session card opens the terminal that runs it. A Claude Code or resumed
+/// terminal knows its session; a new Codex one is matched to the first Codex session launched in its folder after it.
+/// </summary>
+public sealed class TerminalSessionsTests
+{
+    private static readonly DateTimeOffset Nine = new(2026, 12, 7, 9, 0, 0, TimeSpan.Zero);
+
+    private static OwnedTerminal Codex(string id, string folder, DateTimeOffset started) => new(id, AgentKind.Codex, folder, started);
+
+    private static KnownLaunch Launch(string id, AgentKind agent, string folder, DateTimeOffset? started) => new(id, agent, folder, started);
+
+    [Fact]
+    public void A_new_Codex_terminal_runs_the_first_Codex_session_launched_in_its_folder_after_it_started()
+    {
+        var terminals = TerminalSessions.Link(
+            [Codex("t1", "/p/Voxa", Nine)],
+            [
+                Launch("before", AgentKind.Codex, "/p/Voxa", Nine.AddMinutes(-5)),
+                Launch("elsewhere", AgentKind.Codex, "/p/Weather", Nine.AddSeconds(2)),
+                Launch("claude", AgentKind.ClaudeCode, "/p/Voxa", Nine.AddSeconds(1)),
+                Launch("later", AgentKind.Codex, "/p/Voxa", Nine.AddSeconds(9)),
+                Launch("first", AgentKind.Codex, "/p/Voxa", Nine.AddSeconds(3)),
+            ]);
+
+        Assert.Equal("first", Assert.Single(terminals).SessionId);
+    }
+
+    [Fact]
+    public void Two_Codex_terminals_in_one_folder_each_get_their_own_session_in_start_order()
+    {
+        var terminals = TerminalSessions.Link(
+            [Codex("t2", "/p/Voxa", Nine.AddMinutes(1)), Codex("t1", "/p/Voxa", Nine)],
+            [Launch("b", AgentKind.Codex, "/p/Voxa", Nine.AddMinutes(1).AddSeconds(2)), Launch("a", AgentKind.Codex, "/p/Voxa", Nine.AddSeconds(2))]);
+
+        Assert.Equal([("t2", "b"), ("t1", "a")], terminals.Select(t => (t.Id, t.SessionId)));
+    }
+
+    [Fact]
+    public void A_session_another_terminal_already_runs_is_not_given_again()
+    {
+        var resumed = new OwnedTerminal("t0", AgentKind.Codex, "/p/Voxa", Nine, SessionId: "a");
+
+        var terminals = TerminalSessions.Link(
+            [resumed, Codex("t1", "/p/Voxa", Nine)],
+            [Launch("a", AgentKind.Codex, "/p/Voxa", Nine.AddSeconds(1))]);
+
+        Assert.Equal([("t0", "a"), ("t1", (string?)null)], terminals.Select(t => (t.Id, t.SessionId)));
+    }
+
+    [Fact]
+    public void A_terminal_whose_session_is_known_keeps_it_and_one_without_a_match_stays_unknown()
+    {
+        var claude = new OwnedTerminal("t0", AgentKind.ClaudeCode, "/p/Voxa", Nine, SessionId: "c");
+
+        var terminals = TerminalSessions.Link([claude, Codex("t1", "/p/Voxa", Nine)], [Launch("x", AgentKind.Codex, "/p/Voxa", null)]);
+
+        Assert.Equal([("t0", "c"), ("t1", (string?)null)], terminals.Select(t => (t.Id, t.SessionId)));
+    }
+}

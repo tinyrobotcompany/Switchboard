@@ -22,6 +22,7 @@ public sealed class TmuxTerminalHostTests : IDisposable
             [AgentKind.ClaudeCode] = command.Length > 0 ? command : ["sh"],
             [AgentKind.Codex] = ["sh"],
         },
+        NewSessionArguments = new Dictionary<AgentKind, IReadOnlyList<string>>(), // sh takes no session id.
     });
 
     public void Dispose()
@@ -63,10 +64,38 @@ public sealed class TmuxTerminalHostTests : IDisposable
         });
         const string session = "3f1f1e0f-9a01-4f1f-9e0f-9a013f1f1e0f";
 
-        await host.StartAsync(new TerminalStart(agent, project, 80, 24, Resume: session), CancellationToken.None);
+        var started = await host.StartAsync(new TerminalStart(agent, project, 80, 24, Resume: session), CancellationToken.None);
 
         var arguments = await Eventually(() => Task.FromResult(File.Exists(received) ? File.ReadAllText(received) : ""), text => text.Length > 0);
         Assert.Equal($"{resume}\n{session}\n", arguments);
+        Assert.Equal(session, started.SessionId); // The terminal runs the session it resumed.
+    }
+
+    [Fact]
+    public async Task A_new_Claude_Code_terminal_runs_a_session_id_Switchboard_chose_and_keeps_it()
+    {
+        var received = Path.Combine(project, "arguments");
+        string[] stand = ["sh", "-c", "printf '%s\\n' \"$@\" > \"$0\"; exec sleep 30", received];
+        var host = new TmuxTerminalHost(new TmuxOptions
+        {
+            Socket = socket,
+            Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.ClaudeCode] = stand },
+        });
+
+        var started = await host.StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None);
+
+        Assert.True(Guid.TryParseExact(started.SessionId, "D", out _));
+        var arguments = await Eventually(() => Task.FromResult(File.Exists(received) ? File.ReadAllText(received) : ""), text => text.Length > 0);
+        Assert.Equal($"--session-id\n{started.SessionId}\n", arguments);
+        Assert.Equal(started, Assert.Single(await Host().ListAsync(CancellationToken.None))); // A restarted Switchboard knows it too.
+    }
+
+    [Fact]
+    public async Task A_new_Codex_terminal_does_not_know_its_session_yet()
+    {
+        var started = await Host().StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None);
+
+        Assert.Null(started.SessionId); // Codex chooses it; the page matches it by folder and time.
     }
 
     [Fact]

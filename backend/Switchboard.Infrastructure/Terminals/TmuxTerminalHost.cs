@@ -27,6 +27,15 @@ public sealed class TmuxOptions
         [AgentKind.Codex] = ["codex"],
     };
 
+    /// <summary>
+    /// What follows the command to give a new session an id Switchboard chooses, so it knows which session its terminal
+    /// runs; the id comes last. Codex has no such option.
+    /// </summary>
+    public IReadOnlyDictionary<AgentKind, IReadOnlyList<string>> NewSessionArguments { get; init; } = new Dictionary<AgentKind, IReadOnlyList<string>>
+    {
+        [AgentKind.ClaudeCode] = ["--session-id"],
+    };
+
     /// <summary>What follows the command to continue an earlier session; the session id comes last.</summary>
     public IReadOnlyDictionary<AgentKind, IReadOnlyList<string>> ResumeArguments { get; init; } = new Dictionary<AgentKind, IReadOnlyList<string>>
     {
@@ -48,11 +57,13 @@ public sealed class TmuxException(string message) : TerminalHostException(messag
 public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
 {
     private const string AgentOption = "@switchboard-agent";
+    private const string SessionOption = "@switchboard-session";
     private const string ServerOption = "@switchboard-server";
     private const int MaxSize = 1000;
     private const char Separator = '\t';
     // pane_dead is 1 only for a terminal started before issue #24 was decided, with remain-on-exit on.
-    private const string ListFormat = "#{session_name}\t#{" + AgentOption + "}\t#{session_created}\t#{pane_dead}\t#{session_path}";
+    private const string ListFormat =
+        "#{session_name}\t#{" + AgentOption + "}\t#{session_created}\t#{pane_dead}\t#{" + SessionOption + "}\t#{session_path}";
 
     public async Task<OwnedTerminal> StartAsync(TerminalStart start, CancellationToken cancellationToken)
     {
@@ -89,6 +100,14 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
             command = [.. command, .. resumeArguments, session];
         }
 
+        // The session the terminal runs: the one resumed, or one Switchboard chooses where the agent takes an id.
+        var sessionId = start.Resume;
+        if (sessionId is null && options.NewSessionArguments.TryGetValue(start.Agent, out var newSessionArguments))
+        {
+            sessionId = Guid.NewGuid().ToString("D");
+            command = [.. command, .. newSessionArguments, sessionId];
+        }
+
         await ServerRunsAsync(cancellationToken); // Refuses a server Switchboard did not create.
         var id = Guid.NewGuid().ToString("D");
         var target = $"={id}:";
@@ -99,6 +118,7 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
             "-x", Number(start.Columns), "-y", Number(start.Rows), "--", .. command, ";",
             "set-option", "-g", ServerOption, "1", ";",
             "set-option", "-t", target, AgentOption, start.Agent.ToString(),
+            .. sessionId is null ? Array.Empty<string>() : [";", "set-option", "-t", target, SessionOption, sessionId],
         ];
         // Once tmux is asked, the start is finished rather than abandoned, so a cancelled request never leaves an
         // agent running that its caller believes did not start.
@@ -201,8 +221,8 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
     /// <summary>One line of <see cref="ListFormat"/>, or null for a session Switchboard did not start.</summary>
     private static Listed? Parse(string line)
     {
-        var fields = line.Split(Separator, 5); // The folder comes last, so a tab in it stays in it.
-        if (fields.Length != 5)
+        var fields = line.Split(Separator, 6); // The folder comes last, so a tab in it stays in it.
+        if (fields.Length != 6)
         {
             return null;
         }
@@ -213,8 +233,9 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
                 new OwnedTerminal(
                     fields[0],
                     kind,
-                    fields[4],
-                    DateTimeOffset.FromUnixTimeSeconds(long.Parse(fields[2], CultureInfo.InvariantCulture))),
+                    fields[5],
+                    DateTimeOffset.FromUnixTimeSeconds(long.Parse(fields[2], CultureInfo.InvariantCulture)),
+                    fields[4] is { Length: > 0 } session ? session : null),
                 AgentEnded: fields[3] == "1")
             : null;
     }

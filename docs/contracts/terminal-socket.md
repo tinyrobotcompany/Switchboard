@@ -9,10 +9,12 @@ adapter (a UUID).
 `GET /api/terminals` (session cookie required) lists every terminal Switchboard started, as JSON:
 
 ```json
-[{"id":"6f1c1b7e-…","agent":"claudeCode","projectDirectory":"/p/Voxa","startedAt":"2026-12-06T08:00:00+00:00"}]
+[{"id":"6f1c1b7e-…","agent":"claudeCode","projectDirectory":"/p/Voxa","startedAt":"2026-12-06T08:00:00+00:00","sessionId":"3f1f1e0f-…"}]
 ```
 
-`agent` is `claudeCode` or `codex`. A terminal closes as soon as its agent ends (ADR-0002, issue #24), so
+`agent` is `claudeCode` or `codex`. `sessionId` is the session the terminal runs (the id of its log), or null while
+unknown: Switchboard starts Claude Code with an id it chooses (`--session-id`), a resume keeps the id it resumes,
+and a new Codex terminal runs the first Codex session launched in its folder from when it started. A terminal closes as soon as its agent ends (ADR-0002, issue #24), so
 every listed terminal has its agent running. The page lists these terminals in its sidebar, and each opens live beside it; the old `/terminal.html` page now only goes to the overview.
 
 ## Starting and stopping (SWB-062, #45)

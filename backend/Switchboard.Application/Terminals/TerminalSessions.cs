@@ -1,0 +1,38 @@
+using Switchboard.Application.Sessions;
+using Switchboard.Domain.Sessions;
+
+namespace Switchboard.Application.Terminals;
+
+/// <summary>
+/// Which session each terminal runs, so a session card can open its terminal (Simon's test of 2026-12-07, point 3).
+/// A Claude Code or resumed terminal already knows its session. Codex chooses the id of a new session itself, so a new
+/// Codex terminal runs the first Codex session launched in its folder from when it started that no other terminal runs.
+/// </summary>
+public static class TerminalSessions
+{
+    /// <summary>tmux records when a terminal started to the second, so a session a moment earlier still counts.</summary>
+    private static readonly TimeSpan StartTolerance = TimeSpan.FromSeconds(2);
+
+    public static IReadOnlyList<OwnedTerminal> Link(IReadOnlyList<OwnedTerminal> terminals, IReadOnlyList<KnownLaunch> launches)
+    {
+        ArgumentNullException.ThrowIfNull(terminals);
+        ArgumentNullException.ThrowIfNull(launches);
+        var taken = terminals.Select(t => t.SessionId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var found = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var terminal in terminals.Where(t => t.SessionId is null && t.Agent == AgentKind.Codex).OrderBy(t => t.StartedAt))
+        {
+            var session = launches
+                .Where(l => l.Agent == AgentKind.Codex && l.Directory == terminal.ProjectDirectory
+                    && l.StartedAt >= terminal.StartedAt - StartTolerance && !taken.Contains(l.SessionId))
+                .OrderBy(l => l.StartedAt)
+                .FirstOrDefault();
+            if (session is not null)
+            {
+                taken.Add(session.SessionId);
+                found[terminal.Id] = session.SessionId;
+            }
+        }
+
+        return [.. terminals.Select(t => found.TryGetValue(t.Id, out var session) ? t with { SessionId = session } : t)];
+    }
+}

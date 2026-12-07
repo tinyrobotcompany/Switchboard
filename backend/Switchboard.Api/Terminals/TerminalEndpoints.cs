@@ -23,8 +23,9 @@ public static class TerminalEndpoints
 
     public static void MapTerminals(this WebApplication app)
     {
-        app.MapGet("/api/terminals", async (ITerminalHost terminals, CancellationToken cancellationToken) =>
-            TypedResults.Json(await terminals.ListAsync(cancellationToken), SessionContract.JsonOptions));
+        // Each terminal with the session it runs, so a session card can open it.
+        app.MapGet("/api/terminals", async (ITerminalHost terminals, SessionCatalog sessions, CancellationToken cancellationToken) =>
+            TypedResults.Json(TerminalSessions.Link(await terminals.ListAsync(cancellationToken), sessions.Launches()), SessionContract.JsonOptions));
         app.MapPost("/api/terminals", StartAsync);
         app.MapDelete("/api/terminals/{id}", StopAsync);
         app.Map("/api/terminals/{id}/socket", (HttpContext context, string id, ITerminalHost terminals) => TerminalSocket.RunAsync(context, id, terminals));
