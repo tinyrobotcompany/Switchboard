@@ -1,23 +1,33 @@
 'use client'
 
 import '@xterm/xterm/css/xterm.css'
-import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { openTerminal, type TerminalStatus } from './socket'
 
-/** One agent terminal, live and typeable (PRD CTL-02). The id comes from the address: /terminal.html?id=… */
-export default function TerminalView() {
+/**
+ * One agent terminal, live and typeable (PRD CTL-02), shown beside the sidebar. A hidden terminal stays connected, so
+ * Simon can move between agents without losing any; `onEnded` tells the page when the agent has ended.
+ */
+export default function TerminalView({ id, title, visible, onEnded }: {
+  id: string
+  title: string
+  visible: boolean
+  onEnded: () => void
+}) {
   const container = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<TerminalStatus>('connecting')
+  const shown = useRef<() => void>(() => {})
+  const ended = useRef(onEnded)
+  useEffect(() => {
+    ended.current = onEnded
+  }, [onEnded])
 
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get('id')
-    if (!id) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- The address is only known in the browser.
-      setStatus({ closed: 'No terminal chosen. Open one from the overview.', ended: false })
-      return
-    }
+    // A hidden terminal has no size, so it is fitted to its space again, and takes the keys, when it is shown.
+    if (visible) shown.current()
+  }, [visible])
 
+  useEffect(() => {
     let stopped = false
     let stop = () => {}
     const font = getComputedStyle(document.documentElement).getPropertyValue('--font-jetbrains-mono').trim()
@@ -38,16 +48,16 @@ export default function TerminalView() {
       fit.fit()
       const close = openTerminal(WebSocket, window.location, id, terminal, (next) => {
         setStatus(next)
-        if (typeof next === 'object' && next.ended) {
-          // The agent ended and its terminal closed (issue #24), so this tab has nothing left to show. A tab the
-          // browser will not close goes back to the overview instead.
-          window.close()
-          window.location.assign('/')
-        }
+        // The agent ended and its terminal closed (issue #24), so the page has nothing left to show for it.
+        if (typeof next === 'object' && next.ended) ended.current()
       })
       const refit = () => fit.fit()
       window.addEventListener('resize', refit)
       terminal.focus()
+      shown.current = () => {
+        fit.fit()
+        terminal.focus()
+      }
       stop = () => {
         window.removeEventListener('resize', refit)
         close()
@@ -73,15 +83,15 @@ export default function TerminalView() {
       stopped = true
       stop()
     }
-  }, [])
+  }, [id])
 
   return (
-    <div className="flex h-dvh flex-col">
-      <header className="flex items-center gap-4 border-b border-line bg-surface px-6 py-2.5">
-        <Link href="/" className="text-[15px] font-bold tracking-tight text-text no-underline">Switchboard</Link>
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-4 border-b border-line bg-surface px-5 py-2">
+        <span className="font-semibold">{title}</span>
         <div className="flex-auto" />
         <StatusText status={status} />
-      </header>
+      </div>
       <div className="min-h-0 flex-1 bg-bg p-2">
         <div ref={container} data-testid="terminal" className="h-full w-full" />
       </div>

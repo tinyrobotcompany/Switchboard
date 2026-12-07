@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
-import TerminalPage from '../app/terminal/page'
+import TerminalView from '../app/_terminal/TerminalView'
+
+/** The terminal as the page shows it: chosen in the sidebar, so it is visible. */
+function View({ visible = true, onEnded = () => {} }: { visible?: boolean; onEnded?: () => void }) {
+  return <TerminalView id="6f1c" title="Codex · Voxa" visible={visible} onEnded={onEnded} />
+}
 
 const xterm = vi.hoisted(() => ({
   terminals: [] as { options: Record<string, unknown>; openedIn: HTMLElement | null; disposed: boolean; focused: boolean; addons: unknown[] }[],
@@ -65,7 +70,7 @@ class FakeSocket {
   close() { this.closed = true }
 }
 
-describe('the terminal page', () => {
+describe('the terminal view', () => {
   beforeEach(() => {
     xterm.terminals.length = 0
     xterm.fits = 0
@@ -83,9 +88,8 @@ describe('the terminal page', () => {
   })
 
   test('opens the chosen terminal full size and connects it to its socket', async () => {
-    window.history.pushState(null, '', '/terminal.html?id=6f1c')
 
-    render(<TerminalPage />)
+    render(<View />)
 
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
     expect(FakeSocket.instances[0].url).toBe(`ws://${window.location.host}/api/terminals/6f1c/socket`)
@@ -105,18 +109,22 @@ describe('the terminal page', () => {
 
   test('uses the page monospace font', async () => {
     document.documentElement.style.setProperty('--font-jetbrains-mono', "'JetBrains Mono'")
-    window.history.pushState(null, '', '/terminal.html?id=6f1c')
 
-    render(<TerminalPage />)
+    render(<View />)
 
     await waitFor(() => expect(xterm.terminals).toHaveLength(1))
     expect(xterm.terminals[0].options.fontFamily).toBe("'JetBrains Mono', monospace")
     document.documentElement.style.removeProperty('--font-jetbrains-mono')
   })
 
-  test('when the terminal closes, the page says why', async () => {
-    window.history.pushState(null, '', '/terminal.html?id=6f1c')
-    render(<TerminalPage />)
+  test('shows which agent it is', async () => {
+    render(<View />)
+
+    expect(screen.getByText('Codex · Voxa')).toBeDefined()
+  })
+
+  test('when the terminal closes, the view says why', async () => {
+    render(<View />)
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
 
     act(() => FakeSocket.instances[0].onclose?.({ code: 1011, reason: 'The terminal did not accept the input.' }))
@@ -124,37 +132,43 @@ describe('the terminal page', () => {
     expect(screen.getByText('The terminal did not accept the input.')).toBeDefined()
   })
 
-  test('when the agent ends, its tab closes, or goes back to the overview if the browser keeps it', async () => {
-    const close = vi.fn()
-    const assign = vi.fn()
-    vi.stubGlobal('close', close)
-    vi.stubGlobal('location', { ...window.location, assign })
-    window.history.pushState(null, '', '/terminal.html?id=6f1c')
-    render(<TerminalPage />)
+  test('when the agent ends, the view tells the page, which closes it', async () => {
+    const ended = vi.fn()
+    render(<View onEnded={ended} />)
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
 
     act(() => FakeSocket.instances[0].onclose?.({ code: 1000, reason: 'The terminal ended.' }))
 
-    expect(close).toHaveBeenCalledOnce()
-    expect(assign).toHaveBeenCalledWith('/')
+    expect(ended).toHaveBeenCalledOnce()
   })
 
-  test('a lost connection keeps the page, so it says why', async () => {
-    const close = vi.fn()
-    vi.stubGlobal('close', close)
-    window.history.pushState(null, '', '/terminal.html?id=6f1c')
-    render(<TerminalPage />)
+  test('a lost connection keeps the view, so it says why', async () => {
+    const ended = vi.fn()
+    render(<View onEnded={ended} />)
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
 
     act(() => FakeSocket.instances[0].onclose?.({ code: 1006, reason: '' }))
 
-    expect(close).not.toHaveBeenCalled()
+    expect(ended).not.toHaveBeenCalled()
     expect(screen.getByText('The connection to the terminal closed.')).toBeDefined()
   })
 
+  test('a hidden terminal stays connected, and is fitted and focused when shown again', async () => {
+    const { rerender } = render(<View />)
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
+    xterm.terminals[0].focused = false
+
+    rerender(<View visible={false} />)
+    expect(FakeSocket.instances[0].closed).toBe(false)
+    rerender(<View visible />)
+
+    expect(xterm.fits).toBe(2)
+    expect(xterm.terminals[0].focused).toBe(true)
+    expect(FakeSocket.instances).toHaveLength(1)
+  })
+
   test('the terminal follows the size of the window', async () => {
-    window.history.pushState(null, '', '/terminal.html?id=6f1c')
-    render(<TerminalPage />)
+    render(<View />)
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
 
     act(() => { window.dispatchEvent(new Event('resize')) })
@@ -162,9 +176,8 @@ describe('the terminal page', () => {
     expect(xterm.fits).toBe(2)
   })
 
-  test('leaving the page closes the view and frees the terminal', async () => {
-    window.history.pushState(null, '', '/terminal.html?id=6f1c')
-    const { unmount } = render(<TerminalPage />)
+  test('closing the view frees the terminal', async () => {
+    const { unmount } = render(<View />)
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
 
     unmount()
@@ -174,19 +187,9 @@ describe('the terminal page', () => {
     expect(xterm.terminals[0].disposed).toBe(true)
     expect(xterm.fits).toBe(1)
   })
-
-  test('without a chosen terminal the page says where to choose one, and connects nothing', async () => {
-    window.history.pushState(null, '', '/terminal.html')
-
-    render(<TerminalPage />)
-
-    await waitFor(() => expect(screen.getByText('No terminal chosen. Open one from the overview.')).toBeDefined())
-    expect(FakeSocket.instances).toHaveLength(0)
-    expect(screen.getByRole('link', { name: 'Switchboard' }).getAttribute('href')).toBe('/')
-  })
 })
 
-describe('the terminal page drawing', () => {
+describe('the terminal view drawing', () => {
   beforeEach(() => {
     xterm.terminals.length = 0
     xterm.webgl.length = 0
@@ -206,9 +209,8 @@ describe('the terminal page drawing', () => {
     document.documentElement.style.setProperty('--font-jetbrains-mono', "'JetBrains Mono'")
     const pending: ((value: unknown) => void)[] = []
     Object.defineProperty(document, 'fonts', { configurable: true, value: { load: (font: string) => { xterm.fontLoads.push(font); return new Promise((resolve) => { pending.push(resolve) }) } } })
-    window.history.pushState(null, '', '/terminal.html?id=6f1c')
 
-    render(<TerminalPage />)
+    render(<View />)
     await waitFor(() => expect(xterm.fontLoads).toEqual(["13px 'JetBrains Mono'", "bold 13px 'JetBrains Mono'"]))
     expect(xterm.terminals).toHaveLength(0)
 
@@ -219,8 +221,7 @@ describe('the terminal page drawing', () => {
   })
 
   test('draws with WebGL, which draws table lines itself, and frees it with the terminal', async () => {
-    window.history.pushState(null, '', '/terminal.html?id=6f1c')
-    const { unmount } = render(<TerminalPage />)
+    const { unmount } = render(<View />)
 
     await waitFor(() => expect(xterm.webgl).toHaveLength(1))
     expect(xterm.terminals[0].addons).toContain(xterm.webgl[0])
@@ -230,14 +231,13 @@ describe('the terminal page drawing', () => {
 
   test('without WebGL, or when it is lost, the terminal keeps drawing the default way', async () => {
     xterm.webglFails = true
-    window.history.pushState(null, '', '/terminal.html?id=6f1c')
-    render(<TerminalPage />)
+    render(<View />)
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
     expect(xterm.terminals[0].addons).toHaveLength(1) // Only the fit addon.
 
     cleanup()
     xterm.webglFails = false
-    render(<TerminalPage />)
+    render(<View />)
     await waitFor(() => expect(xterm.webgl).toHaveLength(1))
     xterm.webgl[0].lost?.()
     expect(xterm.webgl[0].disposed).toBe(true)
@@ -249,9 +249,8 @@ describe('the terminal page drawing', () => {
   ])('with %s, the terminal still opens', async (_, fonts) => {
     document.documentElement.style.setProperty('--font-jetbrains-mono', "'JetBrains Mono'")
     Object.defineProperty(document, 'fonts', { configurable: true, value: fonts })
-    window.history.pushState(null, '', '/terminal.html?id=6f1c')
 
-    render(<TerminalPage />)
+    render(<View />)
 
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
     document.documentElement.style.removeProperty('--font-jetbrains-mono')
@@ -262,9 +261,8 @@ describe('the terminal page drawing', () => {
     try {
       document.documentElement.style.setProperty('--font-jetbrains-mono', "'JetBrains Mono'")
       Object.defineProperty(document, 'fonts', { configurable: true, value: { load: () => new Promise(() => {}) } })
-      window.history.pushState(null, '', '/terminal.html?id=6f1c')
-
-      render(<TerminalPage />)
+  
+      render(<View />)
       await act(() => vi.advanceTimersByTimeAsync(900))
       expect(FakeSocket.instances).toHaveLength(0)
       await act(() => vi.advanceTimersByTimeAsync(200))
@@ -279,9 +277,8 @@ describe('the terminal page drawing', () => {
   test('a WebGL renderer that fails to start is freed, and the terminal draws the default way', async () => {
     xterm.webglActivationFails = true
     try {
-      window.history.pushState(null, '', '/terminal.html?id=6f1c')
-
-      render(<TerminalPage />)
+  
+      render(<View />)
 
       await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
       await waitFor(() => expect(xterm.webgl[0]?.disposed).toBe(true))
@@ -296,10 +293,9 @@ describe('the terminal page drawing', () => {
     vi.resetModules()
     vi.doMock('@xterm/addon-webgl', () => new Promise(() => {}))
     try {
-      const { default: Page } = await import('../app/terminal/page')
-      window.history.pushState(null, '', '/terminal.html?id=6f1c')
-
-      render(<Page />)
+      const { default: Late } = await import('../app/_terminal/TerminalView')
+  
+      render(<Late id="6f1c" title="Codex · Voxa" visible onEnded={() => {}} />)
 
       await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
       expect(xterm.terminals[0].openedIn).toBe(screen.getByTestId('terminal'))
@@ -313,10 +309,9 @@ describe('the terminal page drawing', () => {
     vi.resetModules()
     vi.doMock('@xterm/addon-webgl', () => { throw new Error('chunk failed') })
     try {
-      const { default: Page } = await import('../app/terminal/page')
-      window.history.pushState(null, '', '/terminal.html?id=6f1c')
-
-      render(<Page />)
+      const { default: Late } = await import('../app/_terminal/TerminalView')
+  
+      render(<Late id="6f1c" title="Codex · Voxa" visible onEnded={() => {}} />)
 
       await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
       expect(xterm.terminals[0].addons).toHaveLength(1) // Only the fit addon.

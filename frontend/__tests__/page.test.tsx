@@ -1,9 +1,19 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import Page from '../app/page'
 import { OverviewView } from '../app/_overview/SessionOverview'
 import { buildOverview } from '../app/_overview/overview'
 import type { SessionSnapshot } from '../app/_overview/types'
+
+// The live terminal is tested on its own (terminal-view.test.tsx); here it only shows what the page asks of it.
+vi.mock('../app/_terminal/TerminalView', () => ({
+  default: ({ id, title, visible, onEnded }: { id: string; title: string; visible: boolean; onEnded: () => void }) => (
+    <div data-testid={`terminal ${id}`} data-visible={String(visible)}>
+      {title}
+      <button type="button" onClick={onEnded}>End {id}</button>
+    </div>
+  ),
+}))
 
 const now = new Date('2026-12-04T12:00:00Z')
 
@@ -85,7 +95,7 @@ describe('the overview page', () => {
     expect(screen.getByText('Live')).toBeDefined()
   })
 
-  test('the page lists the terminals Switchboard started, each opening in its own tab', async () => {
+  test('the page lists the terminals Switchboard started, in the overview and in the sidebar', async () => {
     vi.stubGlobal('EventSource', class { addEventListener() {} close() {} })
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([
       { id: '6f1c 1', agent: 'codex', projectDirectory: '/p/Voxa', startedAt: '2026-12-06T08:00:00+00:00' },
@@ -98,10 +108,61 @@ describe('the overview page', () => {
     expect(within(terminals).getByText('Codex')).toBeDefined()
     expect(within(terminals).getByText('Voxa')).toBeDefined()
     expect(within(terminals).getByText('/p/Voxa')).toBeDefined()
-    const open = within(terminals).getByRole('link', { name: 'Open terminal: Codex in Voxa' })
-    expect(open.getAttribute('href')).toBe('/terminal.html?id=6f1c%201')
-    expect(open.getAttribute('target')).toBe('_blank')
-    expect(open.getAttribute('rel')).toBe('noopener')
+    expect(within(terminals).getByRole('button', { name: 'Open terminal: Codex in Voxa' })).toBeDefined()
+    const sidebar = screen.getByRole('navigation', { name: 'Agents' })
+    expect(within(sidebar).getByRole('button', { name: 'Overview' }).getAttribute('aria-current')).toBe('page')
+    expect(within(sidebar).getByRole('button', { name: 'Codex in Voxa' })).toBeDefined()
+  })
+
+  test('an agent opens beside the sidebar, and stays connected while Simon looks elsewhere', async () => {
+    vi.stubGlobal('EventSource', class { addEventListener() {} close() {} })
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([
+      { id: 't1', agent: 'codex', projectDirectory: '/p/Voxa', startedAt: '2026-12-06T08:00:00+00:00' },
+      { id: 't2', agent: 'claudeCode', projectDirectory: '/p/Weather_Station', startedAt: '2026-12-06T09:00:00+00:00' },
+    ]) })
+    vi.stubGlobal('fetch', fetchMock)
+    window.history.pushState(null, '', '/')
+    render(<Page />)
+    const sidebar = await screen.findByRole('navigation', { name: 'Agents' })
+    await within(sidebar).findByRole('button', { name: 'Codex in Voxa' })
+
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Codex in Voxa' }))
+
+    expect(screen.getByTestId('terminal t1').dataset.visible).toBe('true')
+    expect(screen.getByTestId('terminal t1').textContent).toContain('Codex · Voxa')
+    expect(screen.queryByRole('main')).toBeNull() // The overview is hidden behind the terminal.
+    expect(within(sidebar).getByRole('button', { name: 'Codex in Voxa' }).getAttribute('aria-current')).toBe('page')
+
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Claude Code in Weather_Station' }))
+    expect(screen.getByTestId('terminal t1').dataset.visible).toBe('false') // Still there, so still connected.
+    expect(screen.getByTestId('terminal t2').dataset.visible).toBe('true')
+
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Overview' }))
+    expect(screen.getByRole('main')).toBeDefined()
+    expect(screen.getByTestId('terminal t2').dataset.visible).toBe('false')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open terminal: Codex in Voxa' }))
+    expect(screen.getAllByTestId('terminal t1')).toHaveLength(1) // The same view, not a second connection.
+    expect(screen.getByTestId('terminal t1').dataset.visible).toBe('true')
+  })
+
+  test('when an agent ends, its terminal leaves the page and the overview comes back', async () => {
+    vi.stubGlobal('EventSource', class { addEventListener() {} close() {} })
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([
+      { id: 't1', agent: 'codex', projectDirectory: '/p/Voxa', startedAt: '2026-12-06T08:00:00+00:00' },
+    ]) })
+    vi.stubGlobal('fetch', fetchMock)
+    window.history.pushState(null, '', '/')
+    render(<Page />)
+    const sidebar = await screen.findByRole('navigation', { name: 'Agents' })
+    fireEvent.click(await within(sidebar).findByRole('button', { name: 'Codex in Voxa' }))
+    const calls = fetchMock.mock.calls.length
+
+    fireEvent.click(screen.getByRole('button', { name: 'End t1' }))
+
+    expect(screen.queryByTestId('terminal t1')).toBeNull()
+    expect(screen.getByRole('main')).toBeDefined()
+    expect(fetchMock.mock.calls.length).toBe(calls + 1) // The list is read again, so the agent leaves it too.
   })
 
   test('the terminal list stays current while the page is open', async () => {

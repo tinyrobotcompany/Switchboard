@@ -30,7 +30,7 @@ a Switchboard restart.
   (ADR-0003) and shown read-only (CTL-05).
 - Simon can always run `tmux -L switchboard attach -t <id>` from a normal terminal (CTL-04).
 - **Agent exit (Simon, 2026-12-06, issue #24):** when an agent exits, for example after Ctrl+C, its tmux
-  session closes at once, it leaves the terminal list and its browser tab closes. Its last screen is not
+  session closes at once, it leaves the terminal list and its terminal leaves the page. Its last screen is not
   kept; the conversation itself stays in the agent's logs and can be resumed. This replaces the interim
   rule of keeping finished sessions open until Simon stops them.
 

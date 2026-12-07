@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { OverviewView } from '../app/_overview/SessionOverview'
 import { buildOverview } from '../app/_overview/overview'
@@ -15,19 +15,12 @@ const session = {
 const running: OwnedTerminal = { id: 'run 1', agent: 'codex', projectDirectory: '/Users/simon/Projects/Voxa', startedAt: '2026-12-06T08:00:00+00:00' }
 const started: OwnedTerminal = { id: 'new-1', agent: 'claudeCode', projectDirectory: '/Users/simon/Projects/Weather_Station', startedAt: '2026-12-06T12:00:00+00:00' }
 
-function show(onTerminalsChanged = vi.fn(), status: 'live' | 'signed-out' = 'live') {
-  render(<OverviewView overview={buildOverview([session], now)} status={status} terminals={[running]} onTerminalsChanged={onTerminalsChanged} />)
+function show(onTerminalsChanged = vi.fn(), status: 'live' | 'signed-out' = 'live', onOpen = vi.fn()) {
+  render(<OverviewView overview={buildOverview([session], now)} status={status} terminals={[running]} onTerminalsChanged={onTerminalsChanged} onOpen={onOpen} />)
   return onTerminalsChanged
 }
 
 describe('starting an agent from the overview', () => {
-  let tab: { location: { href: string }; close: ReturnType<typeof vi.fn> }
-
-  beforeEach(() => {
-    tab = { location: { href: 'about:blank' }, close: vi.fn() }
-    vi.stubGlobal('open', vi.fn(() => tab))
-  })
-
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
@@ -46,10 +39,11 @@ describe('starting an agent from the overview', () => {
     expect(within(dialog).getByRole('button', { name: 'Start' })).toHaveProperty('disabled', true)
   })
 
-  test('starting opens the new terminal in its own tab and refreshes the list', async () => {
+  test('starting shows the new terminal in the page and refreshes the list', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 201, json: () => Promise.resolve(started) })
     vi.stubGlobal('fetch', fetchMock)
-    const changed = show()
+    const opened = vi.fn()
+    const changed = show(vi.fn(), 'live', opened)
     fireEvent.click(screen.getByRole('button', { name: 'New agent' }))
     const dialog = screen.getByRole('dialog', { name: 'New agent' })
 
@@ -58,24 +52,8 @@ describe('starting an agent from the overview', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ agent: 'claudeCode', projectDirectory: '/Users/simon/Projects/Weather_Station' })
-    expect(window.open).toHaveBeenCalledWith('', '_blank') // Opened on the click, so the browser does not block it.
-    expect(tab.location.href).toBe('/terminal.html?id=new-1')
-    expect(changed).toHaveBeenCalledOnce()
-  })
-
-  test('when the browser gives no new tab, the terminal opens in this one', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 201, json: () => Promise.resolve(started) }))
-    vi.stubGlobal('open', vi.fn(() => null))
-    const assign = vi.fn()
-    vi.stubGlobal('location', { ...window.location, assign })
-    show()
-    fireEvent.click(screen.getByRole('button', { name: 'New agent' }))
-    const dialog = screen.getByRole('dialog', { name: 'New agent' })
-
-    fireEvent.click(within(dialog).getByRole('button', { name: '/Users/simon/Projects/Weather_Station' }))
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Start' }))
-
-    await waitFor(() => expect(assign).toHaveBeenCalledWith('/terminal.html?id=new-1'))
+    expect(opened).toHaveBeenCalledWith('new-1')
+    expect(changed).not.toHaveBeenCalled() // The page refreshes the list when it opens the terminal.
   })
 
   test('a typed folder and Codex can be chosen', async () => {
@@ -93,7 +71,7 @@ describe('starting an agent from the overview', () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ agent: 'codex', projectDirectory: '/Users/simon/Projects/New' })
   })
 
-  test('a refused start keeps the dialog open with the reason, and closes the waiting tab', async () => {
+  test('a refused start keeps the dialog open with the reason', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 400, json: () => Promise.resolve({ error: 'Choose an existing folder inside your home folder.' }) }))
     const changed = show()
     fireEvent.click(screen.getByRole('button', { name: 'New agent' }))
@@ -103,7 +81,6 @@ describe('starting an agent from the overview', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start' }))
 
     await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toBe('Choose an existing folder inside your home folder.'))
-    expect(tab.close).toHaveBeenCalledOnce()
     expect(changed).not.toHaveBeenCalled()
     expect(within(dialog).getByRole('button', { name: 'Start' })).toHaveProperty('disabled', false)
   })
