@@ -60,6 +60,17 @@ public sealed class SessionCatalog : ISessionEventSink
         }
     }
 
+    /// <summary>Which agent ran the session and the folder it was started in, or null when either is not known.</summary>
+    public SessionLaunch? LaunchOf(string sessionId)
+    {
+        lock (gate)
+        {
+            return sessions.TryGetValue(sessionId, out var entry) && entry.Session is { Kind: { } kind, LaunchDirectory: { } folder }
+                ? new SessionLaunch(kind, folder)
+                : null;
+        }
+    }
+
     /// <summary>The version of the latest change; 0 before the first.</summary>
     public long Version
     {

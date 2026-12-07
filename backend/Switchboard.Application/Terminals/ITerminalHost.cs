@@ -42,8 +42,11 @@ public interface ITerminalConnection : IAsyncDisposable
     Task ResizeAsync(int columns, int rows, CancellationToken cancellationToken);
 }
 
-/// <summary>What to start: which agent, in which project folder, at which terminal size.</summary>
-public sealed record TerminalStart(AgentKind Agent, string ProjectDirectory, int Columns, int Rows);
+/// <summary>
+/// What to start: which agent, in which project folder, at which terminal size; with <see cref="Resume"/>, the agent
+/// continues that earlier session (a session id) instead of starting a new one.
+/// </summary>
+public sealed record TerminalStart(AgentKind Agent, string ProjectDirectory, int Columns, int Rows, string? Resume = null);
 
 /// <summary>
 /// A terminal Switchboard started. It closes as soon as its agent ends (Simon's decision on issue #24, 2026-12-06),

@@ -24,6 +24,11 @@ Both need the session cookie and Switchboard's own `Origin` (ADR-0004).
   inside the home folder (or the home folder itself), after following links, so a link pointing outside it
   is refused. The agent starts in the real folder. A refused request gets 400 and a failed start gets 500,
   both with `{"error":"…"}` saying why.
+- `POST /api/terminals` with `{"resume":"<session id>"}` alone continues a session the overview shows in a new
+  terminal (Simon's review, point 3): `claude --resume <id>` or `codex resume <id>`, in the folder the session was
+  started in, since Claude Code finds a session from there. The agent and folder come from the session as Switchboard
+  read it, never from the request, and the id must be a session id (a UUID). It answers 201 with the terminal, 404
+  for a session Switchboard does not show, 400 when its folder is outside the home folder, and 500 for a failed start.
 - `DELETE /api/terminals/<id>` stops the agent and its terminal (PRD CTL-03): 204, or 404 for an id
   Switchboard did not start, or 500 with `{"error":"…"}`. The page asks Simon before sending it.
 - Every tmux call ends after 10 seconds, so a hung tmux gives an error instead of a request that never ends.

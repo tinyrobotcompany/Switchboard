@@ -51,6 +51,58 @@ public sealed class TerminalControlTests : IDisposable
         Assert.Equal(agent, body.RootElement.GetProperty("agent").GetString());
     }
 
+    [Theory]
+    [InlineData(AgentKind.ClaudeCode)]
+    [InlineData(AgentKind.Codex)]
+    public async Task A_session_Switchboard_shows_is_resumed_by_its_agent_in_the_folder_it_was_started_in(AgentKind kind)
+    {
+        var voxa = Project("Voxa");
+        var backend = Project(Path.Combine("Voxa", "backend"));
+        Seen(Session, new SessionStarted(kind, voxa, "main", voxa, backend));
+
+        using var response = await SendAsync(HttpMethod.Post, "/api/terminals", JsonSerializer.Serialize(new { resume = Session }));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var start = Assert.Single(terminals.Starts);
+        Assert.Equal((kind, Session), (start.Agent, start.Resume));
+        Assert.EndsWith("/home/Voxa/backend", start.ProjectDirectory, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_resume_of_a_session_Switchboard_does_not_show_starts_nothing()
+    {
+        using var response = await SendAsync(HttpMethod.Post, "/api/terminals", JsonSerializer.Serialize(new { resume = Session }));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("Switchboard does not show that session.", await ErrorAsync(response));
+        Assert.Empty(terminals.Starts);
+    }
+
+    [Fact]
+    public async Task A_session_started_outside_the_home_folder_is_not_resumed()
+    {
+        Seen(Session, new SessionStarted(AgentKind.Codex, "/usr/bin", null));
+
+        using var response = await SendAsync(HttpMethod.Post, "/api/terminals", JsonSerializer.Serialize(new { resume = Session }));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(terminals.Starts);
+    }
+
+    [Theory]
+    [InlineData("""{"resume":7}""")]
+    [InlineData("""{"resume":""}""")]
+    [InlineData("""{"resume":"not-a-session"}""")]
+    [InlineData("""{"resume":"3f1f1e0f-9a01-4f1f-9e0f-9a013f1f1e0f; rm -rf ~"}""")]
+    [InlineData("""{"resume":"3f1f1e0f-9a01-4f1f-9e0f-9a013f1f1e0f","agent":"codex","projectDirectory":"/x"}""")]
+    public async Task A_resume_that_is_not_a_session_id_alone_is_refused(string body)
+    {
+        using var response = await SendAsync(HttpMethod.Post, "/api/terminals", body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(terminals.Starts);
+    }
+
     [Fact]
     public async Task Once_asked_the_start_finishes_even_if_the_browser_goes_away()
     {
@@ -208,6 +260,18 @@ public sealed class TerminalControlTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, withoutCookie.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
         Assert.Empty(terminals.Stops);
+    }
+
+    private const string Session = "3f1f1e0f-9a01-4f1f-9e0f-9a013f1f1e0f";
+
+    /// <summary>The session as the log follower would have reported it.</summary>
+    private void Seen(string id, SessionStarted started) =>
+        app.Sessions.Receive(new SessionEvent(id, null, DateTimeOffset.UtcNow, "{}", started));
+
+    private static async Task<string?> ErrorAsync(HttpResponseMessage response)
+    {
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return body.RootElement.GetProperty("error").GetString();
     }
 
     private static string Body(string agent, string projectDirectory) =>

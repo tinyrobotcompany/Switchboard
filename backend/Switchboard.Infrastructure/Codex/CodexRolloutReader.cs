@@ -143,7 +143,7 @@ public sealed partial class CodexRolloutReader
         turnDirectory = directory;
         location = git.Locate(directory);
         return location is { } repository
-            ? new SessionStarted(AgentKind.Codex, repository.WorkingTree, repository.Branch, repository.Repository)
+            ? new SessionStarted(AgentKind.Codex, repository.WorkingTree, repository.Branch, repository.Repository, directory)
             : new SessionStarted(AgentKind.Codex, directory, branch);
     }
 
