@@ -38,19 +38,24 @@ public sealed record SessionEvent
 /// <summary>What an event says. Every concrete payload type is one event type of the contract.</summary>
 public abstract record EventPayload;
 
-/// <summary>The session (or sub-agent) began in a working directory.</summary>
-public sealed record SessionStarted(AgentKind Kind, string WorkingDirectory, string? GitBranch) : EventPayload
+/// <summary>
+/// The session (or sub-agent) began in a working directory. <see cref="Repository"/> is the main Git repository it
+/// belongs to, when known; otherwise the project comes from the directory's path.
+/// </summary>
+public sealed record SessionStarted(AgentKind Kind, string WorkingDirectory, string? GitBranch, string? Repository = null) : EventPayload
 {
     public AgentKind Kind { get; } = Guard.Defined(Kind, nameof(Kind));
     public string WorkingDirectory { get; } = Guard.Text(WorkingDirectory, nameof(WorkingDirectory));
     public string? GitBranch { get; } = Guard.OptionalText(GitBranch, nameof(GitBranch));
+    public string? Repository { get; } = Guard.OptionalText(Repository, nameof(Repository));
 }
 
-/// <summary>The working directory or Git branch changed.</summary>
-public sealed record LocationChanged(string WorkingDirectory, string? GitBranch) : EventPayload
+/// <summary>The working directory or Git branch changed; <see cref="Repository"/> as in <see cref="SessionStarted"/>.</summary>
+public sealed record LocationChanged(string WorkingDirectory, string? GitBranch, string? Repository = null) : EventPayload
 {
     public string WorkingDirectory { get; } = Guard.Text(WorkingDirectory, nameof(WorkingDirectory));
     public string? GitBranch { get; } = Guard.OptionalText(GitBranch, nameof(GitBranch));
+    public string? Repository { get; } = Guard.OptionalText(Repository, nameof(Repository));
 }
 
 public sealed record ModelChanged(string Model) : EventPayload

@@ -86,7 +86,7 @@ public sealed class Session : Activity
         if (payload is SessionStarted started)
         {
             Kind = started.Kind;
-            MoveTo(started.WorkingDirectory, started.GitBranch);
+            MoveTo(started.WorkingDirectory, started.GitBranch, started.Repository);
             return;
         }
 
@@ -105,7 +105,7 @@ public sealed class Session : Activity
                 agent.Finish();
                 break;
             case SessionStarted started:
-                agent.MoveTo(started.WorkingDirectory, started.GitBranch);
+                agent.MoveTo(started.WorkingDirectory, started.GitBranch, started.Repository);
                 break;
             default:
                 agent.ApplyCommon(e.Payload);

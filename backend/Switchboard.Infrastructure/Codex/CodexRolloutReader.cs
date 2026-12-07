@@ -1,15 +1,17 @@
 using System.Globalization;
 using System.Text.Json;
 using Switchboard.Domain.Sessions;
+using Switchboard.Infrastructure.Git;
 
 namespace Switchboard.Infrastructure.Codex;
 
 /// <summary>
 /// Turns the lines of one Codex rollout file (<c>~/.codex/sessions/…/rollout-*.jsonl</c>) into session events.
-/// Each line is <c>{timestamp, type, payload}</c>. It does no I/O and never throws on a line: anything it
-/// cannot interpret becomes an <see cref="UnrecognisedLine"/> that keeps the raw line (PRD OBS-07).
+/// Each line is <c>{timestamp, type, payload}</c>. It never throws on a line: anything it cannot interpret becomes an
+/// <see cref="UnrecognisedLine"/> that keeps the raw line (PRD OBS-07). Its only reads outside the log are the Git
+/// files of the folders commands run in, so the session belongs to the repository of its latest command.
 /// </summary>
-public sealed class CodexRolloutReader
+public sealed partial class CodexRolloutReader
 {
     // Line types Codex writes that the session model does not use.
     private static readonly HashSet<string> IgnoredTypes =
@@ -29,11 +31,16 @@ public sealed class CodexRolloutReader
     private readonly string sessionId;
     private string? model;
     private string? lastTotal;
+    private readonly GitLocator git;
+    private string? turnDirectory; // Where a command without a workdir runs.
+    private GitLocation? location; // The repository the session is in.
+    private LocationChanged? moved; // Set while a line is read, when its command moved the session.
 
-    public CodexRolloutReader(string sessionId)
+    public CodexRolloutReader(string sessionId, GitLocator? git = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         this.sessionId = sessionId;
+        this.git = git ?? new GitLocator();
     }
 
     /// <summary>Reads one line of the rollout file.</summary>
@@ -53,7 +60,12 @@ public sealed class CodexRolloutReader
         using (document)
         {
             var root = document.RootElement;
-            return [Event(line, TimestampOf(root), PayloadOrReason(root))];
+            var timestamp = TimestampOf(root);
+            moved = null;
+            var payload = PayloadOrReason(root);
+            return moved is { } location
+                ? [Event(line, timestamp, payload), Event(line, timestamp, location)]
+                : [Event(line, timestamp, payload)];
         }
     }
 
@@ -111,9 +123,9 @@ public sealed class CodexRolloutReader
             "session_meta" => SessionStarted(payload),
             "turn_context" => TurnContext(payload),
             "response_item/message" => Message(payload),
-            "response_item/custom_tool_call" => ToolCallStarted(payload, ToolCalls.SummariseInput(
+            "response_item/custom_tool_call" => Command(payload, ToolCalls.SummariseInput(
                 LineFields.RequiredText(payload, "name", "The tool call"), LineFields.Text(payload, "input", "The tool call") ?? "")),
-            "response_item/function_call" => ToolCallStarted(payload, ToolCalls.SummariseArguments(
+            "response_item/function_call" => Command(payload, ToolCalls.SummariseArguments(
                 LineFields.Text(payload, "arguments", "The tool call"))),
             "response_item/custom_tool_call_output" or "response_item/function_call_output" => ToolCallFinished(payload),
             "event_msg/token_count" => TokenCount(payload),
@@ -124,16 +136,93 @@ public sealed class CodexRolloutReader
         };
     }
 
-    private static SessionStarted SessionStarted(JsonElement payload)
+    private SessionStarted SessionStarted(JsonElement payload)
     {
-        var branch = LineFields.Find(payload, "git") is { } git ? LineFields.Text(git, "branch", "The session_meta git") : null;
-        return new SessionStarted(AgentKind.Codex, LineFields.RequiredText(payload, "cwd", "The session_meta payload"), branch);
+        var branch = LineFields.Find(payload, "git") is { } meta ? LineFields.Text(meta, "branch", "The session_meta git") : null;
+        var directory = LineFields.RequiredText(payload, "cwd", "The session_meta payload");
+        turnDirectory = directory;
+        location = git.Locate(directory);
+        return location is { } repository
+            ? new SessionStarted(AgentKind.Codex, repository.WorkingTree, repository.Branch, repository.Repository)
+            : new SessionStarted(AgentKind.Codex, directory, branch);
+    }
+
+    /// <summary>
+    /// A tool call. When it runs a command (<c>exec_command</c>), the session moves to the repository of the command's
+    /// folder: its <c>workdir</c>, or else the turn's <c>cwd</c>. A folder outside any repository moves nothing.
+    /// </summary>
+    private ToolCallStarted Command(JsonElement payload, string summary)
+    {
+        var started = ToolCallStarted(payload, summary);
+        if (SafeCommandFolder(payload) is { } folder && git.Locate(folder) is { } repository
+            && (repository.WorkingTree != location?.WorkingTree || repository.Branch != location?.Branch))
+        {
+            location = repository;
+            moved = new LocationChanged(repository.WorkingTree, repository.Branch, repository.Repository);
+        }
+
+        return started;
+    }
+
+    /// <summary>The command's folder; arguments that cannot be read move nothing and are no error.</summary>
+    private string? SafeCommandFolder(JsonElement payload)
+    {
+        try
+        {
+            return CommandFolder(payload);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The folder a command runs in, or null when the tool call runs no command.</summary>
+    private string? CommandFolder(JsonElement payload)
+    {
+        // The code mode writes JavaScript calling tools.exec_command({…"workdir":"…"}); the older one a function call.
+        var name = LineFields.Text(payload, "name", "The tool call");
+        if (name == "exec_command")
+        {
+            var arguments = LineFields.Text(payload, "arguments", "The tool call");
+            if (arguments is null)
+            {
+                return null; // Arguments that cannot be read: nothing is known about its folder.
+            }
+
+            using var parsed = JsonDocument.Parse(arguments);
+            if (parsed.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return null; // Not the arguments of a command: nothing is known about its folder.
+            }
+
+            // No workdir: the turn's folder. A workdir that is not text: unknown, so nothing moves.
+            return !parsed.RootElement.TryGetProperty("workdir", out var workdir) ? turnDirectory
+                : workdir.ValueKind == JsonValueKind.String ? workdir.GetString()
+                : null;
+        }
+
+        // Only the code-mode tool, exec, calls Codex's command tool; another tool's input runs no command.
+        var input = name == "exec" ? LineFields.Text(payload, "input", "The tool call") : null;
+        if (input is null)
+        {
+            return null;
+        }
+
+        // No workdir: the turn's folder. One that cannot be read, or no command at all: nothing moves.
+        return ExecCommandWorkdir.Find(input) switch
+        {
+            CommandWorkdir.Folder folder => folder.Path,
+            CommandWorkdir.None => turnDirectory,
+            _ => null,
+        };
     }
 
     /// <summary>A turn context repeats the model every turn; only a different one is a change.</summary>
     private EventPayload TurnContext(JsonElement payload)
     {
         var turnModel = LineFields.RequiredText(payload, "model", "The turn_context payload");
+        turnDirectory = LineFields.Text(payload, "cwd", "The turn_context payload") ?? turnDirectory;
         if (turnModel == model)
         {
             return new IgnoredLine("turn_context");
