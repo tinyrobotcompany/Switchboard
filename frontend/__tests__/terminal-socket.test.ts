@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { openTerminal, type TerminalScreen, type TerminalStatus } from '../app/terminal/socket'
+import { openTerminal, type TerminalScreen, type TerminalStatus } from '../app/_terminal/socket'
 
 class FakeSocket {
   static readonly OPEN = 1

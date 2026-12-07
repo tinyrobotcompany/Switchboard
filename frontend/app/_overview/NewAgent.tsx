@@ -8,8 +8,8 @@ const agents: { kind: AgentKind; name: string }[] = [
   { kind: 'codex', name: 'Codex' },
 ]
 
-/** Starts Claude Code or Codex in a project folder (PRD CTL-01, SWB-062 #45), then opens its terminal in a new tab. */
-export function NewAgent({ recentProjects, onStarted }: { recentProjects: string[]; onStarted: () => void }) {
+/** Starts Claude Code or Codex in a project folder (PRD CTL-01, SWB-062 #45); the page then shows its terminal. */
+export function NewAgent({ recentProjects, onStarted }: { recentProjects: string[]; onStarted: (id: string) => void }) {
   const [open, setOpen] = useState(false)
   if (!open) {
     return (
@@ -22,7 +22,7 @@ export function NewAgent({ recentProjects, onStarted }: { recentProjects: string
   return <NewAgentDialog recentProjects={recentProjects} onClose={() => setOpen(false)} onStarted={onStarted} />
 }
 
-function NewAgentDialog({ recentProjects, onClose, onStarted }: { recentProjects: string[]; onClose: () => void; onStarted: () => void }) {
+function NewAgentDialog({ recentProjects, onClose, onStarted }: { recentProjects: string[]; onClose: () => void; onStarted: (id: string) => void }) {
   const [agent, setAgent] = useState<AgentKind>('claudeCode')
   const [folder, setFolder] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -31,24 +31,14 @@ function NewAgentDialog({ recentProjects, onClose, onStarted }: { recentProjects
   async function start() {
     setStarting(true)
     setError(null)
-    // The tab opens on the click itself, where the browser allows it, and is pointed at the terminal once it exists.
-    const tab = window.open('', '_blank')
     const result = await startTerminal(agent, folder.trim())
     if ('error' in result) {
-      tab?.close()
       setError(result.error)
       setStarting(false)
       return
     }
 
-    const terminal = `/terminal.html?id=${encodeURIComponent(result.terminal.id)}`
-    if (!tab) {
-      window.location.assign(terminal) // The browser gave no new tab, so the terminal opens in this one.
-      return
-    }
-
-    tab.location.href = terminal
-    onStarted()
+    onStarted(result.terminal.id)
     onClose()
   }
 

@@ -13,7 +13,7 @@ adapter (a UUID).
 ```
 
 `agent` is `claudeCode` or `codex`. A terminal closes as soon as its agent ends (ADR-0002, issue #24), so
-every listed terminal has its agent running. The overview lists these terminals, and each opens live at `/terminal.html?id=<id>`.
+every listed terminal has its agent running. The page lists these terminals in its sidebar, and each opens live beside it; the old `/terminal.html` page now only goes to the overview.
 
 ## Starting and stopping (SWB-062, #45)
 
@@ -52,7 +52,7 @@ that is not a WebSocket upgrade gets 400.
 
 | Close status | When |
 |---|---|
-| 1000 Normal, "The terminal ended." | The agent's terminal ended: the agent exited or was stopped. The page then closes its tab. |
+| 1000 Normal, "The terminal ended." | The agent's terminal ended: the agent exited or was stopped. The page then removes its terminal and shows the overview. |
 | 1007 Invalid payload | A text message that is not a valid resize. Nothing is typed. |
 | 1009 Message too big | A message over 64 KiB. Nothing is typed. |
 | 1011 Internal error, "The terminal did not accept the input." | tmux refused the keys or the resize, or the terminal ended while they were sent. The browser should not keep typing into this view. |
