@@ -130,6 +130,35 @@ public sealed class SessionTests
         Assert.Null(session.CurrentTool);
     }
 
+    [Theory]
+    [InlineData(AttentionKind.Finished)]
+    [InlineData(AttentionKind.Error)] // For example Codex's turn_aborted when Simon interrupts a running command.
+    public void A_turn_that_ended_has_no_tool_still_running(AttentionKind ending)
+    {
+        // An interrupted command never logs its output, so the end of the turn is what ends it.
+        var session = Started();
+        session.Apply(Ev(new ToolCallStarted("c1", "exec", "sleep 60")));
+
+        session.Apply(Ev(new AttentionRaised(ending, "interrupted")));
+
+        Assert.Null(session.CurrentTool);
+        session.Apply(Ev(new ToolCallFinished("c1", Failed: false))); // A late output changes nothing.
+        Assert.Null(session.CurrentTool);
+    }
+
+    [Theory]
+    [InlineData(AttentionKind.PermissionPrompt)]
+    [InlineData(AttentionKind.QuestionToSimon)]
+    public void Waiting_for_Simon_mid_turn_keeps_the_running_tool(AttentionKind waiting)
+    {
+        var session = Started();
+        session.Apply(Ev(new ToolCallStarted("c1", "Bash", "rm -rf build")));
+
+        session.Apply(Ev(new AttentionRaised(waiting, "Allow?")));
+
+        Assert.Equal(new CurrentTool("Bash", "rm -rf build"), session.CurrentTool);
+    }
+
     [Fact]
     public void Tokens_add_up()
     {

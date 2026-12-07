@@ -28,7 +28,7 @@ A `SessionEvent` is an envelope around one payload:
 | `tokensUsed` (`usage`) | Adds an increment, never a running total. |
 | `subAgentStarted` (`description`, `agentType`, `model`, `parentAgentId`, `workflowRunId`, `workflowPhase`) | Describes a sub-agent. Needs `agentId`. May arrive after its first activity. |
 | `subAgentFinished` | Marks the sub-agent finished; clears its tool and attention. Needs `agentId`. |
-| `attentionRaised` (`kind`, `detail`) | Sets attention (PRD OBS-06). |
+| `attentionRaised` (`kind`, `detail`) | Sets attention (PRD OBS-06). `finished` and `error` end the turn, so they also end every running tool call: a command Simon interrupts never logs its output. |
 | `reportReceived` (`fields`) | Keeps a return-format report word for word, with its agent (PRD OBS-05). Counts as that sub-agent's activity. |
 | `pullRequestOpened` (`number`, `url`) | Lists the PR once; URLs differing only in letter case or a trailing slash are the same PR. |
 | `ignoredLine` (`lineType`) | A known line type Switchboard does not use. Counted. |
