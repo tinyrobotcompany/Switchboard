@@ -95,6 +95,13 @@ describe('the overview page', () => {
     expect(screen.getByText('Live')).toBeDefined()
   })
 
+  test('the sidebar says how many sessions need Simon, also to a screen reader', () => {
+    render(<OverviewView overview={buildOverview(sessions, now)} status="live" />)
+
+    const sidebar = screen.getByRole('navigation', { name: 'Agents' })
+    expect(within(sidebar).getByRole('button', { name: 'Overview, 1 needs you' })).toBeDefined()
+  })
+
   test('the page lists the terminals Switchboard started, in the overview and in the sidebar', async () => {
     vi.stubGlobal('EventSource', class { addEventListener() {} close() {} })
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([

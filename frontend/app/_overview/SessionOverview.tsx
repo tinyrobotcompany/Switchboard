@@ -208,7 +208,12 @@ function Sidebar({ terminals, selected, needsYou, onOpen }: {
     <nav aria-label="Agents" className="flex w-60 shrink-0 flex-col gap-1 overflow-y-auto border-r border-line bg-surface p-3">
       <button type="button" aria-current={selected === null ? 'page' : undefined} onClick={() => onOpen(null)} className={item}>
         Overview
-        {needsYou > 0 && <span className="ml-auto rounded-md bg-attn-tint px-1.5 text-xs font-semibold text-attn" aria-hidden="true">{needsYou}</span>}
+        {needsYou > 0 && (
+          <>
+            <span className="sr-only">, {needsYou} needs you</span>
+            <span className="ml-auto rounded-md bg-attn-tint px-1.5 text-xs font-semibold text-attn" aria-hidden="true">{needsYou}</span>
+          </>
+        )}
       </button>
       {terminals.length > 0 && (
         <h2 className="m-0 mt-3 px-3 text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">Agents</h2>

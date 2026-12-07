@@ -13,7 +13,7 @@ adapter (a UUID).
 ```
 
 `agent` is `claudeCode` or `codex`. A terminal closes as soon as its agent ends (ADR-0002, issue #24), so
-every listed terminal has its agent running. The page lists these terminals in its sidebar, and each opens live beside it.
+every listed terminal has its agent running. The page lists these terminals in its sidebar, and each opens live beside it; the old `/terminal.html` page now only goes to the overview.
 
 ## Starting and stopping (SWB-062, #45)
 
