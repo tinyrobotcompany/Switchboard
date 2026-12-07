@@ -221,6 +221,22 @@ public sealed class CodexLocationTests : IDisposable
         Assert.IsType<ToolCallStarted>(payload);
     }
 
+    [Theory]
+    [InlineData("if (false) { text(await tools.exec_command({cmd:\"ls\",workdir:\"{0}\"})); }")]
+    [InlineData("async function later() { await tools.exec_command({cmd:\"ls\",workdir:\"{0}\"}); }")]
+    public void A_call_inside_a_block_may_never_run_so_it_moves_nothing(string template)
+    {
+        var voxa = Repository("Voxa");
+        var weather = Repository("Weather_Station");
+        var reader = new CodexRolloutReader("s");
+        Read(reader, Line("session_meta", new { cwd = weather }));
+        var input = template.Replace("{0}", voxa, StringComparison.Ordinal);
+
+        var payload = Assert.Single(Read(reader, Line("response_item", new { type = "custom_tool_call", call_id = "a", name = "exec", input })));
+
+        Assert.IsType<ToolCallStarted>(payload);
+    }
+
     [Fact]
     public void A_command_that_only_mentions_workdir_runs_in_the_turns_folder()
     {

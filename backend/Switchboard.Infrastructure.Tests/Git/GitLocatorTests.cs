@@ -113,6 +113,20 @@ public sealed class GitLocatorTests : IDisposable
         Assert.Null(new GitLocator().Locate(broken));
     }
 
+
+    [Fact]
+    public void A_folder_that_becomes_a_repository_is_found_on_the_next_look()
+    {
+        var plain = Directory.CreateDirectory(Path.Combine(root, "plain")).FullName;
+        File.WriteAllText(Path.Combine(plain, ".git"), "not a gitdir line\n");
+        var locator = new GitLocator();
+        Assert.Null(locator.Locate(plain));
+
+        File.Delete(Path.Combine(plain, ".git"));
+        Repository("plain"); // The agent ran git init there.
+
+        Assert.Equal(new GitLocation(plain, plain, "main"), locator.Locate(plain));
+    }
     [Fact]
     public void A_folder_is_placed_once_but_its_branch_is_read_every_time()
     {

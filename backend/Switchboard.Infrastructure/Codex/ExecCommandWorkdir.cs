@@ -13,8 +13,9 @@ internal abstract record CommandWorkdir
 }
 
 /// <summary>
-/// Reads the <c>workdir</c> key of the last <c>tools.exec_command({…})</c> call in Codex's code-mode JavaScript. A call
-/// written inside a string or a comment is only text, so it is not a call. It scans the argument object itself, skipping over string values and nested objects, so text inside a command
+/// Reads the <c>workdir</c> key of the last top-level <c>tools.exec_command({…})</c> call in Codex's code-mode
+/// JavaScript. A call written inside a string or a comment is only text, and one inside a block (<c>if</c>, a loop, a
+/// function) may never run, so neither counts. It scans the argument object itself, skipping over string values and nested objects, so text inside a command
 /// (<c>cmd:"echo {workdir:x}"</c>) or a nested object's key never counts as the command's own folder.
 /// </summary>
 internal static class ExecCommandWorkdir
@@ -36,10 +37,11 @@ internal static class ExecCommandWorkdir
             : new CommandWorkdir.Unreadable(); // Arguments built elsewhere: the folder is unknown.
     }
 
-    /// <summary>Where the last <c>tools.exec_command(</c> outside strings and comments starts, or -1.</summary>
+    /// <summary>Where the last <c>tools.exec_command(</c> outside strings, comments and blocks starts, or -1.</summary>
     private static int LastCall(string input)
     {
         var last = -1;
+        var blocks = 0;
         var position = 0;
         while (position < input.Length)
         {
@@ -59,11 +61,12 @@ internal static class ExecCommandWorkdir
             }
             else if (input.AsSpan(position).StartsWith(Call, StringComparison.Ordinal))
             {
-                last = position;
+                last = blocks == 0 ? position : last;
                 position += Call.Length;
             }
             else
             {
+                blocks += input[position] switch { '{' => 1, '}' => -1, _ => 0 };
                 position++;
             }
         }

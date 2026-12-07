@@ -10,22 +10,39 @@ public sealed record GitLocation(string WorkingTree, string Repository, string? 
 
 /// <summary>
 /// Finds the Git repository of a folder from the files Git keeps, without running Git: the nearest <c>.git</c> folder,
-/// or a worktree's <c>.git</c> file pointing at its folder in the main repository. Each folder is looked up once,
-/// since logs name the same folders on line after line.
+/// or a worktree's <c>.git</c> file pointing at its folder in the main repository. Each folder found in a repository
+/// is looked up once, since logs name the same folders on line after line.
 /// </summary>
 public sealed class GitLocator
 {
     private const string GitDirPrefix = "gitdir:";
     private const string BranchPrefix = "ref: refs/heads/";
 
-    // Where each folder sits is looked up once; the branch is read on every call, since agents switch branches.
-    private readonly ConcurrentDictionary<string, Place?> placed = new(StringComparer.Ordinal);
+    // Where each folder sits is looked up once; the branch is read on every call, since agents switch branches. A
+    // folder outside any repository is looked up again each time, since an agent may run git init there.
+    private readonly ConcurrentDictionary<string, Place> placed = new(StringComparer.Ordinal);
 
     /// <summary>The Git location of <paramref name="folder"/>, or null when it is not in a repository.</summary>
-    public GitLocation? Locate(string folder) =>
-        Path.IsPathFullyQualified(folder) && placed.GetOrAdd(folder, Find) is { } place
-            ? new GitLocation(place.WorkingTree, place.Repository, Branch(place.GitDirectory))
-            : null;
+    public GitLocation? Locate(string folder)
+    {
+        if (!Path.IsPathFullyQualified(folder))
+        {
+            return null;
+        }
+
+        if (!placed.TryGetValue(folder, out var place))
+        {
+            place = Find(folder);
+            if (place is null)
+            {
+                return null;
+            }
+
+            placed[folder] = place;
+        }
+
+        return new GitLocation(place.WorkingTree, place.Repository, Branch(place.GitDirectory));
+    }
 
     /// <summary>A working tree, its main repository, and the folder holding its HEAD.</summary>
     private sealed record Place(string WorkingTree, string Repository, string GitDirectory);
