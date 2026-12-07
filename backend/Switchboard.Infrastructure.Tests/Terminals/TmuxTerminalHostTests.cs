@@ -103,6 +103,22 @@ public sealed class TmuxTerminalHostTests : IDisposable
     }
 
     [Fact]
+    public async Task A_start_that_tmux_reports_as_failed_is_a_failure_and_leaves_no_agent_running()
+    {
+        // A stand-in tmux that starts the session but then reports an error, as when a later step of the start fails.
+        var wrapper = Path.Combine(project, "tmux-start-partly-failed");
+        File.WriteAllText(wrapper, "#!/bin/sh\nfor a in \"$@\"; do\n  [ \"$a\" = new-session ] && { tmux \"$@\"; echo 'set-option: bad value' >&2; exit 1; }\ndone\nexec tmux \"$@\"\n");
+        Run("chmod", "u+x", wrapper);
+        var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper, Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.Codex] = ["sh"] } });
+
+        var error = await Assert.ThrowsAsync<TmuxException>(
+            () => host.StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None));
+
+        Assert.Equal("tmux new-session failed with exit code 1: set-option: bad value", error.Message);
+        Assert.Empty(await Host().ListAsync(CancellationToken.None));
+    }
+
+    [Fact]
     public async Task An_agent_that_ends_as_soon_as_it_starts_is_reported()
     {
         // A stand-in tmux that runs every command but lists no session, as when the agent has already ended.
