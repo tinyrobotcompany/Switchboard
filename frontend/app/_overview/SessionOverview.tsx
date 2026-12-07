@@ -4,8 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import TerminalView from '../_terminal/TerminalView'
 import { applyMessage, connect, signIn, type Sessions, type StreamStatus } from './live'
 import { buildOverview, type Card, type Overview as OverviewData } from './overview'
+import { EndAgent } from './EndAgent'
 import { NewAgent } from './NewAgent'
-import { loadTerminals, stopTerminal, type OwnedTerminal } from './terminals'
+import { loadTerminals, type OwnedTerminal } from './terminals'
 
 const TerminalRefreshMs = 5000
 
@@ -179,7 +180,8 @@ export function OverviewView({
 
         {opened.map((id) => (
           <div key={id} className="min-w-0 flex-1" hidden={id !== selected}>
-            <TerminalView id={id} title={terminalTitle(terminals.find((t) => t.id === id))} visible={id === selected} onEnded={() => onEnded(id)} />
+            <TerminalView id={id} title={terminalTitle(terminals.find((t) => t.id === id))} visible={id === selected} onEnded={() => onEnded(id)}
+              actions={<EndAgent terminalId={id} onEnded={onTerminalsChanged} />} />
           </div>
         ))}
       </div>
@@ -295,7 +297,7 @@ function CardFooter({ card }: { card: Card }) {
 
 const agentName: Record<OwnedTerminal['agent'], string> = { claudeCode: 'Claude Code', codex: 'Codex' }
 
-/** The terminals Switchboard started (PRD CTL-02); each opens live beside the sidebar and can be stopped (CTL-03). */
+/** The terminals Switchboard started (PRD CTL-02); each opens live beside the sidebar and can be ended (CTL-03). */
 function TerminalList({ terminals, onChanged, onOpen }: { terminals: OwnedTerminal[]; onChanged: () => void; onOpen: (id: string) => void }) {
   return (
     <section aria-labelledby="terminals" className="flex flex-col gap-3">
@@ -310,49 +312,23 @@ function TerminalList({ terminals, onChanged, onOpen }: { terminals: OwnedTermin
 }
 
 function TerminalRow({ terminal, onChanged, onOpen }: { terminal: OwnedTerminal; onChanged: () => void; onOpen: () => void }) {
-  const [confirming, setConfirming] = useState(false)
-  const [stopping, setStopping] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const agent = agentName[terminal.agent]
   const project = projectName(terminal)
-
-  async function stop() {
-    setStopping(true)
-    const failure = await stopTerminal(terminal.id)
-    setStopping(false)
-    setConfirming(false)
-    setError(failure)
-    if (failure === null) onChanged()
-  }
-
   return (
     <li className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3">
       <AgentBadge agent={agent} />
       <span className="font-semibold">{project}</span>
       <span className="font-mono text-xs text-muted">{terminal.projectDirectory}</span>
       <div className="flex-auto" />
-      {confirming ? (
-        <>
-          <span className="text-[13px] text-attn">Stop this agent? It ends the agent and its terminal.</span>
-          <button type="button" onClick={stop} disabled={stopping} className="rounded-lg bg-attn disabled:opacity-50 px-3 py-1 text-[13px] font-semibold text-bg">Stop agent</button>
-          <button type="button" onClick={() => setConfirming(false)} className="rounded-lg border border-line px-3 py-1 text-[13px]">Cancel</button>
-        </>
-      ) : (
-        <>
-          <button
-            type="button"
-            onClick={onOpen}
-            aria-label={`Open terminal: ${agent} in ${project}`}
-            className="rounded-lg border border-line px-3 py-1 text-[13px] font-semibold text-accent hover:bg-raised"
-          >
-            Open
-          </button>
-          <button type="button" onClick={() => setConfirming(true)} className="rounded-lg border border-line px-3 py-1 text-[13px] text-muted hover:bg-raised">
-            Stop
-          </button>
-        </>
-      )}
-      {error && <p role="alert" className="m-0 w-full text-[13px] text-attn">{error}</p>}
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label={`Open terminal: ${agent} in ${project}`}
+        className="rounded-lg border border-line px-3 py-1 text-[13px] font-semibold text-accent hover:bg-raised"
+      >
+        Open
+      </button>
+      <EndAgent terminalId={terminal.id} onEnded={onChanged} />
     </li>
   )
 }
