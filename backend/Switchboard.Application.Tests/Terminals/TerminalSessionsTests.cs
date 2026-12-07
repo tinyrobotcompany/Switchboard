@@ -63,4 +63,35 @@ public sealed class TerminalSessionsTests
 
         Assert.Equal([("t0", "c"), ("t1", (string?)null)], terminals.Select(t => (t.Id, t.SessionId)));
     }
+
+    [Fact]
+    public async Task A_match_that_could_not_be_kept_is_reported_so_it_can_be_logged()
+    {
+        const string session = "3f1f1e0f-9a01-4f1f-9e0f-9a013f1f1e0f";
+        var host = new FailingHost(Codex("t1", "/p/Voxa", Nine));
+        var reported = new List<(string Terminal, string Session, string Reason)>();
+
+        var terminals = await TerminalSessions.ListAsync(
+            host, [Launch(session, AgentKind.Codex, "/p/Voxa", Nine.AddSeconds(1))], CancellationToken.None,
+            (terminal, sessionId, error) => reported.Add((terminal.Id, sessionId, error.Message)));
+
+        Assert.Equal(session, Assert.Single(terminals).SessionId); // Still listed with its match.
+        Assert.Equal([("t1", session, "tmux set-option failed")], reported);
+    }
+
+    /// <summary>Lists one terminal and fails to keep any session for it.</summary>
+    private sealed class FailingHost(OwnedTerminal terminal) : ITerminalHost
+    {
+        public Task<IReadOnlyList<OwnedTerminal>> ListAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<OwnedTerminal>>([terminal]);
+
+        public Task<bool> RecordSessionAsync(string id, string sessionId, CancellationToken cancellationToken) =>
+            throw new TerminalHostException("tmux set-option failed");
+
+        public Task<OwnedTerminal> StartAsync(TerminalStart start, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<bool> StopAsync(string id, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<ITerminalConnection?> AttachAsync(string id, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
 }

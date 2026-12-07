@@ -15,10 +15,12 @@ public static class TerminalSessions
 
     /// <summary>
     /// Every terminal with the session it runs. A new match is recorded with the terminal, so it stays the same even
-    /// once the session is no longer read, or after a restart.
+    /// once the session is no longer read, or after a restart. A match that could not be kept is still listed, and
+    /// reported to <paramref name="notKept"/> so it can be logged.
     /// </summary>
     public static async Task<IReadOnlyList<OwnedTerminal>> ListAsync(
-        ITerminalHost host, IReadOnlyList<KnownLaunch> launches, CancellationToken cancellationToken)
+        ITerminalHost host, IReadOnlyList<KnownLaunch> launches, CancellationToken cancellationToken,
+        Action<OwnedTerminal, string, TerminalHostException>? notKept = null)
     {
         ArgumentNullException.ThrowIfNull(host);
         var listed = await host.ListAsync(cancellationToken);
@@ -32,8 +34,9 @@ public static class TerminalSessions
                 {
                     await host.RecordSessionAsync(after.Id, session, cancellationToken);
                 }
-                catch (TerminalHostException)
+                catch (TerminalHostException error)
                 {
+                    notKept?.Invoke(after, session, error);
                 }
             }
         }
