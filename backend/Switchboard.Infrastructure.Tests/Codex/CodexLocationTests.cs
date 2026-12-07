@@ -138,6 +138,41 @@ public sealed class CodexLocationTests : IDisposable
         Assert.IsType<ToolCallStarted>(Assert.Single(unquoted));
     }
 
+    [Theory]
+    [InlineData("text(await tools.exec_command({cmd:\"echo {workdir:foo}\"}));")]
+    [InlineData("text(await tools.exec_command({cmd:\"printf \\\"a, workdir: \\\\\"x\\\\\"\\\"\"}));")]
+    [InlineData("text(await tools.exec_command({\"cmd\":\"ls\",\"env\":{\"workdir\":\"/elsewhere\"}}));")]
+    public void Workdir_text_that_is_not_the_commands_own_key_is_ignored(string input)
+    {
+        var voxa = Repository("Voxa");
+        var weather = Repository("Weather_Station");
+        var reader = new CodexRolloutReader("s");
+        Read(reader, Line("session_meta", new { cwd = voxa }));
+        Read(reader, Line("turn_context", new { model = "gpt-5.5", cwd = weather }));
+
+        var payloads = Read(reader, Line("response_item", new { type = "custom_tool_call", call_id = "a", name = "exec", input }));
+
+        Assert.Equal(new LocationChanged(weather, "main", weather), payloads[1]);
+    }
+
+    [Theory]
+    [InlineData("text(await tools.exec_command({cmd:\"ls\",workdir:\"/x\"")]
+    [InlineData("text(await tools.exec_command(options));")]
+    [InlineData("text(await tools.exec_command({cmd:\"ls\",workdir:'/x'}));")]
+    [InlineData("text(await tools.exec_command({cmd}));")]
+    [InlineData("text(await tools.exec_command({cmd:\"ls\",workdir:\"\"}));")]
+    public void Arguments_the_reader_cannot_follow_move_nothing(string input)
+    {
+        var voxa = Repository("Voxa");
+        var reader = new CodexRolloutReader("s");
+        Read(reader, Line("session_meta", new { cwd = voxa }));
+        Read(reader, Line("turn_context", new { model = "gpt-5.5", cwd = Repository("Weather_Station") }));
+
+        var payload = Assert.Single(Read(reader, Line("response_item", new { type = "custom_tool_call", call_id = "a", name = "exec", input })));
+
+        Assert.IsType<ToolCallStarted>(payload);
+    }
+
     [Fact]
     public void A_command_that_only_mentions_workdir_runs_in_the_turns_folder()
     {
