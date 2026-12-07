@@ -48,6 +48,17 @@ public sealed class CodexLocationTests : IDisposable
     }
 
     [Fact]
+    public void A_session_started_in_a_subfolder_keeps_that_folder_as_where_it_was_launched()
+    {
+        var skills = Repository("skills");
+        var scripts = Directory.CreateDirectory(Path.Combine(skills, "scripts")).FullName;
+
+        var payloads = Read(new CodexRolloutReader("s"), Line("session_meta", new { cwd = scripts }));
+
+        Assert.Equal([new SessionStarted(AgentKind.Codex, skills, "main", skills, scripts)], payloads);
+    }
+
+    [Fact]
     public void A_session_started_on_a_detached_head_shows_no_branch()
     {
         var skills = Repository("skills");

@@ -26,6 +26,13 @@ public sealed class TmuxOptions
         [AgentKind.ClaudeCode] = ["claude"],
         [AgentKind.Codex] = ["codex"],
     };
+
+    /// <summary>What follows the command to continue an earlier session; the session id comes last.</summary>
+    public IReadOnlyDictionary<AgentKind, IReadOnlyList<string>> ResumeArguments { get; init; } = new Dictionary<AgentKind, IReadOnlyList<string>>
+    {
+        [AgentKind.ClaudeCode] = ["--resume"],
+        [AgentKind.Codex] = ["resume"],
+    };
 }
 
 /// <summary>A tmux command failed in a way Switchboard does not expect.</summary>
@@ -57,6 +64,12 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
             throw new ArgumentException("The project folder must be an existing absolute path without control characters.", nameof(start));
         }
 
+        // A session id only, so nothing else can reach the agent's command line.
+        if (start.Resume is { } resume && !Guid.TryParseExact(resume, "D", out _))
+        {
+            throw new ArgumentException("A resume names a session by its id.", nameof(start));
+        }
+
         ArgumentOutOfRangeException.ThrowIfLessThan(start.Columns, 1, nameof(start));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(start.Columns, MaxSize, nameof(start));
         ArgumentOutOfRangeException.ThrowIfLessThan(start.Rows, 1, nameof(start));
@@ -64,6 +77,16 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
         if (!options.Commands.TryGetValue(start.Agent, out var command) || command.Count == 0)
         {
             throw new InvalidOperationException($"No command is configured to start {start.Agent}.");
+        }
+
+        if (start.Resume is { } session)
+        {
+            if (!options.ResumeArguments.TryGetValue(start.Agent, out var resumeArguments))
+            {
+                throw new InvalidOperationException($"No resume is configured for {start.Agent}.");
+            }
+
+            command = [.. command, .. resumeArguments, session];
         }
 
         await ServerRunsAsync(cancellationToken); // Refuses a server Switchboard did not create.

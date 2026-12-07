@@ -19,6 +19,8 @@ public sealed class Session : Activity
     public string Id { get; }
     public AgentKind? Kind { get; private set; }
     public string? Title { get; private set; }
+    /// <summary>The folder the agent was started in, where it must run again to resume this session.</summary>
+    public string? LaunchDirectory { get; private set; }
     // Read-only views: state changes only through Apply.
     public IReadOnlyList<SubAgent> Agents => agents.AsReadOnly();
     public IReadOnlyList<Report> Reports => reports.AsReadOnly();
@@ -86,6 +88,7 @@ public sealed class Session : Activity
         if (payload is SessionStarted started)
         {
             Kind = started.Kind;
+            LaunchDirectory ??= started.LaunchDirectory;
             MoveTo(started.WorkingDirectory, started.GitBranch, started.Repository);
             return;
         }

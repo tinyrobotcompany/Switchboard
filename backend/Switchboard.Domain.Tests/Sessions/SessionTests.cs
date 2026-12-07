@@ -106,6 +106,27 @@ public sealed class SessionTests
     }
 
     [Fact]
+    public void A_session_keeps_the_folder_it_was_launched_in_wherever_it_works()
+    {
+        var session = new Session(Id);
+
+        session.Apply(Ev(new SessionStarted(AgentKind.ClaudeCode, "/Users/example/Voxa", "main", "/Users/example/Voxa", "/Users/example/Voxa/backend")));
+        session.Apply(Ev(new LocationChanged("/Users/example/Weather_Station", "main", "/Users/example/Weather_Station")));
+
+        Assert.Equal("/Users/example/Voxa/backend", session.LaunchDirectory); // Where a resume must run.
+    }
+
+    [Fact]
+    public void Without_a_recorded_launch_folder_a_session_was_launched_where_it_started()
+    {
+        var session = new Session(Id);
+
+        session.Apply(Ev(new SessionStarted(AgentKind.Codex, "/Users/example/Voxa", null)));
+
+        Assert.Equal("/Users/example/Voxa", session.LaunchDirectory);
+    }
+
+    [Fact]
     public void A_session_started_in_a_repository_belongs_to_it()
     {
         var session = new Session(Id);

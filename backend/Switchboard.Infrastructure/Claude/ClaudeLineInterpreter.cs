@@ -70,7 +70,7 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
         var workingTree = repository?.WorkingTree ?? directory; // Another folder of the same repository is no move.
         if (!State.Started)
         {
-            payloads.Add(new SessionStarted(AgentKind.ClaudeCode, workingTree, branch, repository?.Repository));
+            payloads.Add(new SessionStarted(AgentKind.ClaudeCode, workingTree, branch, repository?.Repository, directory));
         }
         else if (workingTree != State.WorkingDirectory || branch != State.GitBranch)
         {

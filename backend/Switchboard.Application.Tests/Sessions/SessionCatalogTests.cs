@@ -28,6 +28,19 @@ public sealed class SessionCatalogTests
     }
 
     [Fact]
+    public void A_known_session_tells_which_agent_to_resume_and_where()
+    {
+        var catalog = new SessionCatalog();
+        catalog.Receive(new SessionEvent("s1", null, Noon, "{}",
+            new SessionStarted(AgentKind.Codex, "/Users/example/Voxa", "main", "/Users/example/Voxa", "/Users/example/Voxa/backend")));
+        catalog.Receive(Title("s2", "Not started yet"));
+
+        Assert.Equal(new SessionLaunch(AgentKind.Codex, "/Users/example/Voxa/backend"), catalog.LaunchOf("s1"));
+        Assert.Null(catalog.LaunchOf("s2")); // No agent or folder known yet.
+        Assert.Null(catalog.LaunchOf("unknown"));
+    }
+
+    [Fact]
     public void Later_events_apply_to_the_same_session()
     {
         var catalog = new SessionCatalog();

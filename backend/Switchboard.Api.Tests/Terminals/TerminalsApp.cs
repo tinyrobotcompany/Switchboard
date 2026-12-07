@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Switchboard.Api.Tests.Security;
+using Switchboard.Application.Sessions;
 using Switchboard.Application.Terminals;
 
 namespace Switchboard.Api.Tests.Terminals;
@@ -15,6 +16,9 @@ internal sealed class TerminalsApp(SwitchboardFactory factory, ITerminalHost ter
         builder => builder.ConfigureTestServices(services => services.AddSingleton(terminals)));
 
     public TestServer Server => app.Server;
+
+    /// <summary>The sessions this host shows, which a test fills as the log follower would.</summary>
+    public SessionCatalog Sessions => app.Services.GetRequiredService<SessionCatalog>();
 
     public HttpClient CreateLocalClient() => app.CreateClient(new WebApplicationFactoryClientOptions
     {
