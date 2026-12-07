@@ -81,7 +81,12 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
 
         if (start.Resume is { } session)
         {
-            command = [.. command, .. options.ResumeArguments[start.Agent], session];
+            if (!options.ResumeArguments.TryGetValue(start.Agent, out var resumeArguments))
+            {
+                throw new InvalidOperationException($"No resume is configured for {start.Agent}.");
+            }
+
+            command = [.. command, .. resumeArguments, session];
         }
 
         await ServerRunsAsync(cancellationToken); // Refuses a server Switchboard did not create.

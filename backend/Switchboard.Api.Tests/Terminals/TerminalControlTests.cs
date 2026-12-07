@@ -91,6 +91,9 @@ public sealed class TerminalControlTests : IDisposable
 
     [Theory]
     [InlineData("""{"resume":7}""")]
+    [InlineData("""{"resume":""}""")]
+    [InlineData("""{"resume":"not-a-session"}""")]
+    [InlineData("""{"resume":"3f1f1e0f-9a01-4f1f-9e0f-9a013f1f1e0f; rm -rf ~"}""")]
     [InlineData("""{"resume":"3f1f1e0f-9a01-4f1f-9e0f-9a013f1f1e0f","agent":"codex","projectDirectory":"/x"}""")]
     public async Task A_resume_that_is_not_a_session_id_alone_is_refused(string body)
     {

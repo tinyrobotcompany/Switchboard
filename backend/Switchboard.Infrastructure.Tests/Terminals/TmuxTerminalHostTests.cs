@@ -69,6 +69,22 @@ public sealed class TmuxTerminalHostTests : IDisposable
         Assert.Equal($"{resume}\n{session}\n", arguments);
     }
 
+    [Fact]
+    public async Task A_resume_for_an_agent_without_resume_arguments_is_refused_with_a_clear_message()
+    {
+        var host = new TmuxTerminalHost(new TmuxOptions
+        {
+            Socket = socket,
+            Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.Codex] = ["sh"] },
+            ResumeArguments = new Dictionary<AgentKind, IReadOnlyList<string>>(),
+        });
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => host.StartAsync(
+            new TerminalStart(AgentKind.Codex, project, 80, 24, Resume: "3f1f1e0f-9a01-4f1f-9e0f-9a013f1f1e0f"), CancellationToken.None));
+
+        Assert.Equal("No resume is configured for Codex.", error.Message);
+    }
+
     [Theory]
     [InlineData("not-a-session")]
     [InlineData("3f1f1e0f-9a01-4f1f-9e0f-9a013f1f1e0f; rm -rf ~")]

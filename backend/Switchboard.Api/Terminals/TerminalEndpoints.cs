@@ -120,7 +120,9 @@ public static class TerminalEndpoints
             var root = body.RootElement;
             if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("resume", out var resume))
             {
+                // A session id only (a UUID), checked here so a malformed one is refused before any lookup.
                 return resume.ValueKind == JsonValueKind.String && root.EnumerateObject().Count() == 1
+                    && Guid.TryParseExact(resume.GetString(), "D", out _)
                     ? new StartRequest(default, "", resume.GetString())
                     : null;
             }
