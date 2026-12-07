@@ -163,11 +163,13 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
     }
 
     /// <summary>
-    /// Before the first agent starts, or after the last one is stopped, there is no server: tmux says so, or (3.8)
-    /// finds no socket. Any other error, such as a socket Switchboard may not open, is not "no server".
+    /// Before the first agent starts, or after the last one ends, there is no server: tmux says so, finds no socket
+    /// (3.8), or sees the server exit while it asks. Any other error, such as a socket Switchboard may not open, is
+    /// not "no server".
     /// </summary>
     private static bool NoServer(TmuxResult result) =>
         result.Error.Contains("no server running", StringComparison.Ordinal)
+        || result.Error.Contains("server exited unexpectedly", StringComparison.Ordinal)
         || (result.Error.Contains("error connecting to", StringComparison.Ordinal)
             && result.Error.Contains("(No such file or directory)", StringComparison.Ordinal));
 

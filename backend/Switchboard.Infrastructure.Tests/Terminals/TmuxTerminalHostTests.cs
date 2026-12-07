@@ -329,6 +329,21 @@ public sealed class TmuxTerminalHostTests : IDisposable
         Assert.Equal([running], await Host().ListAsync(CancellationToken.None));
     }
 
+    [Theory]
+    [InlineData("show-option")]
+    [InlineData("list-sessions")]
+    public async Task A_server_that_exits_as_it_is_asked_means_no_agents_are_left(string command)
+    {
+        // When the last agent ends, the server exits; a call made at that moment gets this answer from tmux.
+        var wrapper = Path.Combine(project, "tmux-server-exiting");
+        File.WriteAllText(wrapper, $"#!/bin/sh\nfor a in \"$@\"; do\n  [ \"$a\" = {command} ] && {{ echo 'server exited unexpectedly' >&2; exit 1; }}\ndone\nexec tmux \"$@\"\n");
+        Run("chmod", "u+x", wrapper);
+        await Host().StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None);
+        var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper });
+
+        Assert.Empty(await host.ListAsync(CancellationToken.None));
+    }
+
     [Fact]
     public async Task A_connection_error_other_than_no_server_is_reported_not_taken_for_no_agents()
     {
