@@ -55,6 +55,21 @@ public sealed class FakeTerminalHost : ITerminalHost
         return Task.FromResult<IReadOnlyList<OwnedTerminal>>([.. Listed]);
     }
 
+    /// <summary>Each session recorded for a terminal, as (terminal, session).</summary>
+    public List<(string Terminal, string Session)> Recorded { get; } = [];
+
+    public Task<bool> RecordSessionAsync(string id, string sessionId, CancellationToken cancellationToken)
+    {
+        Recorded.Add((id, sessionId));
+        var index = Listed.FindIndex(t => t.Id == id);
+        if (index >= 0)
+        {
+            Listed[index] = Listed[index] with { SessionId = sessionId };
+        }
+
+        return Task.FromResult(index >= 0);
+    }
+
     public Task<bool> StopAsync(string id, CancellationToken cancellationToken)
     {
         if (Failure is not null)

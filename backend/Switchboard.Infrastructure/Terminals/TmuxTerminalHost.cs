@@ -166,6 +166,29 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
         return [.. listed.Where(terminal => !terminal.AgentEnded).Select(terminal => terminal.Terminal)];
     }
 
+    public async Task<bool> RecordSessionAsync(string id, string sessionId, CancellationToken cancellationToken)
+    {
+        // A session id only, so nothing else is written into tmux.
+        if (!Guid.TryParseExact(sessionId, "D", out _))
+        {
+            throw new ArgumentException("A session is recorded by its id.", nameof(sessionId));
+        }
+
+        if (!Guid.TryParseExact(id, "D", out _) || !(await ListAsync(cancellationToken)).Any(terminal => terminal.Id == id))
+        {
+            return false;
+        }
+
+        var result = await RunAsync(["set-option", "-t", $"={id}:", SessionOption, sessionId], cancellationToken);
+        if (result.ExitCode == 0)
+        {
+            return true;
+        }
+
+        // It may have ended since the check above.
+        return (await ListAsync(CancellationToken.None)).Any(terminal => terminal.Id == id) ? throw Failure("set-option", result) : false;
+    }
+
     public async Task<bool> StopAsync(string id, CancellationToken cancellationToken)
     {
         if (!Guid.TryParseExact(id, "D", out _) || !(await ListAsync(cancellationToken)).Any(terminal => terminal.Id == id))

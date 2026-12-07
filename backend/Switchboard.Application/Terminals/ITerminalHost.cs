@@ -16,6 +16,13 @@ public interface ITerminalHost
     /// <summary>Every terminal Switchboard started that still exists, including ones from an earlier start.</summary>
     Task<IReadOnlyList<OwnedTerminal>> ListAsync(CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Keeps <paramref name="sessionId"/> as the session the terminal runs, so it is listed with it from then on, also
+    /// after a restart. False when no terminal has that id.
+    /// </summary>
+    /// <exception cref="ArgumentException">The session id is not a UUID.</exception>
+    Task<bool> RecordSessionAsync(string id, string sessionId, CancellationToken cancellationToken);
+
     /// <summary>Ends the terminal and its agent. False when no terminal has that id. Asking Simon first is the caller's job.</summary>
     Task<bool> StopAsync(string id, CancellationToken cancellationToken);
 

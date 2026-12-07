@@ -91,6 +91,31 @@ public sealed class TmuxTerminalHostTests : IDisposable
     }
 
     [Fact]
+    public async Task A_session_recorded_for_a_terminal_is_kept_in_tmux_so_a_restart_knows_it()
+    {
+        var started = await Host().StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None);
+        const string session = "3f1f1e0f-9a01-4f1f-9e0f-9a013f1f1e0f";
+
+        Assert.True(await Host().RecordSessionAsync(started.Id, session, CancellationToken.None));
+
+        Assert.Equal(session, Assert.Single(await Host().ListAsync(CancellationToken.None)).SessionId); // A fresh host reads it.
+    }
+
+    [Fact]
+    public async Task Recording_a_session_for_a_terminal_that_is_gone_changes_nothing()
+    {
+        Assert.False(await Host().RecordSessionAsync("6f1c1b7e-2f4f-4c55-9d8a-3f1f1e0f9a01", "3f1f1e0f-9a01-4f1f-9e0f-9a013f1f1e0f", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Only_a_session_id_can_be_recorded()
+    {
+        var started = await Host().StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => Host().RecordSessionAsync(started.Id, "not a session", CancellationToken.None));
+    }
+
+    [Fact]
     public async Task A_new_Codex_terminal_does_not_know_its_session_yet()
     {
         var started = await Host().StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None);

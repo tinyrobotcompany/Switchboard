@@ -13,6 +13,27 @@ public static class TerminalSessions
     /// <summary>tmux records when a terminal started to the second, so a session a moment earlier still counts.</summary>
     private static readonly TimeSpan StartTolerance = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// Every terminal with the session it runs. A new match is recorded with the terminal, so it stays the same even
+    /// once the session is no longer read, or after a restart.
+    /// </summary>
+    public static async Task<IReadOnlyList<OwnedTerminal>> ListAsync(
+        ITerminalHost host, IReadOnlyList<KnownLaunch> launches, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        var listed = await host.ListAsync(cancellationToken);
+        var linked = Link(listed, launches);
+        foreach (var (before, after) in listed.Zip(linked))
+        {
+            if (before.SessionId is null && after.SessionId is { } session)
+            {
+                await host.RecordSessionAsync(after.Id, session, cancellationToken);
+            }
+        }
+
+        return linked;
+    }
+
     public static IReadOnlyList<OwnedTerminal> Link(IReadOnlyList<OwnedTerminal> terminals, IReadOnlyList<KnownLaunch> launches)
     {
         ArgumentNullException.ThrowIfNull(terminals);
