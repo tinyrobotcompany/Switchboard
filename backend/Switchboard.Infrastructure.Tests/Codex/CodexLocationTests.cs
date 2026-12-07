@@ -111,7 +111,8 @@ public sealed class CodexLocationTests : IDisposable
     [Theory]
     [InlineData("not json")]
     [InlineData("[1]")]
-    public void Command_arguments_that_cannot_be_read_move_nothing_and_are_not_an_error(string arguments)
+    [InlineData(null)] // No arguments at all.
+    public void Command_arguments_that_cannot_be_read_move_nothing_and_are_not_an_error(string? arguments)
     {
         var voxa = Repository("Voxa");
         var reader = new CodexRolloutReader("s");

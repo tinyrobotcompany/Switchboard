@@ -187,7 +187,7 @@ public sealed partial class CodexRolloutReader
             var arguments = LineFields.Text(payload, "arguments", "The tool call");
             if (arguments is null)
             {
-                return turnDirectory;
+                return null; // Arguments that cannot be read: nothing is known about its folder.
             }
 
             using var parsed = JsonDocument.Parse(arguments);
