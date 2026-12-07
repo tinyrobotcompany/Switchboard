@@ -202,7 +202,8 @@ public sealed partial class CodexRolloutReader
                 : null;
         }
 
-        var input = LineFields.Text(payload, "input", "The tool call");
+        // Only the code-mode tool, exec, calls Codex's command tool; another tool's input runs no command.
+        var input = name == "exec" ? LineFields.Text(payload, "input", "The tool call") : null;
         if (input is null)
         {
             return null;

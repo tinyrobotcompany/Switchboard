@@ -19,7 +19,7 @@ internal abstract record CommandWorkdir
 /// </summary>
 internal static class ExecCommandWorkdir
 {
-    private const string Call = "exec_command(";
+    private const string Call = "tools.exec_command("; // How the code mode calls Codex's command tool.
 
     /// <summary>What the last call says about its folder, or null when the code calls no command.</summary>
     public static CommandWorkdir? Find(string input)
@@ -36,7 +36,7 @@ internal static class ExecCommandWorkdir
             : new CommandWorkdir.Unreadable(); // Arguments built elsewhere: the folder is unknown.
     }
 
-    /// <summary>Where the last <c>exec_command(</c> outside strings and comments starts, or -1.</summary>
+    /// <summary>Where the last <c>tools.exec_command(</c> outside strings and comments starts, or -1.</summary>
     private static int LastCall(string input)
     {
         var last = -1;
