@@ -23,13 +23,7 @@ export default function TerminalView() {
     const font = getComputedStyle(document.documentElement).getPropertyValue('--font-jetbrains-mono').trim()
     // xterm.js measures one character once, so the font must be loaded first, or every line is laid out with the
     // fallback font's widths and drifts. xterm.js needs the browser, so it loads only here, never in the pre-render.
-    Promise.all([
-      import('@xterm/xterm'),
-      import('@xterm/addon-fit'),
-      // WebGL is optional: if its code cannot load, the default renderer draws.
-      import('@xterm/addon-webgl').catch(() => null),
-      fontLoaded(font),
-    ]).then(([{ Terminal }, { FitAddon }, webglModule]) => {
+    Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit'), fontLoaded(font)]).then(([{ Terminal }, { FitAddon }]) => {
       if (stopped || !container.current) return
 
       const terminal = new Terminal({
@@ -41,18 +35,6 @@ export default function TerminalView() {
       const fit = new FitAddon()
       terminal.loadAddon(fit)
       terminal.open(container.current)
-      // WebGL draws box and table lines itself, so they join up whatever the font. Without it, the default renderer
-      // still works.
-      let webgl: { dispose(): void } | undefined
-      try {
-        if (!webglModule) throw new Error('No WebGL renderer.')
-        const addon = new webglModule.WebglAddon()
-        webgl = addon
-        addon.onContextLoss(() => addon.dispose())
-        terminal.loadAddon(addon)
-      } catch {
-        webgl?.dispose() // No WebGL in this browser: free what was made and keep the default renderer.
-      }
       fit.fit()
       const close = openTerminal(WebSocket, window.location, id, terminal, setStatus)
       const refit = () => fit.fit()
@@ -63,6 +45,20 @@ export default function TerminalView() {
         close()
         terminal.dispose()
       }
+      // WebGL draws box and table lines itself, so they join up whatever the font. It is optional, so the terminal
+      // opens with the default renderer and switches when, and if, the WebGL code arrives.
+      import('@xterm/addon-webgl').then(({ WebglAddon }) => {
+        if (stopped) return
+        let webgl: { dispose(): void } | undefined
+        try {
+          const addon = new WebglAddon()
+          webgl = addon
+          addon.onContextLoss(() => addon.dispose())
+          terminal.loadAddon(addon)
+        } catch {
+          webgl?.dispose() // No WebGL in this browser: free what was made and keep the default renderer.
+        }
+      }, () => {}) // Its code could not load: the default renderer keeps drawing.
     })
 
     return () => {

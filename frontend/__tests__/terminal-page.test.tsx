@@ -91,7 +91,7 @@ describe('the terminal page', () => {
     expect(FakeSocket.instances[0].url).toBe(`ws://${window.location.host}/api/terminals/6f1c/socket`)
     const terminal = xterm.terminals[0]
     expect(terminal.openedIn).toBe(screen.getByTestId('terminal'))
-    expect(terminal.addons).toHaveLength(2) // Fit and WebGL.
+    await waitFor(() => expect(terminal.addons).toHaveLength(2)) // Fit, then WebGL once its code arrives.
     expect(terminal.focused).toBe(true)
     expect(xterm.fits).toBe(1)
     expect(screen.getByText('Connecting…')).toBeDefined()
@@ -256,14 +256,31 @@ describe('the terminal page drawing', () => {
       render(<TerminalPage />)
 
       await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
-      expect(xterm.webgl[0].disposed).toBe(true)
+      await waitFor(() => expect(xterm.webgl[0]?.disposed).toBe(true))
       expect(xterm.terminals[0].addons).toHaveLength(1) // Only the fit addon.
     } finally {
       xterm.webglActivationFails = false
     }
   })
 
-  // Last in the file: it swaps the WebGL module, which later tests would otherwise see.
+  // Last in the file: these swap the WebGL module, which later tests would otherwise see.
+  test('a WebGL chunk that never finishes loading does not keep the terminal closed', async () => {
+    vi.resetModules()
+    vi.doMock('@xterm/addon-webgl', () => new Promise(() => {}))
+    try {
+      const { default: Page } = await import('../app/terminal/page')
+      window.history.pushState(null, '', '/terminal.html?id=6f1c')
+
+      render(<Page />)
+
+      await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
+      expect(xterm.terminals[0].openedIn).toBe(screen.getByTestId('terminal'))
+    } finally {
+      vi.doUnmock('@xterm/addon-webgl')
+      vi.resetModules()
+    }
+  })
+
   test('when the WebGL code cannot be loaded, the terminal opens with the default drawing', async () => {
     vi.resetModules()
     vi.doMock('@xterm/addon-webgl', () => { throw new Error('chunk failed') })
