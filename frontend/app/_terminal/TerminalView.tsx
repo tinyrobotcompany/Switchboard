@@ -17,6 +17,7 @@ export default function TerminalView({ id, title, visible, onEnded }: {
   const container = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<TerminalStatus>('connecting')
   const shown = useRef<() => void>(() => {})
+  const isVisible = useRef(visible)
   const ended = useRef(onEnded)
   useEffect(() => {
     ended.current = onEnded
@@ -24,6 +25,7 @@ export default function TerminalView({ id, title, visible, onEnded }: {
 
   useEffect(() => {
     // A hidden terminal has no size, so it is fitted to its space again, and takes the keys, when it is shown.
+    isVisible.current = visible
     if (visible) shown.current()
   }, [visible])
 
@@ -51,7 +53,9 @@ export default function TerminalView({ id, title, visible, onEnded }: {
         // The agent ended and its terminal closed (issue #24), so the page has nothing left to show for it.
         if (typeof next === 'object' && next.ended) ended.current()
       })
-      const refit = () => fit.fit()
+      const refit = () => {
+        if (isVisible.current) fit.fit() // A hidden terminal is fitted when it is shown again.
+      }
       window.addEventListener('resize', refit)
       terminal.focus()
       shown.current = () => {

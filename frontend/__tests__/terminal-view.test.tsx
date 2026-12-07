@@ -167,6 +167,18 @@ describe('the terminal view', () => {
     expect(FakeSocket.instances).toHaveLength(1)
   })
 
+  test('a hidden terminal is not fitted when the window resizes, only once it is shown', async () => {
+    const { rerender } = render(<View />)
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
+    rerender(<View visible={false} />)
+
+    act(() => { window.dispatchEvent(new Event('resize')) })
+    expect(xterm.fits).toBe(1) // Only the first fit.
+
+    rerender(<View visible />)
+    expect(xterm.fits).toBe(2)
+  })
+
   test('the terminal follows the size of the window', async () => {
     render(<View />)
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
