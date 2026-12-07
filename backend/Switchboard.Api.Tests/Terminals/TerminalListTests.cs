@@ -56,6 +56,26 @@ public sealed class TerminalListTests : IDisposable
         Assert.Equal([("11111111-1111-1111-1111-111111111111", CodexSession)], terminals.Recorded);
     }
 
+    [Theory]
+    [InlineData("not-a-uuid", false)]
+    [InlineData(CodexSession, true)]
+    public async Task A_match_that_cannot_be_kept_is_still_listed_and_never_fails_the_list(string session, bool failToKeep)
+    {
+        terminals.Listed.Add(new OwnedTerminal("11111111-1111-1111-1111-111111111111", AgentKind.Codex, "/p/Voxa", new DateTimeOffset(2026, 12, 6, 9, 30, 0, TimeSpan.Zero)));
+        app.Sessions.Receive(new SessionEvent(
+            session, null, new DateTimeOffset(2026, 12, 6, 9, 30, 4, TimeSpan.Zero), "{}", new SessionStarted(AgentKind.Codex, "/p/Voxa", "main")));
+        terminals.Failure = failToKeep ? new TerminalHostException("tmux set-option failed") : null;
+        using var client = app.CreateLocalClient();
+        var secret = await app.SignInAsync(client);
+
+        using var response = await client.SendAsync(SwitchboardFactory.WithCookie(new HttpRequestMessage(HttpMethod.Get, "/api/terminals"), secret));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(session, Assert.Single(body.RootElement.EnumerateArray()).GetProperty("sessionId").GetString());
+        Assert.Empty(terminals.Recorded); // Only a session id is kept, and a failure to keep it is tried again next time.
+    }
+
     private const string CodexSession = "3f1f1e0f-9a01-4f1f-9e0f-9a013f1f1e0f";
 
     [Fact]

@@ -60,6 +60,11 @@ public sealed class FakeTerminalHost : ITerminalHost
 
     public Task<bool> RecordSessionAsync(string id, string sessionId, CancellationToken cancellationToken)
     {
+        if (Failure is not null)
+        {
+            return Task.FromException<bool>(Failure);
+        }
+
         Recorded.Add((id, sessionId));
         var index = Listed.FindIndex(t => t.Id == id);
         if (index >= 0)

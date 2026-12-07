@@ -25,9 +25,16 @@ public static class TerminalSessions
         var linked = Link(listed, launches);
         foreach (var (before, after) in listed.Zip(linked))
         {
-            if (before.SessionId is null && after.SessionId is { } session)
+            // Only a session id (a UUID) is kept. Keeping it never fails the list: a match not kept is found again next time.
+            if (before.SessionId is null && after.SessionId is { } session && Guid.TryParseExact(session, "D", out _))
             {
-                await host.RecordSessionAsync(after.Id, session, cancellationToken);
+                try
+                {
+                    await host.RecordSessionAsync(after.Id, session, cancellationToken);
+                }
+                catch (TerminalHostException)
+                {
+                }
             }
         }
 
