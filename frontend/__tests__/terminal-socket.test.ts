@@ -105,7 +105,7 @@ describe('openTerminal', () => {
 
     socket.onclose?.({ code: 1000, reason: 'The terminal ended.' })
 
-    expect(statuses.at(-1)).toEqual({ closed: 'The terminal ended.' })
+    expect(statuses.at(-1)).toEqual({ closed: 'The terminal ended.', ended: true })
   })
 
   test('a socket closed without a reason, as when the terminal is not found, still says so', () => {
@@ -113,7 +113,7 @@ describe('openTerminal', () => {
 
     socket.onclose?.({ code: 1006, reason: '' })
 
-    expect(statuses.at(-1)).toEqual({ closed: 'The connection to the terminal closed.' })
+    expect(statuses.at(-1)).toEqual({ closed: 'The connection to the terminal closed.', ended: false })
   })
 
   test('closing stops listening to the screen and closes the socket, leaving the agent running', () => {

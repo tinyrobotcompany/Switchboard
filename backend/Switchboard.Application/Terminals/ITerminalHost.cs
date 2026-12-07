@@ -46,10 +46,10 @@ public interface ITerminalConnection : IAsyncDisposable
 public sealed record TerminalStart(AgentKind Agent, string ProjectDirectory, int Columns, int Rows);
 
 /// <summary>
-/// A terminal Switchboard started. <see cref="Exited"/> is true once the agent has ended; the terminal then stays
-/// open until Simon stops it (the interim rule of issue #24).
+/// A terminal Switchboard started. It closes as soon as its agent ends (Simon's decision on issue #24, 2026-12-06),
+/// so every listed terminal has its agent running.
 /// </summary>
-public sealed record OwnedTerminal(string Id, AgentKind Agent, string ProjectDirectory, DateTimeOffset StartedAt, bool Exited);
+public sealed record OwnedTerminal(string Id, AgentKind Agent, string ProjectDirectory, DateTimeOffset StartedAt);
 
 /// <summary>The terminal host failed, for example its terminal program refused a command or did not answer in time.</summary>
 public class TerminalHostException(string message) : Exception(message);

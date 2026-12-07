@@ -14,7 +14,7 @@ export default function TerminalView() {
     const id = new URLSearchParams(window.location.search).get('id')
     if (!id) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- The address is only known in the browser.
-      setStatus({ closed: 'No terminal chosen. Open one from the overview.' })
+      setStatus({ closed: 'No terminal chosen. Open one from the overview.', ended: false })
       return
     }
 
@@ -36,7 +36,15 @@ export default function TerminalView() {
       terminal.loadAddon(fit)
       terminal.open(container.current)
       fit.fit()
-      const close = openTerminal(WebSocket, window.location, id, terminal, setStatus)
+      const close = openTerminal(WebSocket, window.location, id, terminal, (next) => {
+        setStatus(next)
+        if (typeof next === 'object' && next.ended) {
+          // The agent ended and its terminal closed (issue #24), so this tab has nothing left to show. A tab the
+          // browser will not close goes back to the overview instead.
+          window.close()
+          window.location.assign('/')
+        }
+      })
       const refit = () => fit.fit()
       window.addEventListener('resize', refit)
       terminal.focus()
