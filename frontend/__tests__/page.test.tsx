@@ -7,9 +7,10 @@ import type { SessionSnapshot } from '../app/_overview/types'
 
 // The live terminal is tested on its own (terminal-view.test.tsx); here it only shows what the page asks of it.
 vi.mock('../app/_terminal/TerminalView', () => ({
-  default: ({ id, title, visible, onEnded }: { id: string; title: string; visible: boolean; onEnded: () => void }) => (
+  default: ({ id, title, visible, onEnded, actions }: { id: string; title: string; visible: boolean; onEnded: () => void; actions?: React.ReactNode }) => (
     <div data-testid={`terminal ${id}`} data-visible={String(visible)}>
       {title}
+      {actions}
       <button type="button" onClick={onEnded}>End {id}</button>
     </div>
   ),
@@ -151,6 +152,24 @@ describe('the overview page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open terminal: Codex in Voxa' }))
     expect(screen.getAllByTestId('terminal t1')).toHaveLength(1) // The same view, not a second connection.
     expect(screen.getByTestId('terminal t1').dataset.visible).toBe('true')
+  })
+
+  test('an agent can be ended from its own terminal, after Simon confirms', async () => {
+    vi.stubGlobal('EventSource', class { addEventListener() {} close() {} })
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => Promise.resolve(init?.method === 'DELETE'
+      ? { ok: true, status: 204 }
+      : { ok: true, json: () => Promise.resolve([{ id: 't1', agent: 'codex', projectDirectory: '/p/Voxa', startedAt: '2026-12-06T08:00:00+00:00' }]) }))
+    vi.stubGlobal('fetch', fetchMock)
+    window.history.pushState(null, '', '/')
+    render(<Page />)
+    const sidebar = await screen.findByRole('navigation', { name: 'Agents' })
+    fireEvent.click(await within(sidebar).findByRole('button', { name: 'Codex in Voxa' }))
+    const terminal = screen.getByTestId('terminal t1')
+
+    fireEvent.click(within(terminal).getByRole('button', { name: 'End agent' }))
+    fireEvent.click(within(terminal).getByRole('button', { name: 'Yes, end it' }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/terminals/t1', { method: 'DELETE', credentials: 'same-origin' }))
   })
 
   test('when an agent ends, its terminal leaves the page and the overview comes back', async () => {

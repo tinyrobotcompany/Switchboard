@@ -123,65 +123,65 @@ describe('starting an agent from the overview', () => {
   })
 })
 
-describe('stopping an agent from the overview', () => {
+describe('ending an agent from the overview', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
   })
 
-  test('stopping asks first, and only stops once confirmed', async () => {
+  test('ending asks first, and only ends the agent once confirmed', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 204 })
     vi.stubGlobal('fetch', fetchMock)
     const changed = show()
     const row = within(screen.getByRole('region', { name: 'Terminals · 1' })).getByRole('listitem')
 
-    fireEvent.click(within(row).getByRole('button', { name: 'Stop' }))
-    expect(within(row).getByText('Stop this agent? It ends the agent and its terminal.')).toBeDefined()
+    fireEvent.click(within(row).getByRole('button', { name: 'End agent' }))
+    expect(within(row).getByText('End this agent? Its terminal closes; the conversation stays in its logs, so you can continue it later.')).toBeDefined()
     expect(fetchMock).not.toHaveBeenCalled()
 
-    fireEvent.click(within(row).getByRole('button', { name: 'Stop agent' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Yes, end it' }))
 
     await waitFor(() => expect(changed).toHaveBeenCalledOnce())
     expect(fetchMock).toHaveBeenCalledWith('/api/terminals/run%201', { method: 'DELETE', credentials: 'same-origin' })
   })
 
-  test('while stopping, the confirmation cannot be sent twice', async () => {
+  test('while ending, the confirmation cannot be sent twice', async () => {
     let answer: (value: unknown) => void = () => {}
     const fetchMock = vi.fn(() => new Promise((resolve) => { answer = resolve }))
     vi.stubGlobal('fetch', fetchMock)
     const changed = show()
     const row = within(screen.getByRole('region', { name: 'Terminals · 1' })).getByRole('listitem')
 
-    fireEvent.click(within(row).getByRole('button', { name: 'Stop' }))
-    fireEvent.click(within(row).getByRole('button', { name: 'Stop agent' }))
-    fireEvent.click(within(row).getByRole('button', { name: 'Stop agent' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'End agent' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Yes, end it' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Yes, end it' }))
 
-    expect(within(row).getByRole('button', { name: 'Stop agent' })).toHaveProperty('disabled', true)
+    expect(within(row).getByRole('button', { name: 'Yes, end it' })).toHaveProperty('disabled', true)
     expect(fetchMock).toHaveBeenCalledOnce()
     answer({ ok: true, status: 204 })
     await waitFor(() => expect(changed).toHaveBeenCalledOnce())
   })
 
-  test('cancelling the question stops nothing', () => {
+  test('cancelling the question ends nothing', () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
     show()
     const row = within(screen.getByRole('region', { name: 'Terminals · 1' })).getByRole('listitem')
 
-    fireEvent.click(within(row).getByRole('button', { name: 'Stop' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'End agent' }))
     fireEvent.click(within(row).getByRole('button', { name: 'Cancel' }))
 
-    expect(within(row).queryByText('Stop this agent? It ends the agent and its terminal.')).toBeNull()
+    expect(within(row).queryByText('End this agent? Its terminal closes; the conversation stays in its logs, so you can continue it later.')).toBeNull()
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  test('a failed stop says why', async () => {
+  test('a failed end says why', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 500, json: () => Promise.resolve({ error: 'The agent could not be stopped: tmux did not answer within 10 s.' }) }))
     const changed = show()
     const row = within(screen.getByRole('region', { name: 'Terminals · 1' })).getByRole('listitem')
 
-    fireEvent.click(within(row).getByRole('button', { name: 'Stop' }))
-    fireEvent.click(within(row).getByRole('button', { name: 'Stop agent' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'End agent' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Yes, end it' }))
 
     await waitFor(() => expect(within(row).getByRole('alert').textContent).toBe('The agent could not be stopped: tmux did not answer within 10 s.'))
     expect(changed).not.toHaveBeenCalled()
