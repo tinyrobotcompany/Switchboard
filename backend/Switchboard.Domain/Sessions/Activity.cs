@@ -62,6 +62,13 @@ public abstract class Activity
                 Tokens = Tokens.Add(tokens.Usage);
                 return true;
             case AttentionRaised attention:
+                if (attention.Kind is AttentionKind.Finished or AttentionKind.Error)
+                {
+                    // The turn ended. A command interrupted by Simon never logs its output (Codex turn_aborted), so
+                    // nothing is still running once the turn is over.
+                    runningTools.Clear();
+                }
+
                 Attention = new Attention(attention.Kind, attention.Detail);
                 return true;
             default:
