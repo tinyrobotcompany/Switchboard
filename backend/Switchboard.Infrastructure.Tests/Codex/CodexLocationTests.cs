@@ -174,6 +174,38 @@ public sealed class CodexLocationTests : IDisposable
     }
 
     [Fact]
+    public void A_call_named_inside_the_commands_text_is_not_the_command()
+    {
+        var voxa = Repository("Voxa");
+        var weather = Repository("Weather_Station");
+        var reader = new CodexRolloutReader("s");
+        Read(reader, Line("session_meta", new { cwd = voxa }));
+        Read(reader, Line("turn_context", new { model = "gpt-5.5", cwd = weather }));
+        var input = "text(await tools.exec_command({cmd:'echo exec_command({workdir:" + JsonSerializer.Serialize(voxa) + "})'}));";
+
+        var payloads = Read(reader, Line("response_item", new { type = "custom_tool_call", call_id = "a", name = "exec", input }));
+
+        Assert.Equal(new LocationChanged(weather, "main", weather), payloads[1]);
+    }
+
+    [Theory]
+    [InlineData("text('tools.exec_command({workdir:\"{0}\"})');")]
+    [InlineData("// tools.exec_command({workdir:\"{0}\"})\ntext(1);")]
+    [InlineData("/* tools.exec_command({workdir:\"{0}\"}) */ text(1);")]
+    public void A_call_that_is_only_text_or_a_comment_runs_no_command(string template)
+    {
+        var voxa = Repository("Voxa");
+        var weather = Repository("Weather_Station");
+        var reader = new CodexRolloutReader("s");
+        Read(reader, Line("session_meta", new { cwd = weather }));
+        var input = template.Replace("{0}", voxa, StringComparison.Ordinal);
+
+        var payload = Assert.Single(Read(reader, Line("response_item", new { type = "custom_tool_call", call_id = "a", name = "exec", input })));
+
+        Assert.IsType<ToolCallStarted>(payload);
+    }
+
+    [Fact]
     public void A_command_that_only_mentions_workdir_runs_in_the_turns_folder()
     {
         var voxa = Repository("Voxa");

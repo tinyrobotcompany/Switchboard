@@ -13,26 +13,62 @@ internal abstract record CommandWorkdir
 }
 
 /// <summary>
-/// Reads the <c>workdir</c> key of the last <c>tools.exec_command({…})</c> call in Codex's code-mode JavaScript. It
-/// scans the argument object itself, skipping over string values and nested objects, so text inside a command
+/// Reads the <c>workdir</c> key of the last <c>tools.exec_command({…})</c> call in Codex's code-mode JavaScript. A call
+/// written inside a string or a comment is only text, so it is not a call. It scans the argument object itself, skipping over string values and nested objects, so text inside a command
 /// (<c>cmd:"echo {workdir:x}"</c>) or a nested object's key never counts as the command's own folder.
 /// </summary>
 internal static class ExecCommandWorkdir
 {
     private const string Call = "exec_command(";
 
-    public static CommandWorkdir Find(string input)
+    /// <summary>What the last call says about its folder, or null when the code calls no command.</summary>
+    public static CommandWorkdir? Find(string input)
     {
-        var call = input.LastIndexOf(Call, StringComparison.Ordinal);
+        var call = LastCall(input);
         if (call < 0)
         {
-            return new CommandWorkdir.None();
+            return null;
         }
 
         var position = SkipSpace(input, call + Call.Length);
         return position < input.Length && input[position] == '{'
             ? ReadObject(input, position)
             : new CommandWorkdir.Unreadable(); // Arguments built elsewhere: the folder is unknown.
+    }
+
+    /// <summary>Where the last <c>exec_command(</c> outside strings and comments starts, or -1.</summary>
+    private static int LastCall(string input)
+    {
+        var last = -1;
+        var position = 0;
+        while (position < input.Length)
+        {
+            if (IsQuote(input[position]))
+            {
+                position = ReadString(input, position).End;
+            }
+            else if (input.AsSpan(position).StartsWith("//", StringComparison.Ordinal))
+            {
+                var end = input.IndexOf('\n', position);
+                position = end < 0 ? input.Length : end + 1;
+            }
+            else if (input.AsSpan(position).StartsWith("/*", StringComparison.Ordinal))
+            {
+                var end = input.IndexOf("*/", position + 2, StringComparison.Ordinal);
+                position = end < 0 ? input.Length : end + 2;
+            }
+            else if (input.AsSpan(position).StartsWith(Call, StringComparison.Ordinal))
+            {
+                last = position;
+                position += Call.Length;
+            }
+            else
+            {
+                position++;
+            }
+        }
+
+        return last;
     }
 
     private static CommandWorkdir ReadObject(string input, int start)

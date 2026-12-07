@@ -203,12 +203,12 @@ public sealed partial class CodexRolloutReader
         }
 
         var input = LineFields.Text(payload, "input", "The tool call");
-        if (input is null || !input.Contains("exec_command(", StringComparison.Ordinal))
+        if (input is null)
         {
             return null;
         }
 
-        // No workdir: the turn's folder. One that cannot be read: unknown, so nothing moves.
+        // No workdir: the turn's folder. One that cannot be read, or no command at all: nothing moves.
         return ExecCommandWorkdir.Find(input) switch
         {
             CommandWorkdir.Folder folder => folder.Path,
