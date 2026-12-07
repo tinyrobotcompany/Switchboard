@@ -5,7 +5,6 @@ export interface OwnedTerminal {
   agent: 'claudeCode' | 'codex'
   projectDirectory: string
   startedAt: string
-  exited: boolean
 }
 
 /** The terminals Switchboard started; none when the list cannot be read. */

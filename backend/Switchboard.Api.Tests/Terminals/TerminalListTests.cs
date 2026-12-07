@@ -25,9 +25,9 @@ public sealed class TerminalListTests : IDisposable
     public async Task The_list_holds_every_terminal_Switchboard_started()
     {
         terminals.Listed.Add(new OwnedTerminal(
-            FakeTerminalHost.KnownId, AgentKind.ClaudeCode, "/p/Weather Station", new DateTimeOffset(2026, 12, 6, 8, 0, 0, TimeSpan.Zero), Exited: false));
+            FakeTerminalHost.KnownId, AgentKind.ClaudeCode, "/p/Weather Station", new DateTimeOffset(2026, 12, 6, 8, 0, 0, TimeSpan.Zero)));
         terminals.Listed.Add(new OwnedTerminal(
-            "11111111-1111-1111-1111-111111111111", AgentKind.Codex, "/p/Voxa", new DateTimeOffset(2026, 12, 6, 9, 30, 0, TimeSpan.Zero), Exited: true));
+            "11111111-1111-1111-1111-111111111111", AgentKind.Codex, "/p/Voxa", new DateTimeOffset(2026, 12, 6, 9, 30, 0, TimeSpan.Zero)));
         using var client = app.CreateLocalClient();
         var secret = await app.SignInAsync(client);
 
@@ -38,11 +38,11 @@ public sealed class TerminalListTests : IDisposable
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var listed = body.RootElement.EnumerateArray().Select(t => (
             t.GetProperty("id").GetString(), t.GetProperty("agent").GetString(), t.GetProperty("projectDirectory").GetString(),
-            t.GetProperty("startedAt").GetDateTimeOffset(), t.GetProperty("exited").GetBoolean(), t.EnumerateObject().Count()));
+            t.GetProperty("startedAt").GetDateTimeOffset(), t.EnumerateObject().Count()));
         Assert.Equal(
             [
-                (FakeTerminalHost.KnownId, "claudeCode", "/p/Weather Station", new DateTimeOffset(2026, 12, 6, 8, 0, 0, TimeSpan.Zero), false, 5),
-                ("11111111-1111-1111-1111-111111111111", "codex", "/p/Voxa", new DateTimeOffset(2026, 12, 6, 9, 30, 0, TimeSpan.Zero), true, 5),
+                (FakeTerminalHost.KnownId, "claudeCode", "/p/Weather Station", new DateTimeOffset(2026, 12, 6, 8, 0, 0, TimeSpan.Zero), 4),
+                ("11111111-1111-1111-1111-111111111111", "codex", "/p/Voxa", new DateTimeOffset(2026, 12, 6, 9, 30, 0, TimeSpan.Zero), 4),
             ],
             listed);
     }

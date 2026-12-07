@@ -10,7 +10,8 @@ export interface TerminalScreen {
   onResize(listener: (size: { cols: number; rows: number }) => void): { dispose(): void }
 }
 
-export type TerminalStatus = 'connecting' | 'live' | { closed: string }
+/** `ended` is true when the agent ended, which closes its terminal (Simon, issue #24); otherwise the connection was lost. */
+export type TerminalStatus = 'connecting' | 'live' | { closed: string; ended: boolean }
 
 /**
  * Connects the screen to the terminal: what the terminal writes is drawn, what Simon types is sent as bytes and a
@@ -49,7 +50,7 @@ export function openTerminal(
     if (event.data instanceof ArrayBuffer) screen.write(new Uint8Array(event.data))
   }
   socket.onclose = (event) => {
-    if (open) onStatus({ closed: event.reason || 'The connection to the terminal closed.' })
+    if (open) onStatus({ closed: event.reason || 'The connection to the terminal closed.', ended: event.code === 1000 })
   }
 
   return () => {

@@ -88,7 +88,7 @@ describe('the overview page', () => {
   test('the page lists the terminals Switchboard started, each opening in its own tab', async () => {
     vi.stubGlobal('EventSource', class { addEventListener() {} close() {} })
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([
-      { id: '6f1c 1', agent: 'codex', projectDirectory: '/p/Voxa', startedAt: '2026-12-06T08:00:00+00:00', exited: false },
+      { id: '6f1c 1', agent: 'codex', projectDirectory: '/p/Voxa', startedAt: '2026-12-06T08:00:00+00:00' },
     ]) }))
     window.history.pushState(null, '', '/')
 
@@ -107,10 +107,10 @@ describe('the overview page', () => {
   test('the terminal list stays current while the page is open', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.stubGlobal('EventSource', class { addEventListener() {} close() {} })
-    const terminal = { id: 't', agent: 'codex', projectDirectory: '/p/Voxa', startedAt: '2026-12-06T08:00:00+00:00', exited: false }
+    const terminal = { id: 't', agent: 'codex', projectDirectory: '/p/Voxa', startedAt: '2026-12-06T08:00:00+00:00' }
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([]) })
-      .mockResolvedValue({ ok: true, json: () => Promise.resolve([{ ...terminal, exited: true }]) })
+      .mockResolvedValue({ ok: true, json: () => Promise.resolve([{ ...terminal }]) })
     vi.stubGlobal('fetch', fetchMock)
     window.history.pushState(null, '', '/')
 
@@ -121,21 +121,11 @@ describe('the overview page', () => {
     await act(() => vi.advanceTimersByTimeAsync(5000))
 
     const terminals = await screen.findByRole('region', { name: 'Terminals · 1' })
-    expect(within(terminals).getByText('Ended')).toBeDefined()
+    expect(within(terminals).getByText('Voxa')).toBeDefined()
     unmount()
     await act(() => vi.advanceTimersByTimeAsync(10000))
     expect(fetchMock).toHaveBeenCalledTimes(2) // No refresh after leaving the page.
     vi.useRealTimers()
-  })
-
-  test('a terminal whose agent ended says so and can still be opened', () => {
-    const ended = [{ id: 'e', agent: 'claudeCode' as const, projectDirectory: '/p/Weather_Station', startedAt: '2026-12-06T08:00:00+00:00', exited: true }]
-
-    render(<OverviewView overview={buildOverview([], now)} status="live" terminals={ended} />)
-
-    const terminals = screen.getByRole('region', { name: 'Terminals · 1' })
-    expect(within(terminals).getByText('Ended')).toBeDefined()
-    expect(within(terminals).getByRole('link', { name: 'Open terminal: Claude Code in Weather_Station' })).toBeDefined()
   })
 
   test('without terminals there is no terminal section', () => {

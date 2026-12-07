@@ -44,7 +44,6 @@ public sealed class TmuxTerminalHostTests : IDisposable
         Assert.True(Guid.TryParseExact(started.Id, "D", out _));
         Assert.Equal(AgentKind.ClaudeCode, started.Agent);
         Assert.Equal(project, started.ProjectDirectory);
-        Assert.False(started.Exited);
         Assert.InRange(started.StartedAt, DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddSeconds(1));
         Assert.Equal("120x40", Tmux("-L", socket, "display-message", "-p", "-t", $"={started.Id}:", "#{window_width}x#{window_height}").Output.Trim());
     }
@@ -62,14 +61,76 @@ public sealed class TmuxTerminalHostTests : IDisposable
     }
 
     [Fact]
-    public async Task An_agent_that_exits_stays_listed_as_exited_until_it_is_stopped()
+    public async Task An_agent_that_exits_ends_its_terminal_which_leaves_the_list()
     {
-        var host = Host("sh", "-c", "exit 0");
+        // Simon's decision on issue #24 (2026-12-06): a finished agent closes its terminal at once.
+        var host = Host("sh", "-c", "sleep 1; exit 0");
         var started = await host.StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None);
+        Assert.Equal([started], await host.ListAsync(CancellationToken.None));
 
-        var exited = await Eventually(async () => (await host.ListAsync(CancellationToken.None)).Single(), t => t.Exited);
+        var left = await Eventually(() => host.ListAsync(CancellationToken.None), list => list.Count == 0);
 
-        Assert.Equal(started.Id, exited.Id);
+        Assert.Empty(left);
+    }
+
+    [Fact]
+    public async Task A_terminal_kept_open_by_an_earlier_version_is_closed_once_its_agent_has_ended()
+    {
+        // Before issue #24 was decided, terminals were started with remain-on-exit on, so a finished one stays.
+        var host = Host("sh", "-c", "exit 0");
+        var kept = await Host().StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None);
+        Tmux("-L", socket, "set-option", "-w", "-t", $"={kept.Id}:", "remain-on-exit", "on");
+        Tmux("-L", socket, "respawn-pane", "-k", "-t", $"={kept.Id}:", "sh -c 'exit 0'");
+        await Eventually(() => Task.FromResult(Tmux("-L", socket, "display-message", "-p", "-t", $"={kept.Id}:", "#{pane_dead}").Output.Trim()), dead => dead == "1");
+
+        Assert.Empty(await host.ListAsync(CancellationToken.None));
+        Assert.NotEqual(0, Tmux("-L", socket, "has-session", "-t", $"={kept.Id}").Exit); // Closed, not only hidden.
+    }
+
+    [Fact]
+    public async Task A_start_that_fails_because_the_agent_already_ended_is_reported_the_same_way()
+    {
+        // A stand-in tmux whose start fails as if the agent ended before the options were set, then lists nothing.
+        var wrapper = Path.Combine(project, "tmux-start-raced");
+        File.WriteAllText(wrapper, "#!/bin/sh\nfor a in \"$@\"; do\n  [ \"$a\" = list-sessions ] && exit 0\n  [ \"$a\" = new-session ] && { echo \"can't find session\" >&2; exit 1; }\ndone\nexec tmux \"$@\"\n");
+        Run("chmod", "u+x", wrapper);
+        var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper, Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.Codex] = ["sh"] } });
+
+        var error = await Assert.ThrowsAsync<TmuxException>(
+            () => host.StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None));
+
+        Assert.Equal("The agent ended as soon as it started. Check that it runs in a normal terminal.", error.Message);
+    }
+
+    [Fact]
+    public async Task A_start_that_tmux_reports_as_failed_is_a_failure_and_leaves_no_agent_running()
+    {
+        // A stand-in tmux that starts the session but then reports an error, as when a later step of the start fails.
+        var wrapper = Path.Combine(project, "tmux-start-partly-failed");
+        File.WriteAllText(wrapper, "#!/bin/sh\nfor a in \"$@\"; do\n  [ \"$a\" = new-session ] && { tmux \"$@\"; echo 'set-option: bad value' >&2; exit 1; }\ndone\nexec tmux \"$@\"\n");
+        Run("chmod", "u+x", wrapper);
+        var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper, Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.Codex] = ["sh"] } });
+
+        var error = await Assert.ThrowsAsync<TmuxException>(
+            () => host.StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None));
+
+        Assert.Equal("tmux new-session failed with exit code 1: set-option: bad value", error.Message);
+        Assert.Empty(await Host().ListAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task An_agent_that_ends_as_soon_as_it_starts_is_reported()
+    {
+        // A stand-in tmux that runs every command but lists no session, as when the agent has already ended.
+        var wrapper = Path.Combine(project, "tmux-agent-gone");
+        File.WriteAllText(wrapper, "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = list-sessions ] && exit 0; done\nexec tmux \"$@\"\n");
+        Run("chmod", "u+x", wrapper);
+        var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper, Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.Codex] = ["sh"] } });
+
+        var error = await Assert.ThrowsAsync<TmuxException>(
+            () => host.StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None));
+
+        Assert.Equal("The agent ended as soon as it started. Check that it runs in a normal terminal.", error.Message);
     }
 
     [Fact]
@@ -249,7 +310,8 @@ public sealed class TmuxTerminalHostTests : IDisposable
 
         Assert.Equal("tmux did not answer within 0.3 s.", start.Message);
         Assert.Equal("tmux did not answer within 0.3 s.", stop.Message);
-        foreach (var pid in File.ReadAllLines(pidFile))
+        // Under heavy load tmux may be ended before it records its id; then there is nothing left to check.
+        foreach (var pid in File.Exists(pidFile) ? File.ReadAllLines(pidFile) : [])
         {
             Assert.True(await Eventually(() => Task.FromResult(Run("kill", "-0", pid).Exit != 0), gone => gone), "a hung tmux process is still running");
         }

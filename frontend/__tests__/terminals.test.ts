@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { loadTerminals, startTerminal, stopTerminal, type OwnedTerminal } from '../app/_overview/terminals'
 
 const listed: OwnedTerminal[] = [
-  { id: 'a', agent: 'claudeCode', projectDirectory: '/p/Voxa', startedAt: '2026-12-06T08:00:00+00:00', exited: false },
+  { id: 'a', agent: 'claudeCode', projectDirectory: '/p/Voxa', startedAt: '2026-12-06T08:00:00+00:00' },
 ]
 
 describe('loadTerminals', () => {

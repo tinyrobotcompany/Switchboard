@@ -44,6 +44,7 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
     private const string ServerOption = "@switchboard-server";
     private const int MaxSize = 1000;
     private const char Separator = '\t';
+    // pane_dead is 1 only for a terminal started before issue #24 was decided, with remain-on-exit on.
     private const string ListFormat = "#{session_name}\t#{" + AgentOption + "}\t#{session_created}\t#{pane_dead}\t#{session_path}";
 
     public async Task<OwnedTerminal> StartAsync(TerminalStart start, CancellationToken cancellationToken)
@@ -68,26 +69,35 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
         await ServerRunsAsync(cancellationToken); // Refuses a server Switchboard did not create.
         var id = Guid.NewGuid().ToString("D");
         var target = $"={id}:";
-        // One tmux call, so the session keeps its terminal and records its agent before an agent that ends at once
-        // could close it. The ";" arguments separate the tmux commands.
+        // One tmux call, so the session records its agent before an agent that ends at once could close it. The ";" arguments separate the tmux commands.
         string[] arguments =
         [
             "new-session", "-d", "-s", id, "-c", start.ProjectDirectory,
             "-x", Number(start.Columns), "-y", Number(start.Rows), "--", .. command, ";",
             "set-option", "-g", ServerOption, "1", ";",
-            "set-option", "-w", "-t", target, "remain-on-exit", "on", ";",
             "set-option", "-t", target, AgentOption, start.Agent.ToString(),
         ];
         // Once tmux is asked, the start is finished rather than abandoned, so a cancelled request never leaves an
         // agent running that its caller believes did not start.
         cancellationToken.ThrowIfCancellationRequested();
         var result = await RunAsync(arguments, CancellationToken.None);
+        // The terminal closes when its agent ends (Simon, issue #24), so an agent that could not run is already gone,
+        // whether tmux finished the start or not. tmux then fails only because the session it was setting up is gone.
+        var started = (await ListAsync(CancellationToken.None)).SingleOrDefault(terminal => terminal.Id == id);
+        var agentEnded = started is null && (result.ExitCode == 0 || result.Error.Contains("can't find session", StringComparison.Ordinal));
+        if (agentEnded)
+        {
+            throw new TmuxException("The agent ended as soon as it started. Check that it runs in a normal terminal.");
+        }
+
         if (result.ExitCode != 0)
         {
+            // Any other error is a failed start, so an agent it may have left running is ended rather than kept.
+            await RunAsync(["kill-session", "-t", $"={id}"], CancellationToken.None);
             throw Failure("new-session", result);
         }
 
-        return (await ListAsync(CancellationToken.None)).Single(terminal => terminal.Id == id);
+        return started!;
     }
 
     public async Task<IReadOnlyList<OwnedTerminal>> ListAsync(CancellationToken cancellationToken)
@@ -103,7 +113,14 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
             return NoServer(result) ? [] : throw Failure("list-sessions", result); // It may have just ended.
         }
 
-        return [.. result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(Parse).OfType<OwnedTerminal>()];
+        var listed = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(Parse).OfType<Listed>().ToList();
+        foreach (var ended in listed.Where(terminal => terminal.AgentEnded))
+        {
+            // A terminal an earlier version kept open after its agent ended: closed now, as every terminal is (#24).
+            await RunAsync(["kill-session", "-t", $"={ended.Terminal.Id}"], CancellationToken.None);
+        }
+
+        return [.. listed.Where(terminal => !terminal.AgentEnded).Select(terminal => terminal.Terminal)];
     }
 
     public async Task<bool> StopAsync(string id, CancellationToken cancellationToken)
@@ -154,8 +171,10 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
         || (result.Error.Contains("error connecting to", StringComparison.Ordinal)
             && result.Error.Contains("(No such file or directory)", StringComparison.Ordinal));
 
+    private sealed record Listed(OwnedTerminal Terminal, bool AgentEnded);
+
     /// <summary>One line of <see cref="ListFormat"/>, or null for a session Switchboard did not start.</summary>
-    private static OwnedTerminal? Parse(string line)
+    private static Listed? Parse(string line)
     {
         var fields = line.Split(Separator, 5); // The folder comes last, so a tab in it stays in it.
         if (fields.Length != 5)
@@ -165,12 +184,13 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
 
         var agent = Enum.GetValues<AgentKind>().Cast<AgentKind?>().FirstOrDefault(kind => kind.ToString() == fields[1]);
         return agent is { } kind
-            ? new OwnedTerminal(
-                fields[0],
-                kind,
-                fields[4],
-                DateTimeOffset.FromUnixTimeSeconds(long.Parse(fields[2], CultureInfo.InvariantCulture)),
-                Exited: fields[3] == "1")
+            ? new Listed(
+                new OwnedTerminal(
+                    fields[0],
+                    kind,
+                    fields[4],
+                    DateTimeOffset.FromUnixTimeSeconds(long.Parse(fields[2], CultureInfo.InvariantCulture))),
+                AgentEnded: fields[3] == "1")
             : null;
     }
 
