@@ -32,7 +32,7 @@ public sealed class ClaudeLocationTests : IDisposable
 
         var events = new ClaudeTranscriptReader("s").Read(Line(subfolder));
 
-        Assert.Equal(new SessionStarted(AgentKind.ClaudeCode, template, "main", template), events[0].Payload);
+        Assert.Equal(new SessionStarted(AgentKind.ClaudeCode, template, "main", template, subfolder), events[0].Payload); // Launched in the subfolder.
     }
 
     [Fact]

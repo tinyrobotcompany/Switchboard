@@ -1,14 +1,16 @@
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using Switchboard.Api.Security;
+using Switchboard.Application.Sessions;
 using Switchboard.Application.Terminals;
 using Switchboard.Domain.Sessions;
 
 namespace Switchboard.Api.Terminals;
 
 /// <summary>
-/// The terminals Switchboard runs agents in (docs/contracts/terminal-socket.md): list, start (PRD CTL-01, SWB-062 #45),
-/// stop (CTL-03; the page asks Simon first) and the live socket (CTL-02). The guard has already checked Host, Origin
+/// The terminals Switchboard runs agents in (docs/contracts/terminal-socket.md): list, start (PRD CTL-01, SWB-062 #45)
+/// or resume a session Switchboard shows (Simon's review, point 3), stop (CTL-03; the page asks Simon first) and the
+/// live socket (CTL-02). The guard has already checked Host, Origin
 /// and the session cookie (ADR-0004).
 /// </summary>
 public static class TerminalEndpoints
@@ -29,14 +31,25 @@ public static class TerminalEndpoints
     }
 
     private static async Task<IResult> StartAsync(
-        HttpContext context, ITerminalHost terminals, IOptions<LocalServerOptions> options, CancellationToken cancellationToken)
+        HttpContext context, ITerminalHost terminals, SessionCatalog sessions, IOptions<LocalServerOptions> options,
+        CancellationToken cancellationToken)
     {
         var request = await ReadStartAsync(context.Request, cancellationToken);
-        if (request is not var (agent, folder))
+        if (request is null)
         {
-            return Error(StatusCodes.Status400BadRequest, """Send {"agent":"claudeCode"|"codex","projectDirectory":"/absolute/path"}.""");
+            return Error(
+                StatusCodes.Status400BadRequest,
+                """Send {"agent":"claudeCode"|"codex","projectDirectory":"/absolute/path"} or {"resume":"<session id>"}.""");
         }
 
+        // A resume takes its agent and folder from the session as Switchboard read it, never from the page.
+        var launch = request.Resume is { } id ? sessions.LaunchOf(id) : new SessionLaunch(request.Agent, request.Folder);
+        if (launch is null)
+        {
+            return Error(StatusCodes.Status404NotFound, "Switchboard does not show that session.");
+        }
+
+        var (agent, folder) = (launch.Agent, launch.Directory);
         var project = ProjectFolder.InsideHome(options.Value.HomeDirectory, folder);
         if (project is null)
         {
@@ -47,7 +60,8 @@ public static class TerminalEndpoints
         {
             // Not cancelled with the request: once asked, the start finishes or fails by the tmux timeout, so a browser
             // that goes away never leaves a half-made start behind.
-            var started = await terminals.StartAsync(new TerminalStart(agent, project, StartColumns, StartRows), CancellationToken.None);
+            var started = await terminals.StartAsync(
+                new TerminalStart(agent, project, StartColumns, StartRows, request.Resume), CancellationToken.None);
             return TypedResults.Json(started, SessionContract.JsonOptions, statusCode: StatusCodes.Status201Created);
         }
         catch (ArgumentException)
@@ -73,8 +87,14 @@ public static class TerminalEndpoints
         }
     }
 
-    /// <summary>The agent and folder from <c>{"agent":"claudeCode"|"codex","projectDirectory":"…"}</c>, otherwise null.</summary>
-    private static async Task<(AgentKind Agent, string Folder)?> ReadStartAsync(HttpRequest request, CancellationToken cancellationToken)
+    /// <summary>A start: an agent and folder, or (with <see cref="Resume"/> set) the id of a session to continue.</summary>
+    private sealed record StartRequest(AgentKind Agent, string Folder, string? Resume);
+
+    /// <summary>
+    /// <c>{"agent":"claudeCode"|"codex","projectDirectory":"…"}</c> or <c>{"resume":"&lt;session id&gt;"}</c> alone,
+    /// otherwise null.
+    /// </summary>
+    private static async Task<StartRequest?> ReadStartAsync(HttpRequest request, CancellationToken cancellationToken)
     {
         if (request.ContentLength > MaxBodyBytes)
         {
@@ -98,6 +118,13 @@ public static class TerminalEndpoints
         {
             using var body = JsonDocument.Parse(buffer.AsMemory(0, length));
             var root = body.RootElement;
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("resume", out var resume))
+            {
+                return resume.ValueKind == JsonValueKind.String && root.EnumerateObject().Count() == 1
+                    ? new StartRequest(default, "", resume.GetString())
+                    : null;
+            }
+
             if (root.ValueKind != JsonValueKind.Object
                 || !root.TryGetProperty("agent", out var agent) || agent.ValueKind != JsonValueKind.String
                 || !root.TryGetProperty("projectDirectory", out var folder) || folder.ValueKind != JsonValueKind.String)
@@ -111,7 +138,7 @@ public static class TerminalEndpoints
                 "codex" => AgentKind.Codex,
                 _ => null,
             };
-            return kind is { } known ? (known, folder.GetString()!) : null;
+            return kind is { } known ? new StartRequest(known, folder.GetString()!, null) : null;
         }
         catch (JsonException)
         {

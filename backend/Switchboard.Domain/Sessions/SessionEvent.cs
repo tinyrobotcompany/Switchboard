@@ -40,14 +40,17 @@ public abstract record EventPayload;
 
 /// <summary>
 /// The session (or sub-agent) began in a working directory. <see cref="Repository"/> is the main Git repository it
-/// belongs to, when known; otherwise the project comes from the directory's path.
+/// belongs to, when known; otherwise the project comes from the directory's path. <see cref="LaunchDirectory"/> is the
+/// folder the agent was started in, where it must run again to resume the session; by default the working directory.
 /// </summary>
-public sealed record SessionStarted(AgentKind Kind, string WorkingDirectory, string? GitBranch, string? Repository = null) : EventPayload
+public sealed record SessionStarted(
+    AgentKind Kind, string WorkingDirectory, string? GitBranch, string? Repository = null, string? LaunchDirectory = null) : EventPayload
 {
     public AgentKind Kind { get; } = Guard.Defined(Kind, nameof(Kind));
     public string WorkingDirectory { get; } = Guard.Text(WorkingDirectory, nameof(WorkingDirectory));
     public string? GitBranch { get; } = Guard.OptionalText(GitBranch, nameof(GitBranch));
     public string? Repository { get; } = Guard.OptionalText(Repository, nameof(Repository));
+    public string LaunchDirectory { get; } = Guard.OptionalText(LaunchDirectory, nameof(LaunchDirectory)) ?? WorkingDirectory;
 }
 
 /// <summary>The working directory or Git branch changed; <see cref="Repository"/> as in <see cref="SessionStarted"/>.</summary>

@@ -48,6 +48,38 @@ public sealed class TmuxTerminalHostTests : IDisposable
         Assert.Equal("120x40", Tmux("-L", socket, "display-message", "-p", "-t", $"={started.Id}:", "#{window_width}x#{window_height}").Output.Trim());
     }
 
+    [Theory]
+    [InlineData(AgentKind.ClaudeCode, "--resume")]
+    [InlineData(AgentKind.Codex, "resume")]
+    public async Task A_resume_runs_the_agent_with_its_resume_arguments_and_the_session_id(AgentKind agent, string resume)
+    {
+        // A stand-in agent that writes the arguments it was given, so the test sees exactly what tmux ran.
+        var received = Path.Combine(project, "arguments");
+        string[] stand = ["sh", "-c", "printf '%s\\n' \"$@\" > \"$0\"; exec sleep 30", received];
+        var host = new TmuxTerminalHost(new TmuxOptions
+        {
+            Socket = socket,
+            Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.ClaudeCode] = stand, [AgentKind.Codex] = stand },
+        });
+        const string session = "3f1f1e0f-9a01-4f1f-9e0f-9a013f1f1e0f";
+
+        await host.StartAsync(new TerminalStart(agent, project, 80, 24, Resume: session), CancellationToken.None);
+
+        var arguments = await Eventually(() => Task.FromResult(File.Exists(received) ? File.ReadAllText(received) : ""), text => text.Length > 0);
+        Assert.Equal($"{resume}\n{session}\n", arguments);
+    }
+
+    [Theory]
+    [InlineData("not-a-session")]
+    [InlineData("3f1f1e0f-9a01-4f1f-9e0f-9a013f1f1e0f; rm -rf ~")]
+    public async Task A_resume_of_anything_but_a_session_id_is_refused(string session)
+    {
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Host().StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24, Resume: session), CancellationToken.None));
+
+        Assert.Empty(await Host().ListAsync(CancellationToken.None));
+    }
+
     [Fact]
     public async Task A_new_host_on_the_same_socket_adopts_the_sessions_of_an_earlier_start()
     {

@@ -27,7 +27,10 @@ a Switchboard restart.
 - **Adoption:** on start-up, Switchboard lists existing sessions on the `switchboard` socket and
   re-attaches. Agents keep running when Switchboard stops.
 - **External sessions:** agents started outside Switchboard are observed through their logs only
-  (ADR-0003) and shown read-only (CTL-05).
+  (ADR-0003) and shown read-only (CTL-05). Simon can continue one in Switchboard (his review of 2026-12-06,
+  point 3): Switchboard starts a new terminal running `claude --resume <id>` or `codex resume <id>` in the folder
+  the session was started in. The session id is checked to be a UUID of a session Switchboard shows and is passed as
+  its own argument; the external process itself is never attached to.
 - Simon can always run `tmux -L switchboard attach -t <id>` from a normal terminal (CTL-04).
 - **Agent exit (Simon, 2026-12-06, issue #24):** when an agent exits, for example after Ctrl+C, its tmux
   session closes at once, it leaves the terminal list and its browser tab closes. Its last screen is not
