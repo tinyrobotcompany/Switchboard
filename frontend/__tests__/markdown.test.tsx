@@ -8,13 +8,15 @@ import { Markdown } from '../app/_overview/Markdown'
 describe('a message shown as markdown', () => {
   afterEach(cleanup)
 
-  test('raw HTML in a message is never rendered as elements', () => {
+  test('raw HTML in a message is shown as its text, never rendered as elements', () => {
     const { container } = render(<Markdown text={'Before <script>window.hacked = true</script> <img src=x onerror="window.hacked = true"> after'} />)
 
     expect(container.querySelector('script')).toBeNull()
     expect(container.querySelector('img')).toBeNull()
     expect(container.querySelector('[onerror]')).toBeNull()
     expect((window as unknown as { hacked?: boolean }).hacked).toBeUndefined()
+    expect(container.textContent).toContain('<script>window.hacked = true</script>') // Visible as written.
+    expect(container.textContent).toContain('<img src=x onerror="window.hacked = true">')
   })
 
   test.each([
@@ -26,7 +28,8 @@ describe('a message shown as markdown', () => {
     render(<Markdown text={`[click me](${target})`} />)
 
     const link = screen.getByText('click me').closest('a')
-    expect(link?.getAttribute('href') ?? '').not.toMatch(/^(javascript|vbscript|data):/i)
+    expect(link).not.toBeNull() // Still shown as a link…
+    expect(link?.getAttribute('href')).toBe('') // …that goes nowhere.
   })
 
   test('an ordinary link still works and opens in a new tab', () => {
