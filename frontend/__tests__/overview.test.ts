@@ -190,6 +190,14 @@ describe('buildSidebar', () => {
     expect(sidebar.inSwitchboard).toEqual([])
   })
 
+  test('a line shows the message as plain text, without markdown marks', () => {
+    const overview = buildOverview([
+      session({ id: 'done', attention: { kind: 'finished', detail: null }, lastMessage: { role: 'assistant', text: '## Done\n**Yes.** Run `dotnet test`, see [docs](https://x.example).' } }),
+    ], now)
+
+    expect(buildSidebar(overview, []).projects[0].items[0].label).toBe('Done Yes. Run dotnet test, see docs.')
+  })
+
   test('a terminal whose session is not read yet is listed as starting', () => {
     const sidebar = buildSidebar(buildOverview([], now), [terminal('t1', null)])
 

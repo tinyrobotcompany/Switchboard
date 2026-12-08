@@ -2,18 +2,21 @@
 
 import { useState } from 'react'
 import { AgentBadge } from './Cards'
+import { Markdown } from './Markdown'
 import type { Card } from './overview'
 import { resumeSession } from './terminals'
 import type { SessionSnapshot } from './types'
 
 /**
- * A session running outside Switchboard (Simon's review, points 1 and 6): what it is doing or waiting for, and the
- * way to continue it in a Switchboard terminal, which runs `claude --resume` or `codex resume` in its start folder.
+ * A session's details (Simon's review, points 1 and 6): what it is doing or waiting for. One running elsewhere can be
+ * continued in a terminal here, which runs `claude --resume` or `codex resume` in its start folder.
  */
-export function SessionDetails({ session, card, onStarted }: {
+export function SessionDetails({ session, card, onStarted = () => {}, runningHere = false }: {
   session: SessionSnapshot
   card: Card
-  onStarted: (terminalId: string) => void
+  onStarted?: (terminalId: string) => void
+  /** It already runs in a terminal here, so there is nothing to continue. */
+  runningHere?: boolean
 }) {
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -44,25 +47,27 @@ export function SessionDetails({ session, card, onStarted }: {
         <span className={`rounded-full px-2.5 py-0.5 text-[12.5px] font-semibold ${card.state === 'needsYou' ? 'bg-attn-tint text-attn' : 'bg-raised'}`}>
           {card.stateLabel}
         </span>
-        <span className="text-[12.5px] text-muted">Runs in another terminal · read only here</span>
+        <span className="text-[12.5px] text-muted">{runningHere ? 'Runs in a terminal here' : 'Runs in another terminal · read only here'}</span>
       </div>
 
+      {!runningHere && (
       <div className="flex flex-wrap items-center gap-3.5 rounded-xl border border-line bg-surface px-[18px] py-4">
         <div className="flex min-w-0 flex-[1_1_360px] flex-col gap-1">
-          <strong className="text-[15px]">Continue this conversation in Switchboard</strong>
+          <strong className="text-[15px]">Continue this conversation in a terminal here</strong>
           <span className="text-muted">
-            Starts <code className="font-mono text-[12.5px] text-text">{command}</code> in a Switchboard terminal, in the folder this
-            session was started in. It then appears under In Switchboard.
+            Starts <code className="font-mono text-[12.5px] text-text">{command}</code> in a new terminal in this window, in the
+            folder this session was started in. It then appears under Running here.
           </span>
         </div>
         <button type="button" onClick={continueHere} disabled={starting} className="rounded-lg bg-accent px-4 py-2.5 font-semibold text-bg disabled:opacity-50">
-          {starting ? 'Starting…' : 'Continue in Switchboard'}
+          {starting ? 'Starting…' : 'Continue in terminal'}
         </button>
         <p className="m-0 basis-full rounded-lg bg-attn-tint px-3 py-2.5 text-[13px] text-attn">
           If it is still open in another terminal, close it there first: two programs on one conversation get in each other&apos;s way.
         </p>
         {error && <p role="alert" className="m-0 basis-full text-[13px] text-attn">{error}</p>}
       </div>
+      )}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {fact(card.state === 'needsYou' ? 'Waiting for' : 'State', card.stateLabel, card.state === 'needsYou')}
@@ -88,7 +93,7 @@ export function SessionDetails({ session, card, onStarted }: {
       {card.lastMessage && (
         <div className="flex flex-col gap-2">
           <h3 className="m-0 text-[13px] font-bold uppercase tracking-[0.06em] text-muted">Last message</h3>
-          <p className="m-0 whitespace-pre-wrap rounded-[10px] border border-line bg-surface px-3.5 py-3">{card.lastMessage}</p>
+          <div className="rounded-[10px] border border-line bg-surface px-3.5 py-3"><Markdown text={card.lastMessage} /></div>
         </div>
       )}
 

@@ -169,7 +169,7 @@ export function buildSidebar(overview: Overview, terminals: OwnedTerminal[]): Si
     id: card.id,
     name,
     agent: card.agent,
-    label: card.state === 'working' ? card.activity : card.state === 'needsYou' ? card.stateLabel : card.lastMessage || card.stateLabel,
+    label: card.state === 'working' ? card.activity : card.state === 'needsYou' ? card.stateLabel : plainText(card.lastMessage) || card.stateLabel,
     age: card.age,
     state: card.state,
     terminalId: terminalOf.get(card.id) ?? null,
@@ -191,4 +191,18 @@ export function buildSidebar(overview: Overview, terminals: OwnedTerminal[]): Si
       .map((g) => ({ project: g.project, path: g.path, items: g.sessions.filter((c) => !shown.has(c.id)).map((c) => item(c, c.branch)) }))
       .filter((g) => g.items.length > 0),
   }
+}
+
+/** A message's markdown as one plain line: no heading, emphasis, code or table marks, links as their text. */
+export function plainText(markdown: string): string {
+  return markdown
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/(\*\*|__|\`)/g, '')
+    .replace(/(^|\s)[*_](\S)/g, '$1$2')
+    .replace(/(\S)[*_](?=\s|$|[.,;:!?])/g, '$1')
+    .replace(/^\s*\|?[-:| ]+\|?\s*$/gm, '')
+    .replace(/\|/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
