@@ -30,7 +30,7 @@ npm --prefix "$root/frontend" run build
 
 # dotnet runs inside backend/ so backend/global.json pins the SDK.
 (cd "$root/backend" && dotnet publish Switchboard.Api/Switchboard.Api.csproj -c Release -r "$rid" --self-contained \
-  -p:DebugType=none -p:RestoreLockedMode=true -o "$work/publish" --nologo -v quiet)
+  -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:RestoreLockedMode=true -o "$work/publish" --nologo -v quiet)
 
 cp "$work/publish/Switchboard.Api" "$package/libexec/switchboard-server"
 cp "$work/publish/appsettings.json" "$package/libexec/"
