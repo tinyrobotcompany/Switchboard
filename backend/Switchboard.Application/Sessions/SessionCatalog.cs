@@ -83,6 +83,15 @@ public sealed class SessionCatalog : ISessionEventSink
         }
     }
 
+    /// <summary>A session's recent conversation, oldest first, or null for a session the catalog does not hold (issue #39).</summary>
+    public IReadOnlyList<RecentMessage>? MessagesOf(string sessionId)
+    {
+        lock (gate)
+        {
+            return sessions.TryGetValue(sessionId, out var entry) ? [.. entry.Session.RecentMessages] : null;
+        }
+    }
+
     /// <summary>The version of the latest change; 0 before the first.</summary>
     public long Version
     {

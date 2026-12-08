@@ -1,8 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AgentBadge } from './Cards'
 import { Markdown } from './Markdown'
+import { loadMessages, type RecentMessage } from './messages'
 import type { Card } from './overview'
 import { resumeSession } from './terminals'
 import type { SessionSnapshot } from './types'
@@ -20,6 +21,27 @@ export function SessionDetails({ session, card, onStarted = () => {}, runningHer
 }) {
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Two programs on one conversation get in each other's way (Simon's test of 2026-12-08), so a session active in
+  // the last 10 minutes is continued only once Simon says it is closed where it runs (issue #100).
+  // The confirmation holds for this session at this activity only: if it runs again, or for another session, the
+  // guard asks again.
+  const activity = `${session.id}@${card.lastActivityAt}`
+  const [closedAt, setClosedAt] = useState<string | null>(null)
+  const blocked = card.recentlyActive && closedAt !== activity
+  // Kept with the session it belongs to, so another session's conversation is never shown, even for a moment.
+  const [loaded, setLoaded] = useState<{ sessionId: string; messages: RecentMessage[] } | null>(null)
+  const messages = loaded?.sessionId === session.id ? loaded.messages : null
+  // Read when the details open, and again on every update of the session (each arrives as a new snapshot object),
+  // so the conversation follows it live, even for a log line without a time or one repeating the last message.
+  useEffect(() => {
+    let current = true
+    loadMessages(session.id).then((list) => {
+      if (current) setLoaded({ sessionId: session.id, messages: list })
+    })
+    return () => {
+      current = false
+    }
+  }, [session])
   const command = session.kind === 'codex' ? 'codex resume' : 'claude --resume'
 
   async function continueHere() {
@@ -59,12 +81,21 @@ export function SessionDetails({ session, card, onStarted = () => {}, runningHer
             folder this session was started in. It then appears under Running here.
           </span>
         </div>
-        <button type="button" onClick={continueHere} disabled={starting} className="rounded-lg bg-accent px-4 py-2.5 font-semibold text-bg disabled:opacity-50">
+        <button type="button" onClick={continueHere} disabled={starting || blocked} className="rounded-lg bg-accent px-4 py-2.5 font-semibold text-bg disabled:opacity-50">
           {starting ? 'Starting…' : 'Continue in terminal'}
         </button>
-        <p className="m-0 basis-full rounded-lg bg-attn-tint px-3 py-2.5 text-[13px] text-attn">
-          If it is still open in another terminal, close it there first: two programs on one conversation get in each other&apos;s way.
-        </p>
+        {blocked ? (
+          <div className="flex basis-full flex-wrap items-center gap-3 rounded-lg bg-attn-tint px-3 py-2.5 text-[13px] text-attn">
+            <span className="flex-1">Still active in another terminal (last activity {card.age}). Close it there first.</span>
+            <button type="button" onClick={() => setClosedAt(activity)} className="rounded-lg border border-attn px-3 py-1 font-semibold">
+              I&apos;ve closed it
+            </button>
+          </div>
+        ) : (
+          <p className="m-0 basis-full rounded-lg bg-attn-tint px-3 py-2.5 text-[13px] text-attn">
+            If it is still open in another terminal, close it there first: two programs on one conversation get in each other&apos;s way.
+          </p>
+        )}
         {error && <p role="alert" className="m-0 basis-full text-[13px] text-attn">{error}</p>}
       </div>
       )}
@@ -90,7 +121,19 @@ export function SessionDetails({ session, card, onStarted = () => {}, runningHer
         </div>
       )}
 
-      {card.lastMessage && (
+      {messages && messages.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          <h3 id="recent-conversation" className="m-0 text-[13px] font-bold uppercase tracking-[0.06em] text-muted">Recent conversation</h3>
+          <ol aria-labelledby="recent-conversation" className="m-0 flex list-none flex-col gap-2.5 p-0">
+            {messages.map((message, index) => (
+              <li key={index} className={`flex max-w-[85%] flex-col gap-1 rounded-[10px] px-3.5 py-2.5 ${message.role === 'user' ? 'self-end bg-raised' : 'border border-line bg-surface'}`}>
+                <span className="text-[11.5px] font-semibold text-muted">{message.role === 'user' ? 'You' : card.agent}</span>
+                <Markdown text={message.text} />
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : card.lastMessage && (
         <div className="flex flex-col gap-2">
           <h3 className="m-0 text-[13px] font-bold uppercase tracking-[0.06em] text-muted">Last message</h3>
           <div className="rounded-[10px] border border-line bg-surface px-3.5 py-3"><Markdown text={card.lastMessage} /></div>

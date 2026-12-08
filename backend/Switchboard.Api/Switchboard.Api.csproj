@@ -1,14 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
-  <!-- The release package is one file per Mac (scripts/package.sh). Set here, not only when publishing, so restore
-       sees the packages single-file publishing needs and the lock files hold them. -->
-  <PropertyGroup>
-    <PublishSingleFile>true</PublishSingleFile>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
-    <!-- The analyzer brings an SDK-versioned package (Microsoft.NET.ILLink.Tasks) into the lock files, which then differ
-         between SDK patches (this Mac, CI). The packaged server is checked by running it (PR description, smoke run). -->
-    <EnableSingleFileAnalyzer>false</EnableSingleFileAnalyzer>
-  </PropertyGroup>
-
   <ItemGroup>
     <ProjectReference Include="../Switchboard.Infrastructure/Switchboard.Infrastructure.csproj" />
   </ItemGroup>

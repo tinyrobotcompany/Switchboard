@@ -18,7 +18,12 @@ export interface Card {
   tokens: string
   age: string
   lastActivityAt: number
+  /** Active in the last 10 minutes, so probably still open in the terminal it runs in (issue #100). */
+  recentlyActive: boolean
 }
+
+/** How recently a session ran for it to count as still open where it runs (Simon, 2026-12-08). */
+const ActiveMs = 10 * 60 * 1000
 
 export interface ProjectGroup {
   project: string
@@ -107,6 +112,7 @@ export function cardFor(session: SessionSnapshot, now: Date): Card {
     tokens: formatTokens(session.totalTokens.total),
     age: formatAge(session.lastActivityAt, now),
     lastActivityAt: session.lastActivityAt === null ? 0 : Date.parse(session.lastActivityAt),
+    recentlyActive: session.lastActivityAt !== null && now.getTime() - Date.parse(session.lastActivityAt) < ActiveMs,
   }
 }
 

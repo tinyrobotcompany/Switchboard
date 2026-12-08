@@ -47,7 +47,12 @@ unpacked="$(scratch)"; tar -xzf "$archive" -C "$unpacked"
 [ -x "$unpacked/switchboard/bin/switchboard" ] || fail "the start command is not executable"
 [ "$(cat "$unpacked/switchboard/share/switchboard/VERSION")" = "1.2.3" ] || fail "VERSION is not the version given"
 if sh "$repo/scripts/package.sh" windows-x64 1.2.3 "$dist" > /dev/null 2>&1; then fail "an unknown platform was accepted"; fi
-echo "ok - package.sh builds a self-contained archive per Mac chip and refuses others"
+for version in "1.2/../../x" "1.2.3 extra" "" "-1"; do
+  if CALLS="$repo/calls" PATH="$repo/bin:$PATH" sh "$repo/scripts/package.sh" osx-arm64 "$version" "$dist" > /dev/null 2>&1; then
+    fail "the version '$version' was accepted"
+  fi
+done
+echo "ok - package.sh builds a self-contained archive per Mac chip and refuses other platforms and odd versions"
 
 # --- packaging/switchboard ------------------------------------------------------------------------------------------
 installed() {
@@ -88,3 +93,15 @@ if CALLS="$bare/calls" PATH="$bare/tools" Switchboard__StateDirectory="$bare/sta
 grep -q "tmux is required" "$bare/output" || fail "a missing tmux is not explained"
 [ ! -f "$bare/calls" ] || fail "the server ran without tmux"
 echo "ok - without tmux it says what to install and starts nothing"
+
+# --- The Mac runtime sections of the lock files ---------------------------------------------------------------------
+# RuntimeIdentifiers (backend/Directory.Build.props) adds an osx-arm64 and an osx-x64 section to each app project's lock
+# file. They hold no packages: the .NET runtime in the package comes from the SDK. A runtime-specific package appearing
+# there would ship in the package, so it must be a deliberate, reviewed change: this check then fails until it is
+# listed here.
+for lock in "$ROOT"/backend/Switchboard.{Api,Application,Domain,Infrastructure}/packages.lock.json; do
+  for rid in osx-arm64 osx-x64; do
+    grep -q "\"net10.0/$rid\": {}" "$lock" || fail "$(basename "$(dirname "$lock")") lists packages for $rid: review them, then update this check"
+  done
+done
+echo "ok - the Mac runtime sections of the lock files hold no packages"
