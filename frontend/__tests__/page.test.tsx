@@ -113,7 +113,7 @@ describe('the overview page', () => {
     render(<Page />)
 
     const sidebar = screen.getByRole('navigation', { name: 'Sessions' })
-    await within(sidebar).findByRole('heading', { name: 'In Switchboard' })
+    await within(sidebar).findByRole('heading', { name: 'Running here' })
     expect(within(sidebar).getByRole('button', { name: 'Overview' }).getAttribute('aria-current')).toBe('page')
     expect(within(sidebar).getByRole('button', { name: 'Codex in Voxa' })).toBeDefined()
   })
@@ -230,7 +230,7 @@ describe('the overview page', () => {
     const sidebar = screen.getByRole('navigation', { name: 'Sessions' })
     expect(within(sidebar).getByRole('heading', { name: 'Needs you' })).toBeDefined()
     expect(within(sidebar).getByRole('button', { name: 'Codex in Voxa' })).toBeDefined()
-    expect(within(sidebar).getByRole('heading', { name: 'In Switchboard' })).toBeDefined()
+    expect(within(sidebar).getByRole('heading', { name: 'Running here' })).toBeDefined()
     expect(within(sidebar).getByRole('button', { name: 'Claude Code in Weather_Station' })).toBeDefined()
   })
 
@@ -256,10 +256,40 @@ describe('the overview page', () => {
     expect(within(details).getByText(/close it there first/)).toBeDefined()
     expect(screen.queryByRole('main')).toBeNull() // The overview is hidden behind the details.
 
-    fireEvent.click(within(details).getByRole('button', { name: 'Continue in Switchboard' }))
+    fireEvent.click(within(details).getByRole('button', { name: 'Continue in terminal' }))
 
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith('new-1'))
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ resume: 'v' })
+  })
+
+  test('the last message is shown as formatted text, with links opening a new tab', () => {
+    const formatted = sessions.map((x) => x.id === 'v'
+      ? { ...x, lastMessage: { role: 'assistant' as const, text: '**Yes.** Run `dotnet test`.\n\n| Item | State |\n|---|---|\n| CI | green |\n\nSee [the settings](https://github.com/example/settings).' } }
+      : x)
+    render(<OverviewView overview={buildOverview(formatted, now)} sessions={formatted} status="live" details="v" />)
+
+    const details = screen.getByRole('region', { name: 'Voxa' })
+    expect(within(details).getByText('Yes.').tagName).toBe('STRONG')
+    expect(within(details).getByText('dotnet test').tagName).toBe('CODE')
+    expect(within(details).getByRole('table')).toBeDefined()
+    const link = within(details).getByRole('link', { name: 'the settings' })
+    expect([link.getAttribute('target'), link.getAttribute('rel')]).toEqual(['_blank', 'noopener noreferrer'])
+    expect(within(details).queryByText(/\*\*/)).toBeNull()
+  })
+
+  test('a session running here has Terminal and Details, and its terminal stays connected on Details', () => {
+    const terminals = [{ id: 't1', agent: 'claudeCode' as const, projectDirectory: '/p/Weather_Station', startedAt: '2026-12-04T11:00:00Z', sessionId: 'w' }]
+    render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" terminals={terminals} opened={['t1']} selected="t1" />)
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Details' }))
+
+    expect(screen.getByTestId('terminal t1').dataset.visible).toBe('false') // Hidden, still connected.
+    const details = screen.getByRole('region', { name: 'Weather_Station' })
+    expect(within(details).getByText('Runs in a terminal here')).toBeDefined()
+    expect(within(details).queryByRole('button', { name: 'Continue in terminal' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Terminal' }))
+    expect(screen.getByTestId('terminal t1').dataset.visible).toBe('true')
   })
 
   test('a continue that fails says why and starts nothing', async () => {
@@ -267,7 +297,7 @@ describe('the overview page', () => {
     const onStarted = vi.fn()
     render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="v" onStarted={onStarted} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Continue in Switchboard' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continue in terminal' }))
 
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Switchboard does not show that session.'))
     expect(onStarted).not.toHaveBeenCalled()
