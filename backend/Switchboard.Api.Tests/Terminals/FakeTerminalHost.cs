@@ -55,14 +55,17 @@ public sealed class FakeTerminalHost : ITerminalHost
         return Task.FromResult<IReadOnlyList<OwnedTerminal>>([.. Listed]);
     }
 
+    /// <summary>When set, keeping a session for a terminal fails with it; listing still answers.</summary>
+    public Exception? RecordFailure { get; set; }
+
     /// <summary>Each session recorded for a terminal, as (terminal, session).</summary>
     public List<(string Terminal, string Session)> Recorded { get; } = [];
 
     public Task<bool> RecordSessionAsync(string id, string sessionId, CancellationToken cancellationToken)
     {
-        if (Failure is not null)
+        if (RecordFailure is not null)
         {
-            return Task.FromException<bool>(Failure);
+            return Task.FromException<bool>(RecordFailure);
         }
 
         Recorded.Add((id, sessionId));

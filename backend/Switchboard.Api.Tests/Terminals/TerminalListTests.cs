@@ -64,7 +64,7 @@ public sealed class TerminalListTests : IDisposable
         terminals.Listed.Add(new OwnedTerminal("11111111-1111-1111-1111-111111111111", AgentKind.Codex, "/p/Voxa", new DateTimeOffset(2026, 12, 6, 9, 30, 0, TimeSpan.Zero)));
         app.Sessions.Receive(new SessionEvent(
             session, null, new DateTimeOffset(2026, 12, 6, 9, 30, 4, TimeSpan.Zero), "{}", new SessionStarted(AgentKind.Codex, "/p/Voxa", "main")));
-        terminals.Failure = failToKeep ? new TerminalHostException("tmux set-option failed") : null;
+        terminals.RecordFailure = failToKeep ? new TerminalHostException("tmux set-option failed") : null;
         using var client = app.CreateLocalClient();
         var secret = await app.SignInAsync(client);
 
@@ -74,6 +74,19 @@ public sealed class TerminalListTests : IDisposable
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(session, Assert.Single(body.RootElement.EnumerateArray()).GetProperty("sessionId").GetString());
         Assert.Empty(terminals.Recorded); // Only a session id is kept, and a failure to keep it is tried again next time.
+    }
+
+    [Fact]
+    public async Task A_terminal_whose_session_is_not_known_is_listed_with_a_null_session()
+    {
+        terminals.Listed.Add(new OwnedTerminal("11111111-1111-1111-1111-111111111111", AgentKind.Codex, "/p/Voxa", new DateTimeOffset(2026, 12, 6, 9, 30, 0, TimeSpan.Zero)));
+        using var client = app.CreateLocalClient();
+        var secret = await app.SignInAsync(client);
+
+        using var response = await client.SendAsync(SwitchboardFactory.WithCookie(new HttpRequestMessage(HttpMethod.Get, "/api/terminals"), secret));
+
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(JsonValueKind.Null, Assert.Single(body.RootElement.EnumerateArray()).GetProperty("sessionId").ValueKind);
     }
 
     private const string CodexSession = "3f1f1e0f-9a01-4f1f-9e0f-9a013f1f1e0f";
