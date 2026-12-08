@@ -35,17 +35,27 @@ CALLS="$repo/calls" PATH="$repo/bin:$PATH" sh "$repo/scripts/package.sh" osx-arm
 archive="$dist/switchboard-1.2.3-macos-arm64.tar.gz"
 [ -f "$archive" ] || fail "no archive named switchboard-1.2.3-macos-arm64.tar.gz"
 listing="$(tar -tzf "$archive" | sort)"
-for entry in switchboard/bin/switchboard switchboard/libexec/switchboard-server switchboard/libexec/appsettings.json \
-  switchboard/share/switchboard/ui/index.html switchboard/share/switchboard/VERSION switchboard/share/switchboard/LICENSE; do
-  grep -qx "$entry" <<<"$listing" || fail "archive is missing $entry"
+# bin/, libexec/ and share/ at the root of the archive: what the Homebrew recipe installs, by name.
+[ "$(tar -tzf "$archive" | cut -d/ -f1 | grep -v '^\.$' | sort -u | tr '\n' ' ')" = "bin libexec share " ] \
+  || fail "the archive root is not exactly bin/, libexec/ and share/"
+for entry in bin/switchboard libexec/switchboard-server libexec/appsettings.json \
+  share/switchboard/ui/index.html share/switchboard/VERSION share/switchboard/LICENSE; do
+  grep -qx "\(\./\)\{0,1\}$entry" <<<"$listing" || fail "archive is missing $entry"
 done
 grep -q "dotnet publish Switchboard.Api/Switchboard.Api.csproj -c Release -r osx-arm64 --self-contained .*-p:RestoreLockedMode=true" "$repo/calls" \
   || fail "the server was not published self-contained for osx-arm64 with the locked dependencies"
 grep -q "(in backend)" "$repo/calls" || fail "dotnet ran outside backend/ (global.json not applied)"
 grep -q "npm --prefix .*/frontend ci" "$repo/calls" || fail "the web page dependencies were not installed with npm ci"
 unpacked="$(scratch)"; tar -xzf "$archive" -C "$unpacked"
-[ -x "$unpacked/switchboard/bin/switchboard" ] || fail "the start command is not executable"
-[ "$(cat "$unpacked/switchboard/share/switchboard/VERSION")" = "1.2.3" ] || fail "VERSION is not the version given"
+[ -x "$unpacked/bin/switchboard" ] || fail "the start command is not executable"
+[ "$(cat "$unpacked/share/switchboard/VERSION")" = "1.2.3" ] || fail "VERSION is not the version given"
+# The Homebrew recipe installs the archive into libexec and wraps libexec/<path>: that path must be in the archive.
+recipe="$(node "$ROOT/.github/scripts/homebrew-formula.mjs" 1.2.3 "$(printf 'a%.0s' $(seq 64))" "$(printf 'b%.0s' $(seq 64))")"
+wrapped="$(sed -n 's#.*write_exec_script libexec/"\([^"]*\)".*#\1#p' <<<"$recipe")"
+[ -n "$wrapped" ] && [ -x "$unpacked/$wrapped" ] || fail "the recipe's start command ($wrapped) is not in the archive"
+for folder in $(sed -n 's#.*libexec.install \(.*\)#\1#p' <<<"$recipe" | tr -d '",'); do
+  [ -d "$unpacked/$folder" ] || fail "the recipe installs $folder, which the archive does not have"
+done
 if sh "$repo/scripts/package.sh" windows-x64 1.2.3 "$dist" > /dev/null 2>&1; then fail "an unknown platform was accepted"; fi
 for version in "1.2/../../x" "1.2.3 extra" "" "-1"; do
   if CALLS="$repo/calls" PATH="$repo/bin:$PATH" sh "$repo/scripts/package.sh" osx-arm64 "$version" "$dist" > /dev/null 2>&1; then
