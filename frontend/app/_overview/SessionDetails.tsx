@@ -22,8 +22,11 @@ export function SessionDetails({ session, card, onStarted = () => {}, runningHer
   const [error, setError] = useState<string | null>(null)
   // Two programs on one conversation get in each other's way (Simon's test of 2026-12-08), so a session active in
   // the last 10 minutes is continued only once Simon says it is closed where it runs (issue #100).
-  const [closedElsewhere, setClosedElsewhere] = useState(false)
-  const blocked = card.recentlyActive && !closedElsewhere
+  // The confirmation holds for this session at this activity only: if it runs again, or for another session, the
+  // guard asks again.
+  const activity = `${session.id}@${card.lastActivityAt}`
+  const [closedAt, setClosedAt] = useState<string | null>(null)
+  const blocked = card.recentlyActive && closedAt !== activity
   const command = session.kind === 'codex' ? 'codex resume' : 'claude --resume'
 
   async function continueHere() {
@@ -69,7 +72,7 @@ export function SessionDetails({ session, card, onStarted = () => {}, runningHer
         {blocked ? (
           <div className="flex basis-full flex-wrap items-center gap-3 rounded-lg bg-attn-tint px-3 py-2.5 text-[13px] text-attn">
             <span className="flex-1">Still active in another terminal (last activity {card.age}). Close it there first.</span>
-            <button type="button" onClick={() => setClosedElsewhere(true)} className="rounded-lg border border-attn px-3 py-1 font-semibold">
+            <button type="button" onClick={() => setClosedAt(activity)} className="rounded-lg border border-attn px-3 py-1 font-semibold">
               I&apos;ve closed it
             </button>
           </div>

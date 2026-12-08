@@ -311,6 +311,19 @@ describe('the overview page', () => {
     expect(continueButton).toHaveProperty('disabled', false)
   })
 
+  test('the guard comes back when the session is active again, or for another session', () => {
+    const { rerender } = render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="v" />)
+    fireEvent.click(screen.getByRole('button', { name: "I've closed it" }))
+    expect(screen.queryByRole('button', { name: "I've closed it" })).toBeNull()
+
+    const active = sessions.map((x) => (x.id === 'v' ? { ...x, lastActivityAt: '2026-12-04T11:59:58Z' } : x))
+    rerender(<OverviewView overview={buildOverview(active, now)} sessions={active} status="live" details="v" />)
+    expect(screen.getByRole('button', { name: 'Continue in terminal' })).toHaveProperty('disabled', true) // It ran again.
+
+    rerender(<OverviewView overview={buildOverview(active, now)} sessions={active} status="live" details="w" />)
+    expect(screen.getByRole('button', { name: "I've closed it" })).toBeDefined() // Another session asks again.
+  })
+
   test('a session quiet for longer can be continued at once', () => {
     const quiet = sessions.map((x) => (x.id === 'v' ? { ...x, lastActivityAt: '2026-12-04T11:30:00Z' } : x))
     render(<OverviewView overview={buildOverview(quiet, now)} sessions={quiet} status="live" details="v" />)
