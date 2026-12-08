@@ -25,7 +25,8 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
     private readonly SemaphoreSlim changed = new(0, 1);
     private readonly CancellationTokenSource stopping = new();
     private readonly Lock state = new();
-    private readonly Lock checking = new(); // One check, or one page of older sessions, at a time.
+    private readonly Lock checking = new(); // Guards the list of files; each file is read under its own gate.
+    private readonly SemaphoreSlim pageLoads = new(1, 1); // One page of older sessions at a time, so pages never overlap.
     private Task? following;
     private bool started;
     private bool disposed;
@@ -142,6 +143,7 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
 
         stopping.Dispose();
         changed.Dispose();
+        pageLoads.Dispose();
     }
 
     private async Task FollowAsync(CancellationToken cancellationToken)
@@ -178,41 +180,51 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
     /// count as loaded; one that cannot be read stays dormant for a later page. From then on they are followed like
     /// any other file.
     /// </summary>
-    public Task<OlderSessionsPage> LoadAsync(int count, CancellationToken cancellationToken)
+    public async Task<OlderSessionsPage> LoadAsync(int count, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
-        return Task.Run(() =>
+        await pageLoads.WaitAsync(cancellationToken);
+        try
         {
-            List<FollowedFile> page;
-            lock (checking)
-            {
-                page = [.. files.Values.Where(f => f.DormantSince is not null).OrderByDescending(f => f.DormantSince).Take(count)];
-            }
+            return await Task.Run(() => LoadPage(count, cancellationToken), cancellationToken);
+        }
+        finally
+        {
+            pageLoads.Release();
+        }
+    }
 
-            var loaded = 0;
-            foreach (var followed in page)
+    private OlderSessionsPage LoadPage(int count, CancellationToken cancellationToken)
+    {
+        List<FollowedFile> page;
+        lock (checking)
+        {
+            page = [.. files.Values.Where(f => f.DormantSince is not null).OrderByDescending(f => f.DormantSince).Take(count)];
+        }
+
+        var loaded = 0;
+        foreach (var followed in page)
+        {
+            lock (followed.Gate)
             {
-                lock (followed.Gate)
+                if (followed.DormantSince is null)
                 {
-                    if (followed.DormantSince is null)
-                    {
-                        continue; // It changed meanwhile, so a check has read it.
-                    }
+                    continue; // It changed meanwhile, so a check has read it.
+                }
 
-                    var seen = followed.Wake();
-                    if (ReadHeld(followed, new FileInfo(followed.File.Path), cancellationToken))
-                    {
-                        loaded++;
-                    }
-                    else
-                    {
-                        followed.Sleep(seen);
-                    }
+                var seen = followed.Wake();
+                if (ReadHeld(followed, new FileInfo(followed.File.Path), cancellationToken))
+                {
+                    loaded++;
+                }
+                else
+                {
+                    followed.Sleep(seen);
                 }
             }
+        }
 
-            return new OlderSessionsPage(loaded, Remaining);
-        }, cancellationToken);
+        return new OlderSessionsPage(loaded, Remaining);
     }
 
     /// <summary>

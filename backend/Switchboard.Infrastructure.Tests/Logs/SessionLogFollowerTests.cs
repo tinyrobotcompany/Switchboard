@@ -264,6 +264,21 @@ public sealed class SessionLogFollowerTests : IDisposable
     }
 
     [Fact]
+    public async Task Two_pages_asked_for_at_once_load_two_different_pages()
+    {
+        tree.WriteOld(tree.ClaudeFile("11111111-1111-1111-1111-111111111111"), Line("older") + "\n", DateTime.UtcNow.AddDays(-5));
+        tree.WriteOld(tree.ClaudeFile("22222222-2222-2222-2222-222222222222"), Line("newer") + "\n", DateTime.UtcNow.AddDays(-3));
+        await using var follower = Follower();
+        await follower.StartAsync();
+
+        var pages = await Task.WhenAll(follower.LoadAsync(1, CancellationToken.None), follower.LoadAsync(1, CancellationToken.None));
+
+        Assert.Equal([1, 1], pages.Select(page => page.Loaded));
+        Assert.Equal(0, follower.Remaining);
+        Assert.Equal([Line("newer"), Line("older")], sink.Raws);
+    }
+
+    [Fact]
     public async Task A_loaded_older_session_follows_live_updates_like_a_recent_one()
     {
         var old = tree.ClaudeFile(ClaudeId);

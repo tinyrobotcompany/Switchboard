@@ -63,9 +63,11 @@ public sealed class OlderSessionsTests : IDisposable
     {
         using var unsigned = await SendAsync(HttpMethod.Post, signIn: false);
         using var foreign = await SendAsync(HttpMethod.Post, origin: "http://evil.example");
+        using var originless = await SendAsync(HttpMethod.Post, origin: "");
 
         Assert.NotEqual(HttpStatusCode.OK, unsigned.StatusCode);
         Assert.NotEqual(HttpStatusCode.OK, foreign.StatusCode);
+        Assert.NotEqual(HttpStatusCode.OK, originless.StatusCode);
         Assert.Empty(older.Requested);
     }
 
@@ -73,7 +75,10 @@ public sealed class OlderSessionsTests : IDisposable
     {
         using var client = app.CreateLocalClient();
         var request = new HttpRequestMessage(method, "/api/sessions/older");
-        request.Headers.Add("Origin", origin ?? SwitchboardFactory.LocalOrigin);
+        if (origin != "")
+        {
+            request.Headers.Add("Origin", origin ?? SwitchboardFactory.LocalOrigin); // "" sends none.
+        }
         if (signIn)
         {
             SwitchboardFactory.WithCookie(request, await app.SignInAsync(client));
