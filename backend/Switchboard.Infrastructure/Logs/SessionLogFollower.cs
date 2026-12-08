@@ -186,7 +186,8 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
         await pageLoads.WaitAsync(cancellationToken);
         try
         {
-            return await Task.Run(() => LoadPage(count, cancellationToken), cancellationToken);
+            // Once started, a page is read in full, unless the follower itself stops.
+            return await Task.Run(() => LoadPage(count, stopping.Token), CancellationToken.None);
         }
         finally
         {

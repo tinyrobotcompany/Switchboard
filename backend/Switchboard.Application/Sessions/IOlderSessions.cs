@@ -9,7 +9,10 @@ public interface IOlderSessions
     /// <summary>How many older sessions are not loaded yet.</summary>
     int Remaining { get; }
 
-    /// <summary>Loads the <paramref name="count"/> newest older sessions not loaded yet.</summary>
+    /// <summary>
+    /// Loads the <paramref name="count"/> newest older sessions not loaded yet. <paramref name="cancellationToken"/>
+    /// stops a page still waiting for another; once a page has started reading, it finishes.
+    /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is below 1.</exception>
     Task<OlderSessionsPage> LoadAsync(int count, CancellationToken cancellationToken);
 }

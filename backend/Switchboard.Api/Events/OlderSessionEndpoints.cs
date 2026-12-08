@@ -15,10 +15,10 @@ public static class OlderSessionEndpoints
     public static void MapOlderSessions(this WebApplication app)
     {
         app.MapGet("/api/sessions/older", (IOlderSessions older) => TypedResults.Ok(new { remaining = older.Remaining }));
-        // Not cancelled with the request: a page that has started reading finishes, so no file is left half read.
-        app.MapPost("/api/sessions/older", async (IOlderSessions older) =>
+        // A page still waiting for another stops if the browser goes away; one that has started reading finishes.
+        app.MapPost("/api/sessions/older", async (IOlderSessions older, CancellationToken cancellationToken) =>
         {
-            var page = await older.LoadAsync(PageSize, CancellationToken.None);
+            var page = await older.LoadAsync(PageSize, cancellationToken);
             return TypedResults.Ok(new { loaded = page.Loaded, remaining = page.Remaining });
         });
     }

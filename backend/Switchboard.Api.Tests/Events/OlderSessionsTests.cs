@@ -44,6 +44,7 @@ public sealed class OlderSessionsTests : IDisposable
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal([20], older.Requested);
+        Assert.True(older.Tokens.Single().CanBeCanceled); // A page still waiting stops if the browser goes away.
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal((20, 17), (body.RootElement.GetProperty("loaded").GetInt32(), body.RootElement.GetProperty("remaining").GetInt32()));
     }
@@ -93,11 +94,14 @@ public sealed class OlderSessionsTests : IDisposable
 
         public List<int> Requested { get; } = [];
 
+        public List<CancellationToken> Tokens { get; } = [];
+
         public int Remaining => RemainingCount;
 
         public Task<OlderSessionsPage> LoadAsync(int count, CancellationToken cancellationToken)
         {
             Requested.Add(count);
+            Tokens.Add(cancellationToken);
             var loaded = Math.Min(count, RemainingCount);
             RemainingCount -= loaded;
             return Task.FromResult(new OlderSessionsPage(loaded, RemainingCount));

@@ -279,6 +279,66 @@ public sealed class SessionLogFollowerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_page_cancelled_while_waiting_for_another_loads_nothing()
+    {
+        tree.WriteOld(tree.ClaudeFile("11111111-1111-1111-1111-111111111111"), Line("older") + "\n", DateTime.UtcNow.AddDays(-5));
+        tree.WriteOld(tree.ClaudeFile("22222222-2222-2222-2222-222222222222"), Line("newer") + "\n", DateTime.UtcNow.AddDays(-3));
+        using var release = new ManualResetEventSlim();
+        var holding = new HoldingSink(sink, Line("newer"), () => { }, "never arrives", release);
+        await using var follower = Follower(holding);
+        await follower.StartAsync();
+        var first = follower.LoadAsync(1, CancellationToken.None);
+        await sink.WaitForRawAsync(Line("newer")); // The first page is reading.
+
+        using var gone = new CancellationTokenSource();
+        var second = follower.LoadAsync(1, gone.Token);
+        await gone.CancelAsync(); // The browser went away while it waited.
+        release.Set();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
+        Assert.Equal(1, (await first).Loaded);
+        Assert.Equal(1, follower.Remaining); // The second page was never read.
+    }
+
+    [Fact]
+    public async Task A_page_that_has_started_finishes_even_if_its_caller_goes_away()
+    {
+        tree.WriteOld(tree.ClaudeFile(ClaudeId), Line("old one") + "\n" + Line("old two") + "\n");
+        using var gone = new CancellationTokenSource();
+        var holding = new HoldingSink(sink, Line("old one"), () => gone.Cancel(), "never arrives", new ManualResetEventSlim(true));
+        await using var follower = Follower(holding);
+        await follower.StartAsync();
+
+        var page = await follower.LoadAsync(1, gone.Token);
+
+        Assert.Equal(1, page.Loaded);
+        Assert.Equal([Line("old one"), Line("old two")], sink.Raws); // Read in full, never half.
+    }
+
+    [Fact]
+    public async Task The_count_of_older_sessions_stays_consistent_while_pages_load()
+    {
+        for (var i = 0; i < 30; i++)
+        {
+            tree.WriteOld(tree.ClaudeFile($"{i:00000000}-1111-1111-1111-111111111111"), Line($"old {i}") + "\n", DateTime.UtcNow.AddDays(-2 - i));
+        }
+
+        await using var follower = Follower();
+        await follower.StartAsync();
+        var counts = new List<int>();
+        var loading = Task.WhenAll(Enumerable.Range(0, 30).Select(_ => follower.LoadAsync(1, CancellationToken.None)));
+        while (!loading.IsCompleted)
+        {
+            counts.Add(follower.Remaining);
+        }
+
+        await loading;
+        Assert.All(counts, count => Assert.InRange(count, 0, 30));
+        Assert.Equal(counts.OrderByDescending(c => c), counts); // Never goes back up.
+        Assert.Equal(0, follower.Remaining);
+    }
+
+    [Fact]
     public async Task A_loaded_older_session_follows_live_updates_like_a_recent_one()
     {
         var old = tree.ClaudeFile(ClaudeId);
@@ -337,8 +397,12 @@ public sealed class SessionLogFollowerTests : IDisposable
         Assert.Equal([Line("live"), Line("old one"), Line("live later"), Line("old two")], sink.Raws);
     }
 
-    /// <summary>Delivers to an inner sink; on one line it runs an action, then waits until another line arrives.</summary>
-    private sealed class HoldingSink(RecordingSink inner, string holdOn, Action meanwhile, string until) : ISessionEventSink
+    /// <summary>
+    /// Delivers to an inner sink; on one line it runs an action, then waits until another line arrives, or
+    /// <paramref name="release"/> is set, or 5 s.
+    /// </summary>
+    private sealed class HoldingSink(RecordingSink inner, string holdOn, Action meanwhile, string until, ManualResetEventSlim? release = null)
+        : ISessionEventSink
     {
         public void Receive(SessionEvent sessionEvent)
         {
@@ -346,7 +410,15 @@ public sealed class SessionLogFollowerTests : IDisposable
             if (sessionEvent.Raw == holdOn)
             {
                 meanwhile();
-                inner.WaitForRawAsync(until, TimeSpan.FromSeconds(5)).ContinueWith(_ => { }).Wait();
+                var arrived = inner.WaitForRawAsync(until, TimeSpan.FromSeconds(5)).ContinueWith(_ => { });
+                if (release is null)
+                {
+                    arrived.Wait();
+                }
+                else
+                {
+                    Task.WaitAny(arrived, Task.Run(() => release.Wait(TimeSpan.FromSeconds(5))));
+                }
             }
         }
 
