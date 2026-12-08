@@ -138,8 +138,18 @@ export function OverviewView({
     const terminal = terminalOf.get(card.id)
     return terminal ? { label: 'Open terminal', run: () => onOpen(terminal) } : { label: 'Details', run: () => onDetails(card.id) }
   }
+  const allCards = [...overview.needsYou, ...overview.groups.flatMap((g) => g.sessions)]
   const shownSession = details === null ? undefined : sessions.find((s) => s.id === details)
-  const shownCard = details === null ? undefined : [...overview.needsYou, ...overview.groups.flatMap((g) => g.sessions)].find((c) => c.id === details)
+  const shownCard = details === null ? undefined : allCards.find((c) => c.id === details)
+  // A terminal whose session is known can also show that session's details, while staying connected (Simon's test of
+  // 2026-12-08: "once in the terminal screen, I don't see how to come back to this screen").
+  const [detailsTabOf, setDetailsTabOf] = useState<string | null>(null)
+  const sessionOf = (terminalId: string) => {
+    const sessionId = terminals.find((t) => t.id === terminalId)?.sessionId
+    const session = sessionId ? sessions.find((s) => s.id === sessionId) : undefined
+    const card = sessionId ? allCards.find((c) => c.id === sessionId) : undefined
+    return session && card ? { session, card } : null
+  }
   return (
     <div className="flex h-dvh flex-col">
       <header className="flex flex-wrap items-center gap-4 border-b border-line bg-surface px-8 py-3.5">
@@ -215,12 +225,35 @@ export function OverviewView({
           </div>
         )}
 
-        {opened.map((id) => (
-          <div key={id} className="min-w-0 flex-1" hidden={id !== selected}>
-            <TerminalView id={id} title={terminalTitle(terminals.find((t) => t.id === id))} visible={id === selected} onEnded={() => onEnded(id)}
-              actions={<EndAgent terminalId={id} onEnded={onTerminalsChanged} />} />
-          </div>
-        ))}
+        {opened.map((id) => {
+          const known = sessionOf(id)
+          const onDetailsTab = known !== null && detailsTabOf === id
+          const tab = (label: string, active: boolean, choose: () => void) => (
+            <button type="button" role="tab" aria-selected={active} onClick={choose}
+              className={`border-b-2 px-3 py-2 text-[13px] font-semibold ${active ? 'border-accent text-text' : 'border-transparent text-muted hover:text-text'}`}>
+              {label}
+            </button>
+          )
+          return (
+            <div key={id} className="flex min-w-0 flex-1 flex-col" hidden={id !== selected}>
+              {known && (
+                <div role="tablist" aria-label="Terminal or details" className="flex shrink-0 gap-1 border-b border-line bg-surface px-4">
+                  {tab('Terminal', !onDetailsTab, () => setDetailsTabOf(null))}
+                  {tab('Details', onDetailsTab, () => setDetailsTabOf(id))}
+                </div>
+              )}
+              <div className="min-h-0 flex-1" hidden={onDetailsTab}>
+                <TerminalView id={id} title={terminalTitle(terminals.find((t) => t.id === id))} visible={id === selected && !onDetailsTab}
+                  onEnded={() => onEnded(id)} actions={<EndAgent terminalId={id} onEnded={onTerminalsChanged} />} />
+              </div>
+              {onDetailsTab && known && (
+                <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-6">
+                  <SessionDetails key={known.session.id} session={known.session} card={known.card} runningHere />
+                </div>
+              )}
+            </div>
+          )
+        })}
       </div>
     </div>
   )

@@ -61,7 +61,7 @@ export function SessionSidebar({ sidebar, current, onOverview, onChoose }: {
       {needsYou > 0 && heading('Needs you', 'text-attn')}
       {sidebar.needsYou.map((item) => choose(item, `${item.agent} in ${item.name}`))}
 
-      {sidebar.inSwitchboard.length > 0 && heading('In Switchboard')}
+      {sidebar.inSwitchboard.length > 0 && heading('Running here')}
       {sidebar.inSwitchboard.map((item) => choose(item, `${item.agent} in ${item.name}`))}
 
       {sidebar.projects.map((group) => (
