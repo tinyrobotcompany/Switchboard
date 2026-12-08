@@ -1,4 +1,4 @@
-import { AgentBadge } from './Cards'
+import { AgentBadge, StateMark } from './Cards'
 import type { Sidebar, SidebarItem } from './overview'
 
 /**
@@ -24,7 +24,7 @@ export function SessionSidebar({ sidebar, current, onOverview, onChoose }: {
       onClick={() => onChoose(item)}
       className={row}
     >
-      <StateMark state={item.state} />
+      <span className="mt-0.5"><StateMark state={item.state} /></span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="truncate font-semibold">{item.name}</span>
@@ -71,21 +71,5 @@ export function SessionSidebar({ sidebar, current, onOverview, onChoose }: {
         </div>
       ))}
     </nav>
-  )
-}
-
-/** Working, needs you, finished or idle, at a glance. */
-function StateMark({ state }: { state: SidebarItem['state'] }) {
-  return (
-    <span className="mt-0.5 flex size-[18px] shrink-0 items-center justify-center" aria-hidden="true">
-      {state === 'working' && <span className="size-3 rounded-full border-2 border-working/25 border-t-working" />}
-      {state === 'needsYou' && <span className="size-2.5 rounded-full bg-attn" />}
-      {state === 'finished' && (
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="text-ok">
-          <path d="M5 12.5l4.5 4.5L19 7.5" />
-        </svg>
-      )}
-      {state === 'idle' && <span className="size-2 rounded-full bg-muted/60" />}
-    </span>
   )
 }
