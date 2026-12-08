@@ -215,6 +215,19 @@ describe('the overview page', () => {
     vi.useRealTimers()
   })
 
+  test('a session Switchboard runs opens its terminal from its card', () => {
+    const onOpen = vi.fn()
+    const terminals = [{ id: 't1', agent: 'claudeCode' as const, projectDirectory: '/p/Weather_Station', startedAt: '2026-12-04T11:00:00Z', sessionId: 'w' }]
+    render(<OverviewView overview={buildOverview(sessions, now)} status="live" terminals={terminals} onOpen={onOpen} />)
+
+    const card = within(screen.getByRole('region', { name: 'Weather_Station' })).getByRole('article')
+    fireEvent.click(within(card).getByRole('button', { name: 'Open terminal' }))
+
+    expect(onOpen).toHaveBeenCalledWith('t1')
+    const elsewhere = within(screen.getByRole('region', { name: 'Needs you · 1' })).getByRole('article')
+    expect(within(elsewhere).queryByRole('button', { name: 'Open terminal' })).toBeNull() // Runs outside Switchboard.
+  })
+
   test('without terminals there is no terminal section', () => {
     render(<OverviewView overview={buildOverview([], now)} status="live" />)
 
