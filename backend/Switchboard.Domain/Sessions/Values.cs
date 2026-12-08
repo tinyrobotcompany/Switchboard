@@ -2,6 +2,9 @@ namespace Switchboard.Domain.Sessions;
 
 public sealed record LastMessage(MessageRole Role, string Text);
 
+/// <summary>One message of a session's recent conversation, with when it was written when the log says (issue #39).</summary>
+public sealed record RecentMessage(MessageRole Role, string Text, DateTimeOffset? At);
+
 public sealed record CurrentTool(string Name, string Summary);
 
 public sealed record Attention(AttentionKind Kind, string? Detail);

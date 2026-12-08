@@ -8,7 +8,7 @@ import type { Card } from '../app/_overview/overview'
 
 const card = (state: Card['state']): Card => ({
   id: 's', project: 'Voxa', agent: 'Codex', branch: 'main', state, stateLabel: state, attentionDetail: null,
-  activity: 'Bash: dotnet test', lastMessage: '', tokens: '1k tokens', age: '2s ago', lastActivityAt: 0,
+  activity: 'Bash: dotnet test', lastMessage: '', tokens: '1k tokens', age: '2s ago', lastActivityAt: 0, recentlyActive: true,
 })
 
 /** Every animation is motion-safe, so it stops when the system asks to reduce motion. */
