@@ -258,13 +258,15 @@ describe('the overview page', () => {
     const details = screen.getByRole('region', { name: 'Voxa' })
     expect(within(details).getAllByText('Permission requested').length).toBeGreaterThan(0)
     expect(within(details).getByText('dotnet test backend/Voxa.sln')).toBeDefined()
-    expect(within(details).getByText(/close it there first/)).toBeDefined()
+    expect(within(details).getByText(/close it there first/i)).toBeDefined()
     expect(screen.queryByRole('main')).toBeNull() // The overview is hidden behind the details.
 
+    fireEvent.click(within(details).getByRole('button', { name: "I've closed it" })) // Voxa was active seconds ago.
     fireEvent.click(within(details).getByRole('button', { name: 'Continue in terminal' }))
 
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith('new-1'))
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ resume: 'v' })
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')
+    expect(JSON.parse(post?.[1].body)).toEqual({ resume: 'v' })
   })
 
   test('the last message is shown as formatted text, with links opening a new tab', () => {
@@ -297,11 +299,104 @@ describe('the overview page', () => {
     expect(screen.getByTestId('terminal t1').dataset.visible).toBe('true')
   })
 
+  test('a session active in the last 10 minutes cannot be continued until Simon says it is closed elsewhere', () => {
+    render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="v" />)
+    const details = screen.getByRole('region', { name: 'Voxa' })
+    const continueButton = within(details).getByRole('button', { name: 'Continue in terminal' })
+
+    expect(continueButton).toHaveProperty('disabled', true)
+    expect(within(details).getByText('Still active in another terminal (last activity 8s ago). Close it there first.')).toBeDefined()
+
+    fireEvent.click(within(details).getByRole('button', { name: "I've closed it" }))
+
+    expect(continueButton).toHaveProperty('disabled', false)
+  })
+
+  test('the guard comes back when the session is active again, or for another session', () => {
+    const { rerender } = render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="v" />)
+    fireEvent.click(screen.getByRole('button', { name: "I've closed it" }))
+    expect(screen.queryByRole('button', { name: "I've closed it" })).toBeNull()
+
+    const active = sessions.map((x) => (x.id === 'v' ? { ...x, lastActivityAt: '2026-12-04T11:59:58Z' } : x))
+    rerender(<OverviewView overview={buildOverview(active, now)} sessions={active} status="live" details="v" />)
+    expect(screen.getByRole('button', { name: 'Continue in terminal' })).toHaveProperty('disabled', true) // It ran again.
+
+    rerender(<OverviewView overview={buildOverview(active, now)} sessions={active} status="live" details="w" />)
+    expect(screen.getByRole('button', { name: "I've closed it" })).toBeDefined() // Another session asks again.
+  })
+
+  test('a session quiet for longer can be continued at once', () => {
+    const quiet = sessions.map((x) => (x.id === 'v' ? { ...x, lastActivityAt: '2026-12-04T11:30:00Z' } : x))
+    render(<OverviewView overview={buildOverview(quiet, now)} sessions={quiet} status="live" details="v" />)
+
+    expect(screen.getByRole('button', { name: 'Continue in terminal' })).toHaveProperty('disabled', false)
+    expect(screen.queryByRole('button', { name: "I've closed it" })).toBeNull()
+  })
+
+  test('the details show the recent conversation, formatted, and read it again when the session changes', async () => {
+    const fetchMock = vi.fn((url: string) => Promise.resolve(url === '/api/sessions/v/messages'
+      ? { ok: true, json: () => Promise.resolve([
+          { role: 'user', text: 'Retry the upload', at: '2026-12-04T11:58:00Z' },
+          { role: 'assistant', text: 'Added a **failing test** first.', at: '2026-12-04T11:59:00Z' },
+        ]) }
+      : { ok: false, status: 404, json: () => Promise.resolve({}) }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { rerender } = render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="v" />)
+
+    const conversation = await screen.findByRole('list', { name: 'Recent conversation' })
+    const messages = within(conversation).getAllByRole('listitem')
+    expect(messages.map((m) => within(m).getByText(/^(You|Codex)$/).textContent)).toEqual(['You', 'Codex'])
+    expect(within(messages[1]).getByText('failing test').tagName).toBe('STRONG')
+
+    const later = sessions.map((x) => (x.id === 'v' ? { ...x, lastActivityAt: '2026-12-04T11:59:59Z' } : x))
+    rerender(<OverviewView overview={buildOverview(later, now)} sessions={later} status="live" details="v" />)
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => url === '/api/sessions/v/messages')).toHaveLength(2))
+  })
+
+  test('a new message without a time also refreshes the conversation', async () => {
+    const fetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve([]) }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { rerender } = render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="v" />)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+    const untimed = sessions.map((x) => (x.id === 'v' ? { ...x, lastMessage: { role: 'assistant' as const, text: 'A line without a time' } } : x))
+    rerender(<OverviewView overview={buildOverview(untimed, now)} sessions={untimed} status="live" details="v" />)
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+  })
+
+  test('every update of the session reads the conversation again, even one that looks the same', async () => {
+    const fetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve([]) }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { rerender } = render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="v" />)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+    const repeated = sessions.map((x) => (x.id === 'v' ? { ...x } : x)) // A new update with the same visible fields.
+    rerender(<OverviewView overview={buildOverview(repeated, now)} sessions={repeated} status="live" details="v" />)
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+  })
+
+  test('switching sessions never shows the previous session\'s conversation', async () => {
+    let answerW: (value: unknown) => void = () => {}
+    vi.stubGlobal('fetch', vi.fn((url: string) => url === '/api/sessions/v/messages'
+      ? Promise.resolve({ ok: true, json: () => Promise.resolve([{ role: 'user', text: 'Voxa secret plan', at: null }]) })
+      : new Promise((resolve) => { answerW = resolve })))
+    const { rerender } = render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="v" />)
+    await screen.findByText('Voxa secret plan')
+
+    rerender(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="w" />)
+
+    expect(screen.queryByText('Voxa secret plan')).toBeNull() // Not even while Weather_Station's is still loading.
+    answerW({ ok: true, json: () => Promise.resolve([]) })
+  })
+
   test('a continue that fails says why and starts nothing', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404, json: () => Promise.resolve({ error: 'Switchboard does not show that session.' }) }))
     const onStarted = vi.fn()
     render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="v" onStarted={onStarted} />)
 
+    fireEvent.click(screen.getByRole('button', { name: "I've closed it" }))
     fireEvent.click(screen.getByRole('button', { name: 'Continue in terminal' }))
 
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Switchboard does not show that session.'))

@@ -229,3 +229,13 @@ describe('earlier sessions (issue #72)', () => {
     expect(buildSidebar(overview, []).earlier.map((i) => [i.id, i.name])).toEqual([['two-days', 'Tempo'], ['week', 'Voxa']])
   })
 })
+
+describe('recent activity (issue #100)', () => {
+  test.each([
+    ['9 minutes ago', '2026-12-04T11:51:00Z', true],
+    ['11 minutes ago', '2026-12-04T11:49:00Z', false],
+    ['never', null, false],
+  ])('a session last active %s is recently active: %s', (_, lastActivityAt, expected) => {
+    expect(cardFor(session({ id: 's', lastActivityAt }), now).recentlyActive).toBe(expected)
+  })
+})
