@@ -2,20 +2,39 @@
 
 [![CI](https://github.com/tinyrobotcompany/Switchboard/actions/workflows/ci.yaml/badge.svg?branch=main&event=push)](https://github.com/tinyrobotcompany/Switchboard/actions/workflows/ci.yaml?query=branch%3Amain)
 [![Security Audit](https://github.com/tinyrobotcompany/Switchboard/actions/workflows/security-audit.yaml/badge.svg?branch=main&event=push)](https://github.com/tinyrobotcompany/Switchboard/actions/workflows/security-audit.yaml?query=branch%3Amain)
+[![Codex Review](https://github.com/tinyrobotcompany/Switchboard/actions/workflows/codex-pr-review.yaml/badge.svg)](https://github.com/tinyrobotcompany/Switchboard/actions/workflows/codex-pr-review.yaml)
 [![Release](https://github.com/tinyrobotcompany/Switchboard/actions/workflows/release.yml/badge.svg)](https://github.com/tinyrobotcompany/Switchboard/actions/workflows/release.yml)
 [![Latest release](https://img.shields.io/github/v/release/tinyrobotcompany/Switchboard?sort=semver)](https://github.com/tinyrobotcompany/Switchboard/releases)
+[![.NET](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)](docs/adr/0006-dotnet-backend-and-nextjs-ui.md)
+[![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)](frontend/package.json)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](frontend/tsconfig.json)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D26-339933?logo=nodedotjs&logoColor=white)](package.json)
+[![Platform](https://img.shields.io/badge/platform-macOS-lightgrey?logo=apple)](#one-time-setup-per-clone)
 [![Coverage gate](https://img.shields.io/badge/unit%20coverage%20gate-80%25-informational)](scripts/test.sh)
 [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-fe5196?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org)
 [![Dependabot](https://img.shields.io/badge/Dependabot-enabled-025e8c?logo=dependabot)](.github/dependabot.yml)
 [![Licence](https://img.shields.io/github/license/tinyrobotcompany/Switchboard)](LICENSE)
 
-A local web dashboard for following and driving several coding agents at once: Claude Code and
-Codex sessions, their workflow sub-agents, and the points where they wait for you. It runs on your
-own Mac and listens on `127.0.0.1` only.
+A local web dashboard for following and driving several coding agents at once: your Claude Code and
+Codex sessions, and the points where they wait for you. It runs on your own Mac and listens on
+`127.0.0.1` only.
 
-> **Status:** watch slice in progress (gate G2): the overview shows your live sessions. What Switchboard must do is in [`docs/PRD.md`](docs/PRD.md), how it is
-> built in [`docs/adr/`](docs/adr/), and the work in the
+## What it does
+
+- **Every session on one screen:** Claude Code and Codex sessions from the last 24 hours, grouped by the Git
+  repository of their latest command (worktrees under their main repository), with those that need you first.
+  Working sessions move; sessions that wait for you pulse.
+- **Agents in the browser:** "New agent" starts Claude Code or Codex in its own terminal, which you use live in the
+  page. Switching away keeps it running; "End agent" ends it.
+- **Continue any session here:** a session running elsewhere shows its details (formatted), and "Continue in
+  terminal" resumes it in a terminal of Switchboard's own.
+
+> **Status:** watch and control slices built; Simon's acceptance runs are under way. Next: older sessions on
+> demand ([#72](https://github.com/tinyrobotcompany/Switchboard/issues/72)), session detail with the recent
+> conversation ([#39](https://github.com/tinyrobotcompany/Switchboard/issues/39)), then alerts when an agent needs
+> you ([#14](https://github.com/tinyrobotcompany/Switchboard/issues/14)). macOS only for now
+> ([#102](https://github.com/tinyrobotcompany/Switchboard/issues/102)). What Switchboard must do is in
+> [`docs/PRD.md`](docs/PRD.md), how it is built in [`docs/adr/`](docs/adr/), and the work in the
 > [Switchboard project](https://github.com/orgs/tinyrobotcompany/projects/2).
 
 ## One-time setup (per clone)
@@ -161,15 +180,18 @@ Environments.
 |---|---|
 | Hook and `scripts/test.sh` | Active once `setup-hooks.sh` has run. Proven by `git-hook.test.sh` |
 | PR checks, CI, security audit | Active. All green on #1 (head `c16a4e5`). PR runs are cancelled when superseded; `main` runs never are |
-| Codex review | Installed on `main` with `OPENAI_API_KEY` set. Live review is unverified until the next PR runs. Dependabot PRs also need `OPENAI_API_KEY` as a Dependabot secret |
-| Ruleset on `main` | Active ("Switchboard required checks"), read back from `GET /rules/branches/main`: the five required checks (strict), pull request with 0 approvals, no deletion, no force push, no bypass actors. This is the branch protection; classic protection rules are not used alongside it |
-| Releases | Active. `v0.0.1` tagged the #1 merge commit and `v0.0.2` the #2 merge commit, each with its changeset note as the release body |
+| Codex review | Active: every push to a PR is reviewed on its head commit (live since the bootstrap PRs). Dependabot PRs also need `OPENAI_API_KEY` as a Dependabot secret |
+| Ruleset on `main` | Active ("Switchboard required checks"), read back on 2026-12-08 from `GET /rules/branches/main`: the five required checks (strict), pull request with 0 approvals, no deletion, no force push, no bypass actors. This is the branch protection; classic protection rules are not used alongside it |
+| Releases | Active. Each merge to `main` with changesets is tagged and released with their notes as the body; latest [v0.18.2](https://github.com/tinyrobotcompany/Switchboard/releases/latest) |
 
 ## Troubleshooting
 
 - **Hook does nothing:** run `sh scripts/setup-hooks.sh` and check `git config core.hooksPath`.
 - **"discovered zero tests":** a selected suite found no tests. Add tests, never an empty suite.
-- **Coverage below 80%:** add unit tests for the uncovered lines Node lists. Never exclude files.
+- **Coverage below 80%:** add unit tests for the uncovered lines coverlet (backend) or Vitest (frontend) lists.
+  Never exclude files.
+- **"The tmux server on socket 'switchboard' was not started by Switchboard":** a server started by hand holds
+  the socket. Stop it with `tmux -L switchboard kill-server` (this ends its sessions), then start again.
 - **Secret scan cannot build gitleaks:** install Go, then rerun. The build cache lives in `.artifacts/tools/`.
 - **Codex Review red:** open that run's log and find the failing step. Fix the cause offline. Don't
   rerun the paid review to get another attempt.
