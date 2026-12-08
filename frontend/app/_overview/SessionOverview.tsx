@@ -7,6 +7,7 @@ import { NeedsYouCard, SessionCard, type CardAction } from './Cards'
 import { buildOverview, buildSidebar, type Card, type Overview as OverviewData } from './overview'
 import { EndAgent } from './EndAgent'
 import { NewAgent } from './NewAgent'
+import { loadOlderPage, olderRemaining as readOlderRemaining } from './older'
 import { SessionDetails } from './SessionDetails'
 import { SessionSidebar } from './SessionSidebar'
 import { loadTerminals, type OwnedTerminal } from './terminals'
@@ -35,6 +36,8 @@ export default function SessionOverview() {
   const [opened, setOpened] = useState<string[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [details, setDetails] = useState<string | null>(null)
+  const [olderRemaining, setOlderRemaining] = useState(0)
+  const [loadingOlder, setLoadingOlder] = useState(false)
   const mounted = useRef(false)
   const refreshTerminals = useCallback(() => {
     loadTerminals().then((list) => {
@@ -58,6 +61,9 @@ export default function SessionOverview() {
       // Terminals start and end while the page is open, so the list is read again every few seconds.
       refreshTerminals()
       terminalPoll = setInterval(refreshTerminals, TerminalRefreshMs)
+      readOlderRemaining().then((count) => {
+        if (mounted.current) setOlderRemaining(count)
+      })
     })
     const clock = setInterval(() => setNow(new Date()), 1000) // Keeps the ages current.
     return () => {
@@ -73,6 +79,15 @@ export default function SessionOverview() {
     if (id !== null) setOpened((current) => (current.includes(id) ? current : [...current, id]))
     setSelected(id)
     setDetails(null)
+  }, [])
+  // A page of older sessions: they arrive over the event stream; only the count left is kept here (issue #72).
+  const loadOlder = useCallback(() => {
+    setLoadingOlder(true)
+    loadOlderPage().then((remaining) => {
+      if (!mounted.current) return
+      setLoadingOlder(false)
+      if (remaining !== null) setOlderRemaining(remaining)
+    })
   }, [])
   const showDetails = useCallback((id: string) => {
     setSelected(null)
@@ -101,6 +116,9 @@ export default function SessionOverview() {
       details={details}
       onOpen={open}
       onDetails={showDetails}
+      olderRemaining={olderRemaining}
+      loadingOlder={loadingOlder}
+      onLoadOlder={loadOlder}
       onStarted={started}
       onEnded={ended}
     />
@@ -109,7 +127,8 @@ export default function SessionOverview() {
 
 export function OverviewView({
   overview, sessions = [], status, terminals = [], onTerminalsChanged = () => {}, opened = [], selected = null, details = null,
-  onOpen = () => {}, onDetails = () => {}, onStarted = onOpen, onEnded = () => {},
+  onOpen = () => {}, onDetails = () => {}, onStarted = onOpen, onEnded = () => {}, olderRemaining = 0, loadingOlder = false,
+  onLoadOlder = () => {},
 }: {
   overview: OverviewData
   /** The sessions as read, for the details of one. */
@@ -127,6 +146,10 @@ export function OverviewView({
   onDetails?: (id: string) => void
   onStarted?: (id: string) => void
   onEnded?: (id: string) => void
+  /** How many sessions older than the server's start-up window are not loaded yet. */
+  olderRemaining?: number
+  loadingOlder?: boolean
+  onLoadOlder?: () => void
 }) {
   // Folders Simon worked in recently: those of the sessions on screen, then those of the terminals.
   const recentProjects = [...new Set([...overview.groups.map((g) => g.path), ...terminals.map((t) => t.projectDirectory)])].filter(Boolean)
@@ -138,7 +161,7 @@ export function OverviewView({
     const terminal = terminalOf.get(card.id)
     return terminal ? { label: 'Open terminal', run: () => onOpen(terminal) } : { label: 'Details', run: () => onDetails(card.id) }
   }
-  const allCards = [...overview.needsYou, ...overview.groups.flatMap((g) => g.sessions)]
+  const allCards = [...overview.needsYou, ...overview.groups.flatMap((g) => g.sessions), ...overview.earlier]
   const shownSession = details === null ? undefined : sessions.find((s) => s.id === details)
   const shownCard = details === null ? undefined : allCards.find((c) => c.id === details)
   // A terminal whose session is known can also show that session's details, while staying connected (Simon's test of
@@ -173,6 +196,9 @@ export function OverviewView({
           current={selected ?? details}
           onOverview={() => onOpen(null)}
           onChoose={(item) => (item.terminalId ? onOpen(item.terminalId) : onDetails(item.id))}
+          olderRemaining={olderRemaining}
+          loadingOlder={loadingOlder}
+          onLoadOlder={onLoadOlder}
         />
 
         <div className="min-w-0 flex-1 overflow-y-auto" hidden={selected !== null || details !== null}>

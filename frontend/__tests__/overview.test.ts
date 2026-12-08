@@ -153,7 +153,7 @@ describe('buildOverview', () => {
   })
 
   test('no sessions gives an empty overview', () => {
-    expect(buildOverview([], now)).toEqual({ needsYou: [], groups: [] })
+    expect(buildOverview([], now)).toEqual({ needsYou: [], groups: [], earlier: [] })
   })
 })
 
@@ -204,5 +204,28 @@ describe('buildSidebar', () => {
     expect(sidebar.inSwitchboard).toEqual([
       { id: 't1', name: 'Weather', agent: 'Claude Code', label: 'Starting…', age: '', state: 'working', terminalId: 't1' },
     ])
+  })
+})
+
+describe('earlier sessions (issue #72)', () => {
+  test('a session quiet for more than 24 hours is earlier, unless it needs Simon', () => {
+    const overview = buildOverview([
+      session({ id: 'today', lastActivityAt: '2026-12-04T09:00:00Z' }),
+      session({ id: 'two-days', lastActivityAt: '2026-12-02T09:00:00Z' }),
+      session({ id: 'old-but-waiting', lastActivityAt: '2026-12-01T09:00:00Z', needsAttention: true, attention: { kind: 'questionToSimon', detail: null } }),
+    ], now)
+
+    expect(overview.groups.flatMap((g) => g.sessions.map((c) => c.id))).toEqual(['today'])
+    expect(overview.earlier.map((c) => c.id)).toEqual(['two-days'])
+    expect(overview.needsYou.map((c) => c.id)).toEqual(['old-but-waiting'])
+  })
+
+  test('the sidebar lists earlier sessions by project name, newest first', () => {
+    const overview = buildOverview([
+      session({ id: 'week', projectDirectory: '/p/Voxa', lastActivityAt: '2026-11-27T09:00:00Z' }),
+      session({ id: 'two-days', projectDirectory: '/p/Tempo', lastActivityAt: '2026-12-02T09:00:00Z' }),
+    ], now)
+
+    expect(buildSidebar(overview, []).earlier.map((i) => [i.id, i.name])).toEqual([['two-days', 'Tempo'], ['week', 'Voxa']])
   })
 })

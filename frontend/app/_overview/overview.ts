@@ -29,7 +29,12 @@ export interface ProjectGroup {
 export interface Overview {
   needsYou: Card[]
   groups: ProjectGroup[]
+  /** Sessions quiet for more than a day, loaded on request (issue #72): the sidebar's Earlier section. */
+  earlier: Card[]
 }
+
+/** How long a session stays in the overview after its last activity; older ones are Earlier. */
+const RecentMs = 24 * 60 * 60 * 1000
 
 const attentionLabels: Record<WaitingKind, string> = {
   permissionPrompt: 'Permission requested',
@@ -111,11 +116,17 @@ const mostRecentFirst = (a: Card, b: Card) => b.lastActivityAt - a.lastActivityA
 
 export function buildOverview(sessions: SessionSnapshot[], now: Date): Overview {
   const needsYou: Card[] = []
+  const earlier: Card[] = []
   const byProject = new Map<string, ProjectGroup>()
   for (const session of sessions) {
     const card = cardFor(session, now)
     if (card.state === 'needsYou') {
       needsYou.push(card)
+      continue
+    }
+
+    if (card.lastActivityAt > 0 && now.getTime() - card.lastActivityAt > RecentMs) {
+      earlier.push(card) // Still waiting for Simon is never Earlier: it stays in Needs you.
       continue
     }
 
@@ -130,7 +141,8 @@ export function buildOverview(sessions: SessionSnapshot[], now: Date): Overview 
   groups.sort((a, b) => mostRecentFirst(a.sessions[0], b.sessions[0]))
   // Longest waiting first: the oldest last activity has waited longest.
   needsYou.sort((a, b) => a.lastActivityAt - b.lastActivityAt)
-  return { needsYou, groups }
+  earlier.sort(mostRecentFirst)
+  return { needsYou, groups, earlier }
 }
 
 function projectName(path: string): string {
@@ -154,6 +166,8 @@ export interface Sidebar {
   needsYou: SidebarItem[]
   inSwitchboard: SidebarItem[]
   projects: { project: string; path: string; items: SidebarItem[] }[]
+  /** Sessions quiet for more than a day, newest first, by project name. */
+  earlier: SidebarItem[]
 }
 
 const agentNames: Record<OwnedTerminal['agent'], string> = { claudeCode: 'Claude Code', codex: 'Codex' }
@@ -164,7 +178,7 @@ const agentNames: Record<OwnedTerminal['agent'], string> = { claudeCode: 'Claude
  */
 export function buildSidebar(overview: Overview, terminals: OwnedTerminal[]): Sidebar {
   const terminalOf = new Map(terminals.flatMap((t) => (t.sessionId ? [[t.sessionId, t.id] as const] : [])))
-  const cards = new Map(overview.groups.flatMap((g) => g.sessions).map((c) => [c.id, c]))
+  const cards = new Map([...overview.groups.flatMap((g) => g.sessions), ...overview.earlier].map((c) => [c.id, c]))
   const item = (card: Card, name: string): SidebarItem => ({
     id: card.id,
     name,
@@ -190,6 +204,7 @@ export function buildSidebar(overview: Overview, terminals: OwnedTerminal[]): Si
     projects: overview.groups
       .map((g) => ({ project: g.project, path: g.path, items: g.sessions.filter((c) => !shown.has(c.id)).map((c) => item(c, c.branch)) }))
       .filter((g) => g.items.length > 0),
+    earlier: overview.earlier.filter((c) => !shown.has(c.id)).map((c) => item(c, c.project)),
   }
 }
 

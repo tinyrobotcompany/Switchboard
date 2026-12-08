@@ -6,12 +6,16 @@ import type { Sidebar, SidebarItem } from './overview'
  * those Switchboard runs, then the rest by project. A session Switchboard runs opens its live terminal; any other opens
  * its details. Each choice is one click away.
  */
-export function SessionSidebar({ sidebar, current, onOverview, onChoose }: {
+export function SessionSidebar({ sidebar, current, onOverview, onChoose, olderRemaining = 0, loadingOlder = false, onLoadOlder = () => {} }: {
   sidebar: Sidebar
   /** The terminal or session shown, or null for the overview. */
   current: string | null
   onOverview: () => void
   onChoose: (item: SidebarItem) => void
+  /** Sessions older than the server's start-up window not loaded yet (issue #72). */
+  olderRemaining?: number
+  loadingOlder?: boolean
+  onLoadOlder?: () => void
 }) {
   const needsYou = sidebar.needsYou.length
   const row = 'flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-raised aria-[current=page]:bg-raised aria-[current=page]:shadow-[inset_2px_0_0_var(--accent)]'
@@ -70,6 +74,15 @@ export function SessionSidebar({ sidebar, current, onOverview, onChoose }: {
           {group.items.map((item) => choose(item, `${item.agent} on ${item.name} in ${group.project}`))}
         </div>
       ))}
+
+      {(sidebar.earlier.length > 0 || olderRemaining > 0) && heading('Earlier')}
+      {sidebar.earlier.map((item) => choose(item, `${item.agent} in ${item.name}`))}
+      {olderRemaining > 0 && (
+        <button type="button" onClick={onLoadOlder} disabled={loadingOlder}
+          className="mt-1 rounded-lg px-2.5 py-2 text-left text-[12px] font-semibold text-accent hover:bg-raised disabled:opacity-50">
+          {loadingOlder ? 'Loading…' : `Load older sessions (${olderRemaining} more)`}
+        </button>
+      )}
     </nav>
   )
 }
