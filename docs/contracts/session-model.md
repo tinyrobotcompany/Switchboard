@@ -77,3 +77,13 @@ a payload type has no sample.
   `snapshot`.
 - **Freshness:** a line written to a log reaches the stream within 1 s at the 95th percentile
   (`EventStreamTests`).
+
+## Older sessions (SWB-038, #72)
+
+At start-up Switchboard reads only the logs written in the last 24 hours (PRD start-up target). Older ones load
+when Simon asks, newest first, a page at a time. Both need the session cookie; the `POST` also needs
+Switchboard's own `Origin` (ADR-0004).
+
+- `GET /api/sessions/older` → `{"remaining": 37}`: how many older sessions are not loaded yet.
+- `POST /api/sessions/older` → `{"loaded": 20, "remaining": 17}`: loads the next 20. Each loaded session then
+  arrives on `/api/events` as a `session` message and follows live updates like a recent one.
