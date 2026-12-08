@@ -20,6 +20,10 @@ export function SessionDetails({ session, card, onStarted = () => {}, runningHer
 }) {
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Two programs on one conversation get in each other's way (Simon's test of 2026-12-08), so a session active in
+  // the last 10 minutes is continued only once Simon says it is closed where it runs (issue #100).
+  const [closedElsewhere, setClosedElsewhere] = useState(false)
+  const blocked = card.recentlyActive && !closedElsewhere
   const command = session.kind === 'codex' ? 'codex resume' : 'claude --resume'
 
   async function continueHere() {
@@ -59,12 +63,21 @@ export function SessionDetails({ session, card, onStarted = () => {}, runningHer
             folder this session was started in. It then appears under Running here.
           </span>
         </div>
-        <button type="button" onClick={continueHere} disabled={starting} className="rounded-lg bg-accent px-4 py-2.5 font-semibold text-bg disabled:opacity-50">
+        <button type="button" onClick={continueHere} disabled={starting || blocked} className="rounded-lg bg-accent px-4 py-2.5 font-semibold text-bg disabled:opacity-50">
           {starting ? 'Starting…' : 'Continue in terminal'}
         </button>
-        <p className="m-0 basis-full rounded-lg bg-attn-tint px-3 py-2.5 text-[13px] text-attn">
-          If it is still open in another terminal, close it there first: two programs on one conversation get in each other&apos;s way.
-        </p>
+        {blocked ? (
+          <div className="flex basis-full flex-wrap items-center gap-3 rounded-lg bg-attn-tint px-3 py-2.5 text-[13px] text-attn">
+            <span className="flex-1">Still active in another terminal (last activity {card.age}). Close it there first.</span>
+            <button type="button" onClick={() => setClosedElsewhere(true)} className="rounded-lg border border-attn px-3 py-1 font-semibold">
+              I&apos;ve closed it
+            </button>
+          </div>
+        ) : (
+          <p className="m-0 basis-full rounded-lg bg-attn-tint px-3 py-2.5 text-[13px] text-attn">
+            If it is still open in another terminal, close it there first: two programs on one conversation get in each other&apos;s way.
+          </p>
+        )}
         {error && <p role="alert" className="m-0 basis-full text-[13px] text-attn">{error}</p>}
       </div>
       )}

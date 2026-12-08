@@ -258,9 +258,10 @@ describe('the overview page', () => {
     const details = screen.getByRole('region', { name: 'Voxa' })
     expect(within(details).getAllByText('Permission requested').length).toBeGreaterThan(0)
     expect(within(details).getByText('dotnet test backend/Voxa.sln')).toBeDefined()
-    expect(within(details).getByText(/close it there first/)).toBeDefined()
+    expect(within(details).getByText(/close it there first/i)).toBeDefined()
     expect(screen.queryByRole('main')).toBeNull() // The overview is hidden behind the details.
 
+    fireEvent.click(within(details).getByRole('button', { name: "I've closed it" })) // Voxa was active seconds ago.
     fireEvent.click(within(details).getByRole('button', { name: 'Continue in terminal' }))
 
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith('new-1'))
@@ -297,11 +298,33 @@ describe('the overview page', () => {
     expect(screen.getByTestId('terminal t1').dataset.visible).toBe('true')
   })
 
+  test('a session active in the last 10 minutes cannot be continued until Simon says it is closed elsewhere', () => {
+    render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="v" />)
+    const details = screen.getByRole('region', { name: 'Voxa' })
+    const continueButton = within(details).getByRole('button', { name: 'Continue in terminal' })
+
+    expect(continueButton).toHaveProperty('disabled', true)
+    expect(within(details).getByText('Still active in another terminal (last activity 8s ago). Close it there first.')).toBeDefined()
+
+    fireEvent.click(within(details).getByRole('button', { name: "I've closed it" }))
+
+    expect(continueButton).toHaveProperty('disabled', false)
+  })
+
+  test('a session quiet for longer can be continued at once', () => {
+    const quiet = sessions.map((x) => (x.id === 'v' ? { ...x, lastActivityAt: '2026-12-04T11:30:00Z' } : x))
+    render(<OverviewView overview={buildOverview(quiet, now)} sessions={quiet} status="live" details="v" />)
+
+    expect(screen.getByRole('button', { name: 'Continue in terminal' })).toHaveProperty('disabled', false)
+    expect(screen.queryByRole('button', { name: "I've closed it" })).toBeNull()
+  })
+
   test('a continue that fails says why and starts nothing', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404, json: () => Promise.resolve({ error: 'Switchboard does not show that session.' }) }))
     const onStarted = vi.fn()
     render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="v" onStarted={onStarted} />)
 
+    fireEvent.click(screen.getByRole('button', { name: "I've closed it" }))
     fireEvent.click(screen.getByRole('button', { name: 'Continue in terminal' }))
 
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Switchboard does not show that session.'))
