@@ -9,6 +9,16 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
 
+  <!-- The Macs the release package is built for (scripts/package.sh), so the lock files list their runtime packages
+       and a release publishes in locked mode with exactly the reviewed dependencies. -->
+  <PropertyGroup Condition="!$(MSBuildProjectName.EndsWith('.Tests'))">
+    <RuntimeIdentifiers>osx-arm64;osx-x64</RuntimeIdentifiers>
+    <!-- scripts/package.sh asks for single-file publishing on the publish command only: set here, restore would add the
+         building machine's runtime (linux-x64 on CI) to the lock files. Its analyzer would bring an SDK-versioned
+         package (Microsoft.NET.ILLink.Tasks) that differs between SDK patches; the package is checked by running it. -->
+    <EnableSingleFileAnalyzer>false</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
   <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
