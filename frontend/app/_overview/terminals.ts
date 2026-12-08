@@ -5,6 +5,8 @@ export interface OwnedTerminal {
   agent: 'claudeCode' | 'codex'
   projectDirectory: string
   startedAt: string
+  /** The session the terminal runs, when known, so its card can open it. */
+  sessionId?: string | null
 }
 
 /** The terminals Switchboard started; none when the list cannot be read. */

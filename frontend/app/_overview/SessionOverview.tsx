@@ -112,6 +112,12 @@ export function OverviewView({
   // Folders Simon worked in recently: those of the sessions on screen, then those of the terminals.
   const recentProjects = [...new Set([...overview.groups.map((g) => g.path), ...terminals.map((t) => t.projectDirectory)])].filter(Boolean)
   const empty = overview.needsYou.length === 0 && overview.groups.length === 0
+  // A session Switchboard runs opens its terminal from its card (Simon's test of 2026-12-07, point 3).
+  const terminalOf = new Map(terminals.flatMap((t) => (t.sessionId ? [[t.sessionId, t.id] as const] : [])))
+  const opener = (card: Card) => {
+    const terminal = terminalOf.get(card.id)
+    return terminal ? () => onOpen(terminal) : undefined
+  }
   return (
     <div className="flex h-dvh flex-col">
       <header className="flex flex-wrap items-center gap-4 border-b border-line bg-surface px-8 py-3.5">
@@ -152,7 +158,7 @@ export function OverviewView({
                   Needs you · {overview.needsYou.length}
                 </h2>
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  {overview.needsYou.map((card) => <NeedsYouCard key={card.id} card={card} />)}
+                  {overview.needsYou.map((card) => <NeedsYouCard key={card.id} card={card} onOpen={opener(card)} />)}
                 </div>
               </section>
             )}
@@ -168,7 +174,7 @@ export function OverviewView({
                     <span className="font-mono text-xs text-muted">{group.path}</span>
                   </div>
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                    {group.sessions.map((card) => <SessionCard key={card.id} card={card} />)}
+                    {group.sessions.map((card) => <SessionCard key={card.id} card={card} onOpen={opener(card)} />)}
                   </div>
                 </section>
               )
@@ -244,7 +250,7 @@ function AgentBadge({ agent }: { agent: string }) {
   return <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${colours}`}>{agent}</span>
 }
 
-function NeedsYouCard({ card }: { card: Card }) {
+function NeedsYouCard({ card, onOpen }: { card: Card; onOpen?: () => void }) {
   return (
     <article className="flex flex-col gap-3 rounded-xl border border-attn bg-surface px-5 py-[18px] shadow-[0_0_0_3px_var(--attn-tint)]">
       <div className="flex flex-wrap items-center gap-2">
@@ -263,12 +269,12 @@ function NeedsYouCard({ card }: { card: Card }) {
         <pre className="m-0 whitespace-pre-wrap rounded-lg bg-bg px-3 py-2.5 font-mono text-[12.5px]">{card.attentionDetail}</pre>
       )}
       {card.lastMessage && <p className="m-0 line-clamp-3 text-muted">{card.lastMessage}</p>}
-      <CardFooter card={card} />
+      <CardFooter card={card} onOpen={onOpen} />
     </article>
   )
 }
 
-function SessionCard({ card }: { card: Card }) {
+function SessionCard({ card, onOpen }: { card: Card; onOpen?: () => void }) {
   return (
     <article className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface px-[18px] py-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -281,16 +287,21 @@ function SessionCard({ card }: { card: Card }) {
       </div>
       <div className="font-mono text-[12.5px]">{card.activity}</div>
       {card.lastMessage && <p className="m-0 line-clamp-3 text-muted">{card.lastMessage}</p>}
-      <CardFooter card={card} />
+      <CardFooter card={card} onOpen={onOpen} />
     </article>
   )
 }
 
-function CardFooter({ card }: { card: Card }) {
+function CardFooter({ card, onOpen }: { card: Card; onOpen?: () => void }) {
   return (
-    <div className="flex flex-wrap gap-3.5 border-t border-line pt-2 text-[12.5px] text-muted">
+    <div className="flex flex-wrap items-center gap-3.5 border-t border-line pt-2 text-[12.5px] text-muted">
       <span>{card.tokens}</span>
       <span>{card.age}</span>
+      {onOpen && (
+        <button type="button" onClick={onOpen} className="ml-auto rounded-lg border border-line px-3 py-1 text-[13px] font-semibold text-accent hover:bg-raised">
+          Open terminal
+        </button>
+      )}
     </div>
   )
 }
