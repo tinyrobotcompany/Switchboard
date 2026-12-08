@@ -1,3 +1,4 @@
+import type { OwnedTerminal } from './terminals'
 import type { Attention, AttentionKind, SessionSnapshot } from './types'
 
 // What the overview shows (PRD UI-01, UI-02): sessions that need Simon first, the rest grouped by project.
@@ -6,6 +7,7 @@ export type CardState = 'needsYou' | 'working' | 'finished' | 'idle'
 
 export interface Card {
   id: string
+  project: string
   agent: string
   branch: string
   state: CardState
@@ -89,6 +91,7 @@ export function cardFor(session: SessionSnapshot, now: Date): Card {
   const detail = waiting?.detail ?? null
   return {
     id: session.id,
+    project: projectName(session.projectDirectory ?? ''),
     agent: session.kind === 'codex' ? 'Codex' : 'Claude Code',
     branch: session.gitBranch ?? 'no branch',
     state,
@@ -132,4 +135,60 @@ export function buildOverview(sessions: SessionSnapshot[], now: Date): Overview 
 
 function projectName(path: string): string {
   return path.split('/').filter(Boolean).at(-1) ?? 'Unknown project'
+}
+
+/** One line in the sidebar: a session, or a terminal whose session is not read yet. */
+export interface SidebarItem {
+  id: string
+  /** The project, or in a project's own list the branch. */
+  name: string
+  agent: string
+  label: string
+  age: string
+  state: CardState
+  /** The Switchboard terminal that runs it, which a click opens; null for a session running elsewhere. */
+  terminalId: string | null
+}
+
+export interface Sidebar {
+  needsYou: SidebarItem[]
+  inSwitchboard: SidebarItem[]
+  projects: { project: string; path: string; items: SidebarItem[] }[]
+}
+
+const agentNames: Record<OwnedTerminal['agent'], string> = { claudeCode: 'Claude Code', codex: 'Codex' }
+
+/**
+ * The session sidebar (Simon's review, point 6): every session once, those that need Simon first, then those
+ * Switchboard runs, then the rest by project as in the overview.
+ */
+export function buildSidebar(overview: Overview, terminals: OwnedTerminal[]): Sidebar {
+  const terminalOf = new Map(terminals.flatMap((t) => (t.sessionId ? [[t.sessionId, t.id] as const] : [])))
+  const cards = new Map(overview.groups.flatMap((g) => g.sessions).map((c) => [c.id, c]))
+  const item = (card: Card, name: string): SidebarItem => ({
+    id: card.id,
+    name,
+    agent: card.agent,
+    label: card.state === 'working' ? card.activity : card.state === 'needsYou' ? card.stateLabel : card.lastMessage || card.stateLabel,
+    age: card.age,
+    state: card.state,
+    terminalId: terminalOf.get(card.id) ?? null,
+  })
+  const needsYouIds = new Set(overview.needsYou.map((c) => c.id))
+  const inSwitchboard = terminals
+    .filter((t) => !(t.sessionId && needsYouIds.has(t.sessionId)))
+    .map((t): SidebarItem => {
+      const card = t.sessionId ? cards.get(t.sessionId) : undefined
+      return card
+        ? item(card, card.project)
+        : { id: t.id, name: projectName(t.projectDirectory), agent: agentNames[t.agent], label: 'Starting…', age: '', state: 'working', terminalId: t.id }
+    })
+  const shown = new Set(inSwitchboard.map((i) => i.id))
+  return {
+    needsYou: overview.needsYou.map((c) => item(c, c.project)),
+    inSwitchboard,
+    projects: overview.groups
+      .map((g) => ({ project: g.project, path: g.path, items: g.sessions.filter((c) => !shown.has(c.id)).map((c) => item(c, c.branch)) }))
+      .filter((g) => g.items.length > 0),
+  }
 }

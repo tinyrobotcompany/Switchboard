@@ -41,10 +41,12 @@ It installs the UI packages and builds the static UI in `frontend/out/` when the
 older than their sources, builds the server into `.artifacts/switchboard/`, and runs it in the
 foreground on `http://127.0.0.1:4820`. Once the server is listening and has written this start's
 token to `~/.switchboard/token`, Chrome opens the start-up link, which signs the page in. The
-sidebar lists the overview and every agent Switchboard started; choosing an agent shows its terminal live
-beside the sidebar, where you can type into it, and it stays connected while you look at another. "New
-agent" starts Claude Code or Codex in a folder inside your home folder and shows its terminal. Leaving an
-agent keeps it running; "End agent", in its terminal or the overview, ends it after you confirm. Ctrl+C in
+sidebar lists the overview and every session: those that need you first, then those Switchboard runs, then
+the rest by project. A session Switchboard runs shows its terminal live beside the sidebar, where you can type
+into it, and it stays connected while you look at another; any other session shows its details, with
+"Continue in Switchboard" to resume it in a terminal of its own. "New agent" starts Claude Code or Codex in a
+folder inside your home folder and shows its terminal. Leaving an agent keeps it running; "End agent", in its
+terminal, ends it after you confirm. Ctrl+C in
 the window running Switchboard stops the server. A second start while one is running fails because the port is taken, and opens nothing.
 Optional: `Switchboard__Port` and `Switchboard__StateDirectory` change the port and the token folder.
 `.github/scripts/switchboard.test.sh` proves this behaviour.

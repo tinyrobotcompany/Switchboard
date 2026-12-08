@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { buildOverview, cardFor, formatAge, formatTokens } from '../app/_overview/overview'
+import { buildOverview, buildSidebar, cardFor, formatAge, formatTokens } from '../app/_overview/overview'
 import type { SessionSnapshot } from '../app/_overview/types'
 
 const now = new Date('2026-12-04T12:00:00Z')
@@ -154,5 +154,47 @@ describe('buildOverview', () => {
 
   test('no sessions gives an empty overview', () => {
     expect(buildOverview([], now)).toEqual({ needsYou: [], groups: [] })
+  })
+})
+
+describe('buildSidebar', () => {
+  const terminal = (id: string, sessionId: string | null, projectDirectory = '/p/Weather') =>
+    ({ id, agent: 'claudeCode' as const, projectDirectory, startedAt: '2026-12-04T11:00:00Z', sessionId })
+
+  test('each session appears once: needing Simon first, then those Switchboard runs, then by project', () => {
+    const overview = buildOverview([
+      session({ id: 'waiting', projectDirectory: '/p/Voxa', needsAttention: true, attention: { kind: 'permissionPrompt', detail: 'dotnet test' } }),
+      session({ id: 'live', projectDirectory: '/p/Weather', currentTool: { name: 'Bash', summary: 'sh scripts/test.sh' } }),
+      session({ id: 'other', projectDirectory: '/p/Weather', lastActivityAt: '2026-12-04T10:00:00Z' }),
+      session({ id: 'skills', projectDirectory: '/p/skills', lastActivityAt: '2026-12-04T09:00:00Z' }),
+    ], now)
+
+    const sidebar = buildSidebar(overview, [terminal('t1', 'live')])
+
+    expect(sidebar.needsYou.map((i) => [i.id, i.name, i.terminalId])).toEqual([['waiting', 'Voxa', null]])
+    expect(sidebar.inSwitchboard.map((i) => [i.id, i.name, i.terminalId, i.state])).toEqual([['live', 'Weather', 't1', 'working']])
+    expect(sidebar.projects.map((p) => [p.project, p.items.map((i) => [i.id, i.name])])).toEqual([
+      ['Weather', [['other', 'main']]],
+      ['skills', [['skills', 'main']]],
+    ])
+  })
+
+  test('a session Switchboard runs that needs Simon stays in Needs you, still opening its terminal', () => {
+    const overview = buildOverview([
+      session({ id: 'live', needsAttention: true, attention: { kind: 'questionToSimon', detail: null } }),
+    ], now)
+
+    const sidebar = buildSidebar(overview, [terminal('t1', 'live')])
+
+    expect(sidebar.needsYou.map((i) => [i.id, i.terminalId])).toEqual([['live', 't1']])
+    expect(sidebar.inSwitchboard).toEqual([])
+  })
+
+  test('a terminal whose session is not read yet is listed as starting', () => {
+    const sidebar = buildSidebar(buildOverview([], now), [terminal('t1', null)])
+
+    expect(sidebar.inSwitchboard).toEqual([
+      { id: 't1', name: 'Weather', agent: 'Claude Code', label: 'Starting…', age: '', state: 'working', terminalId: 't1' },
+    ])
   })
 })

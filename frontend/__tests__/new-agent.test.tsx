@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { EndAgent } from '../app/_overview/EndAgent'
 import { OverviewView } from '../app/_overview/SessionOverview'
 import { buildOverview } from '../app/_overview/overview'
 import type { SessionSnapshot } from '../app/_overview/types'
@@ -123,7 +124,7 @@ describe('starting an agent from the overview', () => {
   })
 })
 
-describe('ending an agent from the overview', () => {
+describe('ending an agent', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
@@ -132,8 +133,9 @@ describe('ending an agent from the overview', () => {
   test('ending asks first, and only ends the agent once confirmed', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 204 })
     vi.stubGlobal('fetch', fetchMock)
-    const changed = show()
-    const row = within(screen.getByRole('region', { name: 'Terminals · 1' })).getByRole('listitem')
+    const changed = vi.fn()
+    render(<EndAgent terminalId="run 1" onEnded={changed} />)
+    const row = document.body
 
     fireEvent.click(within(row).getByRole('button', { name: 'End agent' }))
     expect(within(row).getByText('End this agent? Its terminal closes; the conversation stays in its logs, so you can continue it later.')).toBeDefined()
@@ -149,8 +151,9 @@ describe('ending an agent from the overview', () => {
     let answer: (value: unknown) => void = () => {}
     const fetchMock = vi.fn(() => new Promise((resolve) => { answer = resolve }))
     vi.stubGlobal('fetch', fetchMock)
-    const changed = show()
-    const row = within(screen.getByRole('region', { name: 'Terminals · 1' })).getByRole('listitem')
+    const changed = vi.fn()
+    render(<EndAgent terminalId="run 1" onEnded={changed} />)
+    const row = document.body
 
     fireEvent.click(within(row).getByRole('button', { name: 'End agent' }))
     fireEvent.click(within(row).getByRole('button', { name: 'Yes, end it' }))
@@ -165,8 +168,8 @@ describe('ending an agent from the overview', () => {
   test('cancelling the question ends nothing', () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
-    show()
-    const row = within(screen.getByRole('region', { name: 'Terminals · 1' })).getByRole('listitem')
+    render(<EndAgent terminalId="run 1" onEnded={vi.fn()} />)
+    const row = document.body
 
     fireEvent.click(within(row).getByRole('button', { name: 'End agent' }))
     fireEvent.click(within(row).getByRole('button', { name: 'Cancel' }))
@@ -177,8 +180,9 @@ describe('ending an agent from the overview', () => {
 
   test('a failed end says why', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 500, json: () => Promise.resolve({ error: 'The agent could not be stopped: tmux did not answer within 10 s.' }) }))
-    const changed = show()
-    const row = within(screen.getByRole('region', { name: 'Terminals · 1' })).getByRole('listitem')
+    const changed = vi.fn()
+    render(<EndAgent terminalId="run 1" onEnded={changed} />)
+    const row = document.body
 
     fireEvent.click(within(row).getByRole('button', { name: 'End agent' }))
     fireEvent.click(within(row).getByRole('button', { name: 'Yes, end it' }))

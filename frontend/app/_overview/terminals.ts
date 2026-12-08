@@ -22,12 +22,21 @@ export async function loadTerminals(): Promise<OwnedTerminal[]> {
 export type AgentKind = OwnedTerminal['agent']
 
 /** Starts the agent in the folder (PRD CTL-01): the new terminal, or why it did not start. */
-export async function startTerminal(agent: AgentKind, projectDirectory: string): Promise<{ terminal: OwnedTerminal } | { error: string }> {
+export function startTerminal(agent: AgentKind, projectDirectory: string): Promise<{ terminal: OwnedTerminal } | { error: string }> {
+  return start({ agent, projectDirectory })
+}
+
+/** Continues a session Switchboard shows in a new terminal of its own (Simon's review, point 3). */
+export function resumeSession(sessionId: string): Promise<{ terminal: OwnedTerminal } | { error: string }> {
+  return start({ resume: sessionId })
+}
+
+async function start(body: object): Promise<{ terminal: OwnedTerminal } | { error: string }> {
   try {
     const response = await fetch('/api/terminals', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ agent, projectDirectory }),
+      body: JSON.stringify(body),
       credentials: 'same-origin',
     })
     return response.ok ? { terminal: (await response.json()) as OwnedTerminal } : { error: await reason(response) }

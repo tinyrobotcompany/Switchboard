@@ -65,7 +65,7 @@ describe('the overview page', () => {
     expect(sources[0].url).toBe('/api/events')
     expect(screen.getByText('Live')).toBeDefined()
     expect(screen.getByRole('region', { name: 'Needs you · 1' })).toBeDefined()
-    expect(screen.getByText('fix/display-race')).toBeDefined()
+    expect(within(screen.getByRole('main')).getByText('fix/display-race')).toBeDefined()
   })
 
   test('a refused start-up link stops before connecting and says so', async () => {
@@ -99,11 +99,11 @@ describe('the overview page', () => {
   test('the sidebar says how many sessions need Simon, also to a screen reader', () => {
     render(<OverviewView overview={buildOverview(sessions, now)} status="live" />)
 
-    const sidebar = screen.getByRole('navigation', { name: 'Agents' })
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' })
     expect(within(sidebar).getByRole('button', { name: 'Overview, 1 needs you' })).toBeDefined()
   })
 
-  test('the page lists the terminals Switchboard started, in the overview and in the sidebar', async () => {
+  test('the page lists the terminals Switchboard started in the sidebar', async () => {
     vi.stubGlobal('EventSource', class { addEventListener() {} close() {} })
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([
       { id: '6f1c 1', agent: 'codex', projectDirectory: '/p/Voxa', startedAt: '2026-12-06T08:00:00+00:00' },
@@ -112,12 +112,8 @@ describe('the overview page', () => {
 
     render(<Page />)
 
-    const terminals = await screen.findByRole('region', { name: 'Terminals · 1' })
-    expect(within(terminals).getByText('Codex')).toBeDefined()
-    expect(within(terminals).getByText('Voxa')).toBeDefined()
-    expect(within(terminals).getByText('/p/Voxa')).toBeDefined()
-    expect(within(terminals).getByRole('button', { name: 'Open terminal: Codex in Voxa' })).toBeDefined()
-    const sidebar = screen.getByRole('navigation', { name: 'Agents' })
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' })
+    await within(sidebar).findByRole('heading', { name: 'In Switchboard' })
     expect(within(sidebar).getByRole('button', { name: 'Overview' }).getAttribute('aria-current')).toBe('page')
     expect(within(sidebar).getByRole('button', { name: 'Codex in Voxa' })).toBeDefined()
   })
@@ -131,7 +127,7 @@ describe('the overview page', () => {
     vi.stubGlobal('fetch', fetchMock)
     window.history.pushState(null, '', '/')
     render(<Page />)
-    const sidebar = await screen.findByRole('navigation', { name: 'Agents' })
+    const sidebar = await screen.findByRole('navigation', { name: 'Sessions' })
     await within(sidebar).findByRole('button', { name: 'Codex in Voxa' })
 
     fireEvent.click(within(sidebar).getByRole('button', { name: 'Codex in Voxa' }))
@@ -149,7 +145,7 @@ describe('the overview page', () => {
     expect(screen.getByRole('main')).toBeDefined()
     expect(screen.getByTestId('terminal t2').dataset.visible).toBe('false')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open terminal: Codex in Voxa' }))
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Codex in Voxa' }))
     expect(screen.getAllByTestId('terminal t1')).toHaveLength(1) // The same view, not a second connection.
     expect(screen.getByTestId('terminal t1').dataset.visible).toBe('true')
   })
@@ -162,7 +158,7 @@ describe('the overview page', () => {
     vi.stubGlobal('fetch', fetchMock)
     window.history.pushState(null, '', '/')
     render(<Page />)
-    const sidebar = await screen.findByRole('navigation', { name: 'Agents' })
+    const sidebar = await screen.findByRole('navigation', { name: 'Sessions' })
     fireEvent.click(await within(sidebar).findByRole('button', { name: 'Codex in Voxa' }))
     const terminal = screen.getByTestId('terminal t1')
 
@@ -180,7 +176,7 @@ describe('the overview page', () => {
     vi.stubGlobal('fetch', fetchMock)
     window.history.pushState(null, '', '/')
     render(<Page />)
-    const sidebar = await screen.findByRole('navigation', { name: 'Agents' })
+    const sidebar = await screen.findByRole('navigation', { name: 'Sessions' })
     fireEvent.click(await within(sidebar).findByRole('button', { name: 'Codex in Voxa' }))
     const calls = fetchMock.mock.calls.length
 
@@ -203,12 +199,11 @@ describe('the overview page', () => {
 
     const { unmount } = render(<Page />)
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
-    expect(screen.queryByRole('region', { name: /Terminals/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Codex in Voxa' })).toBeNull()
 
     await act(() => vi.advanceTimersByTimeAsync(5000))
 
-    const terminals = await screen.findByRole('region', { name: 'Terminals · 1' })
-    expect(within(terminals).getByText('Voxa')).toBeDefined()
+    expect(await screen.findByRole('button', { name: 'Codex in Voxa' })).toBeDefined()
     unmount()
     await act(() => vi.advanceTimersByTimeAsync(10000))
     expect(fetchMock).toHaveBeenCalledTimes(2) // No refresh after leaving the page.
@@ -228,10 +223,54 @@ describe('the overview page', () => {
     expect(within(elsewhere).queryByRole('button', { name: 'Open terminal' })).toBeNull() // Runs outside Switchboard.
   })
 
-  test('without terminals there is no terminal section', () => {
-    render(<OverviewView overview={buildOverview([], now)} status="live" />)
+  test('the sidebar lists every session once: needing you, run by Switchboard, then by project', () => {
+    const terminals = [{ id: 't1', agent: 'claudeCode' as const, projectDirectory: '/p/Weather_Station', startedAt: '2026-12-04T11:00:00Z', sessionId: 'w' }]
+    render(<OverviewView overview={buildOverview(sessions, now)} status="live" terminals={terminals} />)
 
-    expect(screen.queryByRole('region', { name: /Terminals/ })).toBeNull()
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' })
+    expect(within(sidebar).getByRole('heading', { name: 'Needs you' })).toBeDefined()
+    expect(within(sidebar).getByRole('button', { name: 'Codex in Voxa' })).toBeDefined()
+    expect(within(sidebar).getByRole('heading', { name: 'In Switchboard' })).toBeDefined()
+    expect(within(sidebar).getByRole('button', { name: 'Claude Code in Weather_Station' })).toBeDefined()
+  })
+
+  test('a session running elsewhere opens its details, from the sidebar or its card', () => {
+    const onDetails = vi.fn()
+    render(<OverviewView overview={buildOverview(sessions, now)} status="live" onDetails={onDetails} />)
+
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Sessions' })).getByRole('button', { name: 'Codex in Voxa' }))
+    fireEvent.click(within(within(screen.getByRole('region', { name: 'Weather_Station' })).getByRole('article')).getByRole('button', { name: 'Details' }))
+
+    expect(onDetails.mock.calls).toEqual([['v'], ['w']])
+  })
+
+  test('the details of a session say what it waits for, and continue it in Switchboard', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 201, json: () => Promise.resolve({ id: 'new-1', agent: 'codex', projectDirectory: '/p/Voxa', startedAt: '2026-12-04T12:00:00Z', sessionId: 'v' }) })
+    vi.stubGlobal('fetch', fetchMock)
+    const onStarted = vi.fn()
+    render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="v" onStarted={onStarted} />)
+
+    const details = screen.getByRole('region', { name: 'Voxa' })
+    expect(within(details).getAllByText('Permission requested').length).toBeGreaterThan(0)
+    expect(within(details).getByText('dotnet test backend/Voxa.sln')).toBeDefined()
+    expect(within(details).getByText(/close it there first/)).toBeDefined()
+    expect(screen.queryByRole('main')).toBeNull() // The overview is hidden behind the details.
+
+    fireEvent.click(within(details).getByRole('button', { name: 'Continue in Switchboard' }))
+
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith('new-1'))
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ resume: 'v' })
+  })
+
+  test('a continue that fails says why and starts nothing', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404, json: () => Promise.resolve({ error: 'Switchboard does not show that session.' }) }))
+    const onStarted = vi.fn()
+    render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="v" onStarted={onStarted} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue in Switchboard' }))
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Switchboard does not show that session.'))
+    expect(onStarted).not.toHaveBeenCalled()
   })
 
   test('an expired start-up link says how to get in again', () => {
