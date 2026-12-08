@@ -47,8 +47,9 @@ brew upgrade switchboard                         # when there is a new release
 
 Nothing else is needed: the package carries its own .NET and its web page. `switchboard --version` shows the installed
 version; Ctrl+C stops it. Each [release](https://github.com/tinyrobotcompany/Switchboard/releases) also attaches the
-packages (`switchboard-<version>-macos-arm64.tar.gz` for Apple silicon, `-macos-x64` for Intel): unpack one and run
-`switchboard/bin/switchboard`, with tmux installed. The sections below are for working on Switchboard itself.
+packages (`switchboard-<version>-macos-arm64.tar.gz` for Apple silicon, `-macos-x64` for Intel), which unpack into
+`bin/`, `libexec/` and `share/`: `mkdir switchboard && tar -xzf switchboard-<version>-macos-arm64.tar.gz -C switchboard`,
+then run `switchboard/bin/switchboard`, with tmux installed. The sections below are for working on Switchboard itself.
 
 ## One-time setup (per clone)
 

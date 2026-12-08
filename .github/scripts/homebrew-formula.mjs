@@ -34,7 +34,8 @@ class Switchboard < Formula
   end
 
   def install
-    libexec.install Dir["*"]
+    # The archive's root holds bin/, libexec/ and share/ (scripts/package.sh).
+    libexec.install "bin", "libexec", "share"
     (bin/"switchboard").write_exec_script libexec/"bin/switchboard"
   end
 

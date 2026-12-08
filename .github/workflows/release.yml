@@ -75,20 +75,48 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: backend/global.json
-      - name: Build the packages and attach them to the release
+      - name: Build the packages
         env:
-          GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release.outputs.tag }}
         run: |
           version="${TAG#v}"
           sh scripts/package.sh osx-arm64 "$version" "$RUNNER_TEMP/dist"
           sh scripts/package.sh osx-x64 "$version" "$RUNNER_TEMP/dist"
-          gh release upload "$TAG" "$RUNNER_TEMP"/dist/*.tar.gz --clobber
           {
             echo "version=$version"
             echo "arm64=$(shasum -a 256 "$RUNNER_TEMP/dist/switchboard-$version-macos-arm64.tar.gz" | cut -d' ' -f1)"
             echo "x64=$(shasum -a 256 "$RUNNER_TEMP/dist/switchboard-$version-macos-x64.tar.gz" | cut -d' ' -f1)"
           } > "$RUNNER_TEMP/packages.env"
+      - name: Install the new recipe with Homebrew before publishing anything
+        # The recipe for this release, pointed at the packages just built, installed from a local tap on this Mac
+        # (Apple silicon): brew install, brew test (--version), a start answering on /api/health, then uninstall.
+        # A failure here stops the release before its packages or recipe reach users.
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          . "$RUNNER_TEMP/packages.env"
+          brew tap-new --no-git switchboard-release/check
+          tap="$(brew --repository switchboard-release/check)"
+          node .github/scripts/homebrew-formula.mjs "$version" "$arm64" "$x64" \
+            | sed "s#https://github.com/tinyrobotcompany/Switchboard/releases/download/v$version/#file://$RUNNER_TEMP/dist/#" \
+            > "$tap/Formula/switchboard.rb"
+          brew install --formula switchboard-release/check/switchboard
+          brew test switchboard-release/check/switchboard
+          [ "$(switchboard --version)" = "$version" ]
+          mkdir -p "$RUNNER_TEMP/quiet" "$RUNNER_TEMP/state"
+          printf '#!/bin/sh\nexit 0\n' > "$RUNNER_TEMP/quiet/open" && chmod +x "$RUNNER_TEMP/quiet/open" # No browser on CI.
+          PATH="$RUNNER_TEMP/quiet:$PATH" Switchboard__Port=4931 Switchboard__StateDirectory="$RUNNER_TEMP/state" switchboard &
+          server=$! # The start command execs the server, so this is the server itself.
+          for attempt in $(seq 1 60); do [ -s "$RUNNER_TEMP/state/token" ] && break; sleep 0.5; done
+          curl --fail --silent --show-error --retry 5 --retry-connrefused http://127.0.0.1:4931/api/health
+          kill "$server"
+          brew uninstall --formula switchboard-release/check/switchboard
+          brew untap switchboard-release/check
+      - name: Attach the packages to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: gh release upload "$TAG" "$RUNNER_TEMP"/dist/*.tar.gz --clobber
       # Checks out the Homebrew tap, with a token that may only write to it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,6 +126,7 @@ jobs:
       - name: Update the Homebrew recipe
         run: |
           . "$RUNNER_TEMP/packages.env"
+          mkdir -p tap/Formula
           node .github/scripts/homebrew-formula.mjs "$version" "$arm64" "$x64" > tap/Formula/switchboard.rb
           cd tap
           if git diff --quiet && [ -z "$(git status --porcelain)" ]; then echo "Recipe already at $version."; exit 0; fi

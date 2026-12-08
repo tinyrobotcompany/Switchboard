@@ -41,5 +41,6 @@ printf '%s\n' "$version" > "$package/share/switchboard/VERSION"
 cp "$root/LICENSE" "$package/share/switchboard/LICENSE"
 
 mkdir -p "$out"
-tar -czf "$out/switchboard-$version-$suffix.tar.gz" -C "$work" switchboard
+# bin/, libexec/ and share/ at the archive's root: the Homebrew recipe installs exactly these, by name.
+tar -czf "$out/switchboard-$version-$suffix.tar.gz" -C "$package" bin libexec share
 echo "$out/switchboard-$version-$suffix.tar.gz"

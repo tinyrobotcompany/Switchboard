@@ -26,7 +26,7 @@ test('the recipe needs tmux and macOS, installs the start command, and checks th
   assert.match(recipe, /depends_on "tmux"/);
   assert.match(recipe, /depends_on :macos/);
   assert.match(recipe, /license "Apache-2\.0"/);
-  assert.match(recipe, /libexec\.install Dir\["\*"\]/);
+  assert.match(recipe, /libexec\.install "bin", "libexec", "share"/); // The archive's root, by name.
   assert.match(recipe, /\(bin\/"switchboard"\)\.write_exec_script libexec\/"bin\/switchboard"/);
   assert.match(recipe, /assert_match version\.to_s, shell_output\("#\{bin\}\/switchboard --version"\)/);
 });
