@@ -13,7 +13,7 @@ namespace Switchboard.Infrastructure.Logs;
 /// fails unexpectedly is reported once and no longer read. Nothing else stops. Line content is never logged
 /// (PRD SEC-05).
 /// </remarks>
-public sealed class SessionLogFollower : IAsyncDisposable
+public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
 {
     private readonly SessionLogFollowerOptions options;
     private readonly ISessionEventSink sink;
@@ -25,6 +25,8 @@ public sealed class SessionLogFollower : IAsyncDisposable
     private readonly SemaphoreSlim changed = new(0, 1);
     private readonly CancellationTokenSource stopping = new();
     private readonly Lock state = new();
+    private readonly Lock checking = new(); // Guards the list of files; each file is read under its own gate.
+    private readonly SemaphoreSlim pageLoads = new(1, 1); // One page of older sessions at a time, so pages never overlap.
     private Task? following;
     private bool started;
     private bool disposed;
@@ -141,6 +143,7 @@ public sealed class SessionLogFollower : IAsyncDisposable
 
         stopping.Dispose();
         changed.Dispose();
+        pageLoads.Dispose();
     }
 
     private async Task FollowAsync(CancellationToken cancellationToken)
@@ -160,69 +163,187 @@ public sealed class SessionLogFollower : IAsyncDisposable
         }
     }
 
-    /// <summary>Lists both roots and catches up every file. Runs on one thread at a time.</summary>
+    public int Remaining
+    {
+        get
+        {
+            lock (checking)
+            {
+                return files.Values.Count(f => f.DormantSince is not null);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Reads the <paramref name="count"/> most recently written files that were too old to read at start-up (issue
+    /// #72), one at a time under each file's own lock, so live files keep updating meanwhile. Only files actually read
+    /// count as loaded; one that cannot be read stays dormant for a later page. From then on they are followed like
+    /// any other file.
+    /// </summary>
+    public async Task<OlderSessionsPage> LoadAsync(int count, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        await pageLoads.WaitAsync(cancellationToken);
+        try
+        {
+            // Once started, a page is read in full, unless the follower itself stops.
+            return await Task.Run(() => LoadPage(count, stopping.Token), CancellationToken.None);
+        }
+        finally
+        {
+            pageLoads.Release();
+        }
+    }
+
+    private OlderSessionsPage LoadPage(int count, CancellationToken cancellationToken)
+    {
+        List<FollowedFile> page;
+        lock (checking)
+        {
+            page = [.. files.Values.Where(f => f.DormantSince is not null).OrderByDescending(f => f.DormantSince).Take(count)];
+        }
+
+        var loaded = 0;
+        foreach (var followed in page)
+        {
+            lock (followed.Gate)
+            {
+                if (followed.DormantSince is null)
+                {
+                    continue; // It changed meanwhile, so a check has read it.
+                }
+
+                var seen = followed.Wake();
+                if (ReadHeld(followed, new FileInfo(followed.File.Path), cancellationToken))
+                {
+                    loaded++;
+                }
+                else
+                {
+                    followed.Sleep(seen);
+                }
+            }
+        }
+
+        return new OlderSessionsPage(loaded, Remaining);
+    }
+
+    /// <summary>
+    /// Lists both roots and catches up every file. Runs on one thread at a time. The list of files is guarded by a
+    /// lock held only while listing; each file is read under its own.
+    /// </summary>
     private void Check(DateTime oldestToRead, CancellationToken cancellationToken)
     {
         WatchRoot(options.ClaudeProjectsRoot);
         WatchRoot(options.CodexSessionsRoot);
         var found = SessionLogLayout.ClaudeMainSessions(options.ClaudeProjectsRoot)
             .Concat(SessionLogLayout.CodexRollouts(options.CodexSessionsRoot));
-        var listed = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (file, info) in found)
+        var toRead = new List<(FollowedFile File, FileInfo Info)>();
+        lock (checking)
+        {
+            var listed = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var (file, info) in found)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                listed.Add(file.Path);
+                if (Register(file, info, oldestToRead) is { } followed)
+                {
+                    toRead.Add((followed, info));
+                }
+            }
+
+            ForgetDeletedFiles(listed);
+        }
+
+        foreach (var (followed, info) in toRead)
         {
             if (cancellationToken.IsCancellationRequested)
             {
                 return;
             }
 
-            listed.Add(file.Path);
-            CatchUp(file, info, oldestToRead, cancellationToken);
-        }
+            // A file a page of older sessions is reading is caught up at the next check, so live files never wait.
+            if (!followed.Gate.TryEnter())
+            {
+                continue;
+            }
 
-        ForgetDeletedFiles(listed);
+            try
+            {
+                ReadHeld(followed, info, cancellationToken);
+            }
+            finally
+            {
+                followed.Gate.Exit();
+            }
+        }
     }
 
-    private void CatchUp(SessionLogFile file, FileInfo info, DateTime oldestToRead, CancellationToken cancellationToken)
+    /// <summary>The followed file for a listed one, added when first seen; null for a file given up on.</summary>
+    private FollowedFile? Register(SessionLogFile file, FileInfo info, DateTime oldestToRead)
     {
         if (faulted.Contains(file.Path))
         {
-            return;
+            return null;
         }
 
-        try
+        if (!files.TryGetValue(file.Path, out var followed))
         {
-            var length = info.Length;
-            var writtenAt = info.LastWriteTimeUtc;
-            if (!files.TryGetValue(file.Path, out var followed))
+            try
             {
-                followed = writtenAt < oldestToRead
-                    ? FollowedFile.Dormant(file, options.MaxLineBytes, length, writtenAt)
+                followed = info.LastWriteTimeUtc < oldestToRead
+                    ? FollowedFile.Dormant(file, options.MaxLineBytes, info.Length, info.LastWriteTimeUtc)
                     : FollowedFile.Active(file, options.MaxLineBytes);
-                if (deleted.Contains(file.Path))
-                {
-                    followed.ClearSession(sink); // Its old events go, even if it came back empty.
-                    deleted.Remove(file.Path);
-                }
-
-                files.Add(file.Path, followed);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return null; // Removed meanwhile: the next check decides.
             }
 
-            followed.CatchUp(length, writtenAt, sink, cancellationToken);
+            if (deleted.Contains(file.Path))
+            {
+                followed.ClearSession(sink); // Its old events go, even if it came back empty.
+                deleted.Remove(file.Path);
+            }
+
+            files.Add(file.Path, followed);
+        }
+
+        return followed;
+    }
+
+    /// <summary>Catches the file up; the caller holds its gate. False when it could not be read or was given up on.</summary>
+    private bool ReadHeld(FollowedFile followed, FileInfo info, CancellationToken cancellationToken)
+    {
+        try
+        {
+            followed.CatchUp(info.Length, info.LastWriteTimeUtc, sink, cancellationToken);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Unreadable, or removed meanwhile: only this file waits for the next check. The exception is not
             // reported, because nothing here may carry line content into a log (PRD SEC-05).
+            return false;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             // A bug in a reader or the sink, including a cancellation error while the follower is not stopping.
             // Reading on could deliver a half-applied file, so this file stops
             // and is reported once, by path and exception type only; every other file goes on.
-            faulted.Add(file.Path);
-            files.Remove(file.Path);
+            lock (checking)
+            {
+                faulted.Add(followed.File.Path);
+                files.Remove(followed.File.Path);
+            }
+
             var cause = ex is DeliveryFailedException ? ex.InnerException! : ex;
-            Report(new SessionLogFault(file.Path, cause.GetType().Name));
+            Report(new SessionLogFault(followed.File.Path, cause.GetType().Name));
+            return false;
         }
     }
 

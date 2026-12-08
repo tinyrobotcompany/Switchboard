@@ -28,12 +28,16 @@ internal sealed class FollowedFile
     private byte[] head = [];
     private long offset;
     private bool cleared; // The session was replaced with an empty one and nothing has been read since.
+    // Too old to read when first seen, and not changed or asked for since: when it was written. One reference,
+    // swapped whole, so a count on another thread always reads a consistent value without the file's gate.
+    private volatile DormantMark? dormant;
 
     private FollowedFile(SessionLogFile file, long maxLineBytes, (long, DateTime)? dormantAs)
     {
         this.file = file;
         this.maxLineBytes = maxLineBytes;
         lastSeen = dormantAs;
+        dormant = dormantAs is { } seen ? new DormantMark(seen.Item2) : null;
         reader = file.NewReader();
         lines = new LineSplitter(maxLineBytes);
     }
@@ -43,6 +47,36 @@ internal sealed class FollowedFile
     public static FollowedFile Dormant(SessionLogFile file, long maxLineBytes, long length, DateTime writtenAtUtc) =>
         new(file, maxLineBytes, (length, writtenAtUtc));
 
+    public SessionLogFile File => file;
+
+    /// <summary>Held while the file is read, so a check and a page of older sessions never read it at once.</summary>
+    public Lock Gate { get; } = new();
+
+    /// <summary>When a dormant file was last written, or null once it is read.</summary>
+    public DateTime? DormantSince => dormant?.WrittenAt;
+
+    /// <summary>
+    /// Makes a dormant file read in full at its next catch-up, as Simon asked for it (issue #72). Returns what it
+    /// was dormant as, for <see cref="Sleep"/> if that read fails.
+    /// </summary>
+    public (long Length, DateTime WrittenAt)? Wake()
+    {
+        var seen = lastSeen;
+        dormant = null;
+        lastSeen = null;
+        return seen;
+    }
+
+    /// <summary>Makes a woken file dormant again when nothing of it could be read, so a later page tries it again.</summary>
+    public void Sleep((long Length, DateTime WrittenAt)? seen)
+    {
+        if (offset == 0 && seen is { } before)
+        {
+            lastSeen = before;
+            dormant = new DormantMark(before.WrittenAt);
+        }
+    }
+
     /// <summary>Reads what was added since the last call and delivers its events.</summary>
     public void CatchUp(long length, DateTime writtenAtUtc, ISessionEventSink sink, CancellationToken cancellationToken)
     {
@@ -50,6 +84,8 @@ internal sealed class FollowedFile
         {
             return; // Unchanged, or dormant and still untouched.
         }
+
+        dormant = null; // It changed, so it is read from now on.
 
         if (offset > 0 && (length < offset || !HeadIsUnchanged()))
         {
@@ -150,6 +186,9 @@ internal sealed class FollowedFile
     private FileStream Open() => new(
         file.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 1, FileOptions.SequentialScan);
 }
+
+/// <summary>When a dormant file was written, as one value that is replaced, never changed.</summary>
+internal sealed record DormantMark(DateTime WrittenAt);
 
 /// <summary>A reader or the sink failed with an I/O-shaped error, which must not pass for an unreadable file.</summary>
 internal sealed class DeliveryFailedException(Exception inner) : Exception("Delivering a session event failed.", inner);

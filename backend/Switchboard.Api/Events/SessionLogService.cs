@@ -7,10 +7,11 @@ namespace Switchboard.Api.Events;
 /// <summary>
 /// Runs the <see cref="SessionLogFollower"/> for the life of the server, feeding the <see cref="SessionCatalog"/>.
 /// Start-up waits for the first read, so the first snapshot already holds the recent sessions. A file the
-/// follower gives up on is logged by path and exception type only, never with its content (PRD SEC-05).
+/// follower gives up on is logged by path and exception type only, never with its content (PRD SEC-05). Older
+/// sessions load from it on request (issue #72).
 /// </summary>
 internal sealed partial class SessionLogService(
-    IOptions<SessionLogFollowerOptions> options, SessionCatalog catalog, ILogger<SessionLogService> logger) : IHostedService, IAsyncDisposable
+    IOptions<SessionLogFollowerOptions> options, SessionCatalog catalog, ILogger<SessionLogService> logger) : IHostedService, IAsyncDisposable, IOlderSessions
 {
     private SessionLogFollower? follower;
 
@@ -21,6 +22,14 @@ internal sealed partial class SessionLogService(
     }
 
     public async Task StopAsync(CancellationToken cancellationToken) => await DisposeAsync();
+
+    public int Remaining => follower?.Remaining ?? 0;
+
+    public Task<OlderSessionsPage> LoadAsync(int count, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        return follower?.LoadAsync(count, cancellationToken) ?? Task.FromResult(new OlderSessionsPage(0, 0));
+    }
 
     public async ValueTask DisposeAsync()
     {
