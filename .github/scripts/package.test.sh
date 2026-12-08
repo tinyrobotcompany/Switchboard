@@ -47,7 +47,12 @@ unpacked="$(scratch)"; tar -xzf "$archive" -C "$unpacked"
 [ -x "$unpacked/switchboard/bin/switchboard" ] || fail "the start command is not executable"
 [ "$(cat "$unpacked/switchboard/share/switchboard/VERSION")" = "1.2.3" ] || fail "VERSION is not the version given"
 if sh "$repo/scripts/package.sh" windows-x64 1.2.3 "$dist" > /dev/null 2>&1; then fail "an unknown platform was accepted"; fi
-echo "ok - package.sh builds a self-contained archive per Mac chip and refuses others"
+for version in "1.2/../../x" "1.2.3 extra" "" "-1"; do
+  if CALLS="$repo/calls" PATH="$repo/bin:$PATH" sh "$repo/scripts/package.sh" osx-arm64 "$version" "$dist" > /dev/null 2>&1; then
+    fail "the version '$version' was accepted"
+  fi
+done
+echo "ok - package.sh builds a self-contained archive per Mac chip and refuses other platforms and odd versions"
 
 # --- packaging/switchboard ------------------------------------------------------------------------------------------
 installed() {

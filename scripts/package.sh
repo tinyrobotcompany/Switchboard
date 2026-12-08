@@ -11,6 +11,13 @@ case "$rid" in
   *) echo "usage: sh scripts/package.sh <osx-arm64|osx-x64> <version> <out-dir>" >&2; exit 2 ;;
 esac
 [ -n "$version" ] && [ -n "$out" ] || { echo "usage: sh scripts/package.sh <osx-arm64|osx-x64> <version> <out-dir>" >&2; exit 2; }
+# The version names the archive, so only a release version (1.2.3, or 1.2.3-rc.1) is accepted: no spaces, slashes or
+# line breaks can reach a path.
+newline='
+'
+case "$version" in *"$newline"*) echo "Not a release version: $version" >&2; exit 2 ;; esac
+printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$' \
+  || { echo "Not a release version: $version" >&2; exit 2; }
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$root/.artifacts/package/$rid"
