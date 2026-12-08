@@ -278,6 +278,66 @@ public sealed class SessionLogFollowerTests : IDisposable
         Assert.Equal([Line("old"), Line("new")], sink.Raws);
     }
 
+    [Fact]
+    public async Task A_page_counts_only_what_it_read_and_keeps_an_unreadable_session_for_later()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // Unix file modes only.
+        }
+
+        var locked = tree.ClaudeFile(ClaudeId);
+        tree.WriteOld(locked, Line("locked") + "\n");
+        await using var follower = Follower();
+        await follower.StartAsync();
+        File.SetUnixFileMode(locked, UnixFileMode.None);
+        try
+        {
+            Assert.Equal(new OlderSessionsPage(Loaded: 0, Remaining: 1), await follower.LoadAsync(10, CancellationToken.None));
+
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            Assert.Equal(new OlderSessionsPage(Loaded: 1, Remaining: 0), await follower.LoadAsync(10, CancellationToken.None));
+            Assert.Equal([Line("locked")], sink.Raws);
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+    }
+
+    [Fact]
+    public async Task Live_files_keep_updating_while_an_older_page_is_delivered()
+    {
+        var live = tree.CodexFile(CodexId);
+        LogTree.Write(live, Line("live") + "\n");
+        tree.WriteOld(tree.ClaudeFile(ClaudeId), Line("old one") + "\n" + Line("old two") + "\n");
+        // Holds the older page in the middle of its delivery until the live line has arrived (or 5 s).
+        var holding = new HoldingSink(sink, Line("old one"), () => LogTree.Append(live, Line("live later") + "\n"), Line("live later"));
+        await using var follower = Follower(holding);
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("live"));
+
+        await follower.LoadAsync(10, CancellationToken.None);
+
+        Assert.Equal([Line("live"), Line("old one"), Line("live later"), Line("old two")], sink.Raws);
+    }
+
+    /// <summary>Delivers to an inner sink; on one line it runs an action, then waits until another line arrives.</summary>
+    private sealed class HoldingSink(RecordingSink inner, string holdOn, Action meanwhile, string until) : ISessionEventSink
+    {
+        public void Receive(SessionEvent sessionEvent)
+        {
+            inner.Receive(sessionEvent);
+            if (sessionEvent.Raw == holdOn)
+            {
+                meanwhile();
+                inner.WaitForRawAsync(until, TimeSpan.FromSeconds(5)).ContinueWith(_ => { }).Wait();
+            }
+        }
+
+        public void Replace(string sessionId) => inner.Replace(sessionId);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]

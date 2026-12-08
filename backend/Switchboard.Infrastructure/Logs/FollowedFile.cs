@@ -47,14 +47,32 @@ internal sealed class FollowedFile
 
     public SessionLogFile File => file;
 
+    /// <summary>Held while the file is read, so a check and a page of older sessions never read it at once.</summary>
+    public Lock Gate { get; } = new();
+
     /// <summary>When a dormant file was last written, or null once it is read.</summary>
     public DateTime? DormantSince => dormant ? lastSeen?.WrittenAt : null;
 
-    /// <summary>Makes a dormant file read in full at its next catch-up, as Simon asked for it (issue #72).</summary>
-    public void Wake()
+    /// <summary>
+    /// Makes a dormant file read in full at its next catch-up, as Simon asked for it (issue #72). Returns what it
+    /// was dormant as, for <see cref="Sleep"/> if that read fails.
+    /// </summary>
+    public (long Length, DateTime WrittenAt)? Wake()
     {
+        var seen = lastSeen;
         dormant = false;
         lastSeen = null;
+        return seen;
+    }
+
+    /// <summary>Makes a woken file dormant again when nothing of it could be read, so a later page tries it again.</summary>
+    public void Sleep((long Length, DateTime WrittenAt)? seen)
+    {
+        if (offset == 0)
+        {
+            dormant = true;
+            lastSeen = seen;
+        }
     }
 
     /// <summary>Reads what was added since the last call and delivers its events.</summary>

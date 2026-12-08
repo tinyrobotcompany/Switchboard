@@ -49,6 +49,16 @@ public sealed class OlderSessionsTests : IDisposable
     }
 
     [Fact]
+    public async Task The_count_needs_the_session_cookie()
+    {
+        older.RemainingCount = 37;
+
+        using var response = await SendAsync(HttpMethod.Get, signIn: false);
+
+        Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Loading_needs_the_session_cookie_and_Switchboards_own_origin()
     {
         using var unsigned = await SendAsync(HttpMethod.Post, signIn: false);
