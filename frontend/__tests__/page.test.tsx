@@ -318,6 +318,18 @@ describe('the overview page', () => {
     await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => url === '/api/sessions/v/messages')).toHaveLength(2))
   })
 
+  test('a new message without a time also refreshes the conversation', async () => {
+    const fetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve([]) }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { rerender } = render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="v" />)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+    const untimed = sessions.map((x) => (x.id === 'v' ? { ...x, lastMessage: { role: 'assistant' as const, text: 'A line without a time' } } : x))
+    rerender(<OverviewView overview={buildOverview(untimed, now)} sessions={untimed} status="live" details="v" />)
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+  })
+
   test('switching sessions never shows the previous session\'s conversation', async () => {
     let answerW: (value: unknown) => void = () => {}
     vi.stubGlobal('fetch', vi.fn((url: string) => url === '/api/sessions/v/messages'
