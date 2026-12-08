@@ -34,6 +34,7 @@ public sealed class TerminalSocketTmuxTests : IDisposable
         {
             Socket = factory.TmuxSocket,
             Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.ClaudeCode] = ["sh"] },
+            NewSessionArguments = new Dictionary<AgentKind, IReadOnlyList<string>>(), // sh takes no session id.
         }).StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None);
         using var client = factory.CreateLocalClient();
         var secret = await factory.SignInAsync(client);

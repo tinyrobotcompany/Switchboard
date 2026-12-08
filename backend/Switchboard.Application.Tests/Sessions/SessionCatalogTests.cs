@@ -41,6 +41,17 @@ public sealed class SessionCatalogTests
     }
 
     [Fact]
+    public void Every_started_session_lists_its_agent_folder_and_start()
+    {
+        var catalog = new SessionCatalog();
+        catalog.Receive(new SessionEvent("s1", null, Noon, "{}",
+            new SessionStarted(AgentKind.Codex, "/Users/example/Voxa", "main", "/Users/example/Voxa", "/Users/example/Voxa/backend")));
+        catalog.Receive(Title("s2", "Not started yet"));
+
+        Assert.Equal([new KnownLaunch("s1", AgentKind.Codex, "/Users/example/Voxa/backend", Noon)], catalog.Launches());
+    }
+
+    [Fact]
     public void Later_events_apply_to_the_same_session()
     {
         var catalog = new SessionCatalog();

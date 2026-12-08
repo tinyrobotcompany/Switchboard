@@ -24,6 +24,7 @@ public sealed class TmuxTerminalConnectionTests : IDisposable
         {
             Socket = socket,
             Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.ClaudeCode] = ["sh"], [AgentKind.Codex] = ["sh"] },
+            NewSessionArguments = new Dictionary<AgentKind, IReadOnlyList<string>>(), // sh takes no session id.
         });
     }
 

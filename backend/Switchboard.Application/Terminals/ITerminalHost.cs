@@ -16,6 +16,13 @@ public interface ITerminalHost
     /// <summary>Every terminal Switchboard started that still exists, including ones from an earlier start.</summary>
     Task<IReadOnlyList<OwnedTerminal>> ListAsync(CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Keeps <paramref name="sessionId"/> as the session the terminal runs, so it is listed with it from then on, also
+    /// after a restart. False when no terminal has that id.
+    /// </summary>
+    /// <exception cref="ArgumentException">The session id is not a UUID.</exception>
+    Task<bool> RecordSessionAsync(string id, string sessionId, CancellationToken cancellationToken);
+
     /// <summary>Ends the terminal and its agent. False when no terminal has that id. Asking Simon first is the caller's job.</summary>
     Task<bool> StopAsync(string id, CancellationToken cancellationToken);
 
@@ -50,9 +57,10 @@ public sealed record TerminalStart(AgentKind Agent, string ProjectDirectory, int
 
 /// <summary>
 /// A terminal Switchboard started. It closes as soon as its agent ends (Simon's decision on issue #24, 2026-12-06),
-/// so every listed terminal has its agent running.
+/// so every listed terminal has its agent running. <see cref="SessionId"/> is the session it runs, when known: one
+/// Switchboard chose (Claude Code) or resumed; a new Codex session is only known once its log appears.
 /// </summary>
-public sealed record OwnedTerminal(string Id, AgentKind Agent, string ProjectDirectory, DateTimeOffset StartedAt);
+public sealed record OwnedTerminal(string Id, AgentKind Agent, string ProjectDirectory, DateTimeOffset StartedAt, string? SessionId = null);
 
 /// <summary>The terminal host failed, for example its terminal program refused a command or did not answer in time.</summary>
 public class TerminalHostException(string message) : Exception(message);

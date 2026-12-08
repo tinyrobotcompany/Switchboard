@@ -23,8 +23,18 @@ public static class TerminalEndpoints
 
     public static void MapTerminals(this WebApplication app)
     {
-        app.MapGet("/api/terminals", async (ITerminalHost terminals, CancellationToken cancellationToken) =>
-            TypedResults.Json(await terminals.ListAsync(cancellationToken), SessionContract.JsonOptions));
+        // Each terminal with the session it runs, so a session card can open it.
+        app.MapGet("/api/terminals", async (
+            ITerminalHost terminals, SessionCatalog sessions, ILoggerFactory loggers, CancellationToken cancellationToken) =>
+        {
+            var logger = loggers.CreateLogger(typeof(TerminalEndpoints));
+            var listed = await TerminalSessions.ListAsync(
+                terminals, sessions.Launches(), cancellationToken,
+                (terminal, session, error) => logger.LogWarning(
+                    "Could not keep session {Session} with terminal {Terminal}; it is matched again next time: {Reason}",
+                    session, terminal.Id, error.Message));
+            return TypedResults.Json(listed, SessionContract.JsonOptions);
+        });
         app.MapPost("/api/terminals", StartAsync);
         app.MapDelete("/api/terminals/{id}", StopAsync);
         app.Map("/api/terminals/{id}/socket", (HttpContext context, string id, ITerminalHost terminals) => TerminalSocket.RunAsync(context, id, terminals));
