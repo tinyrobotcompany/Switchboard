@@ -86,9 +86,13 @@ if [ -d backend ]; then
     # --locked-mode alone accepts a lock file that still lists a removed project
     # reference; re-evaluate the graph and fail if any lock file would change.
     before="$(cat */packages.lock.json | cksum)"
+    mkdir -p "$TMPDIR/locks"
+    for lock in */packages.lock.json; do mkdir -p "$TMPDIR/locks/$(dirname "$lock")" && cp "$lock" "$TMPDIR/locks/$lock"; done
     dotnet restore Switchboard.sln --locked-mode --force-evaluate
     if [ "$(cat */packages.lock.json | cksum)" != "$before" ]; then
       echo "Backend: a packages.lock.json is stale; run 'dotnet restore --force-evaluate' in backend/ and commit the result." >&2
+      # What restore changed, so a difference that only shows on another machine (CI) can be read.
+      for lock in */packages.lock.json; do diff -u "$TMPDIR/locks/$lock" "$lock" >&2 || true; done
       exit 1
     fi
     dotnet build Switchboard.sln --no-restore -c Release
