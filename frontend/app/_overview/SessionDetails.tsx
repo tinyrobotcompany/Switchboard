@@ -1,0 +1,105 @@
+'use client'
+
+import { useState } from 'react'
+import { AgentBadge } from './Cards'
+import type { Card } from './overview'
+import { resumeSession } from './terminals'
+import type { SessionSnapshot } from './types'
+
+/**
+ * A session running outside Switchboard (Simon's review, points 1 and 6): what it is doing or waiting for, and the
+ * way to continue it in a Switchboard terminal, which runs `claude --resume` or `codex resume` in its start folder.
+ */
+export function SessionDetails({ session, card, onStarted }: {
+  session: SessionSnapshot
+  card: Card
+  onStarted: (terminalId: string) => void
+}) {
+  const [starting, setStarting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const command = session.kind === 'codex' ? 'codex resume' : 'claude --resume'
+
+  async function continueHere() {
+    setStarting(true)
+    setError(null)
+    const result = await resumeSession(session.id)
+    setStarting(false)
+    if ('error' in result) setError(result.error)
+    else onStarted(result.terminal.id)
+  }
+
+  const fact = (label: string, value: string, attention = false) => (
+    <div className="rounded-[10px] border border-line bg-surface px-3.5 py-3">
+      <div className="text-xs text-muted">{label}</div>
+      <div className={`mt-1 font-semibold ${attention ? 'text-attn' : ''}`}>{value}</div>
+    </div>
+  )
+
+  return (
+    <section aria-labelledby="session-details" className="flex max-w-[880px] flex-col gap-5">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <AgentBadge agent={card.agent} />
+        <h2 id="session-details" className="m-0 text-[22px] font-bold">{card.project}</h2>
+        <span className="font-mono text-[12.5px] text-muted">{card.branch}</span>
+        <span className={`rounded-full px-2.5 py-0.5 text-[12.5px] font-semibold ${card.state === 'needsYou' ? 'bg-attn-tint text-attn' : 'bg-raised'}`}>
+          {card.stateLabel}
+        </span>
+        <span className="text-[12.5px] text-muted">Runs in another terminal · read only here</span>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3.5 rounded-xl border border-line bg-surface px-[18px] py-4">
+        <div className="flex min-w-0 flex-[1_1_360px] flex-col gap-1">
+          <strong className="text-[15px]">Continue this conversation in Switchboard</strong>
+          <span className="text-muted">
+            Starts <code className="font-mono text-[12.5px] text-text">{command}</code> in a Switchboard terminal, in the folder this
+            session was started in. It then appears under In Switchboard.
+          </span>
+        </div>
+        <button type="button" onClick={continueHere} disabled={starting} className="rounded-lg bg-accent px-4 py-2.5 font-semibold text-bg disabled:opacity-50">
+          {starting ? 'Starting…' : 'Continue in Switchboard'}
+        </button>
+        <p className="m-0 basis-full rounded-lg bg-attn-tint px-3 py-2.5 text-[13px] text-attn">
+          If it is still open in another terminal, close it there first: two programs on one conversation get in each other&apos;s way.
+        </p>
+        {error && <p role="alert" className="m-0 basis-full text-[13px] text-attn">{error}</p>}
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {fact(card.state === 'needsYou' ? 'Waiting for' : 'State', card.stateLabel, card.state === 'needsYou')}
+        {fact('Model', session.model ?? 'not known')}
+        {fact('Tokens', card.tokens)}
+        {fact('Last active', card.age)}
+      </div>
+
+      {card.attentionDetail && (
+        <div className="flex flex-col gap-2">
+          <h3 className="m-0 text-[13px] font-bold uppercase tracking-[0.06em] text-muted">What it asks</h3>
+          <pre className="m-0 whitespace-pre-wrap rounded-[10px] border border-attn bg-surface px-3.5 py-3 font-mono text-[13px]">{card.attentionDetail}</pre>
+        </div>
+      )}
+
+      {session.currentTool && (
+        <div className="flex flex-col gap-2">
+          <h3 className="m-0 text-[13px] font-bold uppercase tracking-[0.06em] text-muted">Doing now</h3>
+          <div className="font-mono text-[13px]">{card.activity}</div>
+        </div>
+      )}
+
+      {card.lastMessage && (
+        <div className="flex flex-col gap-2">
+          <h3 className="m-0 text-[13px] font-bold uppercase tracking-[0.06em] text-muted">Last message</h3>
+          <p className="m-0 whitespace-pre-wrap rounded-[10px] border border-line bg-surface px-3.5 py-3">{card.lastMessage}</p>
+        </div>
+      )}
+
+      {session.agents.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <h3 className="m-0 text-[13px] font-bold uppercase tracking-[0.06em] text-muted">Sub-agents · {session.agents.length}</h3>
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+            {session.agents.map((agent) => <li key={agent.id}>{agent.description ?? agent.id}</li>)}
+          </ul>
+        </div>
+      )}
+    </section>
+  )
+}
