@@ -21,12 +21,14 @@ export function SessionDetails({ session, card, onStarted = () => {}, runningHer
 }) {
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [messages, setMessages] = useState<RecentMessage[] | null>(null)
+  // Kept with the session it belongs to, so another session's conversation is never shown, even for a moment.
+  const [loaded, setLoaded] = useState<{ sessionId: string; messages: RecentMessage[] } | null>(null)
+  const messages = loaded?.sessionId === session.id ? loaded.messages : null
   // Read when the details open, and again whenever the session changes, so the conversation follows it live.
   useEffect(() => {
     let current = true
     loadMessages(session.id).then((list) => {
-      if (current) setMessages(list)
+      if (current) setLoaded({ sessionId: session.id, messages: list })
     })
     return () => {
       current = false

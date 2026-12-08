@@ -318,6 +318,20 @@ describe('the overview page', () => {
     await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => url === '/api/sessions/v/messages')).toHaveLength(2))
   })
 
+  test('switching sessions never shows the previous session\'s conversation', async () => {
+    let answerW: (value: unknown) => void = () => {}
+    vi.stubGlobal('fetch', vi.fn((url: string) => url === '/api/sessions/v/messages'
+      ? Promise.resolve({ ok: true, json: () => Promise.resolve([{ role: 'user', text: 'Voxa secret plan', at: null }]) })
+      : new Promise((resolve) => { answerW = resolve })))
+    const { rerender } = render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="v" />)
+    await screen.findByText('Voxa secret plan')
+
+    rerender(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="w" />)
+
+    expect(screen.queryByText('Voxa secret plan')).toBeNull() // Not even while Weather_Station's is still loading.
+    answerW({ ok: true, json: () => Promise.resolve([]) })
+  })
+
   test('a continue that fails says why and starts nothing', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404, json: () => Promise.resolve({ error: 'Switchboard does not show that session.' }) }))
     const onStarted = vi.fn()
