@@ -24,10 +24,8 @@ export function SessionDetails({ session, card, onStarted = () => {}, runningHer
   // Kept with the session it belongs to, so another session's conversation is never shown, even for a moment.
   const [loaded, setLoaded] = useState<{ sessionId: string; messages: RecentMessage[] } | null>(null)
   const messages = loaded?.sessionId === session.id ? loaded.messages : null
-  // Read when the details open, and again whenever the session changes, so the conversation follows it live: its
-  // last activity, or its last message, since a log line may carry no time.
-  const lastMessageRole = session.lastMessage?.role
-  const lastMessageText = session.lastMessage?.text
+  // Read when the details open, and again on every update of the session (each arrives as a new snapshot object),
+  // so the conversation follows it live, even for a log line without a time or one repeating the last message.
   useEffect(() => {
     let current = true
     loadMessages(session.id).then((list) => {
@@ -36,7 +34,7 @@ export function SessionDetails({ session, card, onStarted = () => {}, runningHer
     return () => {
       current = false
     }
-  }, [session.id, session.lastActivityAt, lastMessageRole, lastMessageText])
+  }, [session])
   const command = session.kind === 'codex' ? 'codex resume' : 'claude --resume'
 
   async function continueHere() {

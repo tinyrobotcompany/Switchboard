@@ -330,6 +330,18 @@ describe('the overview page', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
   })
 
+  test('every update of the session reads the conversation again, even one that looks the same', async () => {
+    const fetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve([]) }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { rerender } = render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="v" />)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+    const repeated = sessions.map((x) => (x.id === 'v' ? { ...x } : x)) // A new update with the same visible fields.
+    rerender(<OverviewView overview={buildOverview(repeated, now)} sessions={repeated} status="live" details="v" />)
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+  })
+
   test('switching sessions never shows the previous session\'s conversation', async () => {
     let answerW: (value: unknown) => void = () => {}
     vi.stubGlobal('fetch', vi.fn((url: string) => url === '/api/sessions/v/messages'
