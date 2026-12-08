@@ -54,10 +54,21 @@ public sealed class TerminalSessionsTests
     }
 
     [Fact]
-    public void Two_terminals_started_in_the_same_folder_in_the_same_second_stay_unknown()
+    public void A_session_within_the_start_tolerance_of_the_next_terminal_is_that_terminals()
+    {
+        // tmux rounds the later start down to the second, so its session may look up to two seconds early.
+        var terminals = TerminalSessions.Link(
+            [Codex("t1", "/p/Voxa", Nine), Codex("t2", "/p/Voxa", Nine.AddMinutes(1))],
+            [Launch("b", AgentKind.Codex, "/p/Voxa", Nine.AddMinutes(1).AddSeconds(-1))]);
+
+        Assert.Equal([("t1", (string?)null), ("t2", "b")], terminals.Select(t => (t.Id, t.SessionId)));
+    }
+
+    [Fact]
+    public void Two_terminals_started_in_the_same_folder_within_two_seconds_stay_unknown()
     {
         var terminals = TerminalSessions.Link(
-            [Codex("t1", "/p/Voxa", Nine), Codex("t2", "/p/Voxa", Nine)],
+            [Codex("t1", "/p/Voxa", Nine), Codex("t2", "/p/Voxa", Nine.AddSeconds(2))],
             [Launch("a", AgentKind.Codex, "/p/Voxa", Nine.AddSeconds(1)), Launch("b", AgentKind.Codex, "/p/Voxa", Nine.AddSeconds(2))]);
 
         Assert.All(terminals, t => Assert.Null(t.SessionId)); // tmux cannot tell which started first.

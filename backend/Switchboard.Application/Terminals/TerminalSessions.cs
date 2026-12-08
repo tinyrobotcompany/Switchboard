@@ -55,18 +55,20 @@ public static class TerminalSessions
         var unmatched = terminals.Where(t => t.SessionId is null && t.Agent == AgentKind.Codex).OrderBy(t => t.StartedAt).ToList();
         foreach (var terminal in unmatched)
         {
-            // tmux records starts to the second: two in one folder in the same second cannot be told apart.
-            if (unmatched.Any(t => t != terminal && t.ProjectDirectory == terminal.ProjectDirectory && t.StartedAt == terminal.StartedAt))
+            // tmux records starts to the second: two in one folder that close together cannot be told apart.
+            if (unmatched.Any(t => t != terminal && t.ProjectDirectory == terminal.ProjectDirectory
+                && (t.StartedAt - terminal.StartedAt).Duration() <= StartTolerance))
             {
                 continue;
             }
 
-            // A session launched once the next new Codex terminal in this folder had started may be that one's.
+            // A session launched once the next new Codex terminal in this folder may have started is that one's, so the
+            // windows never overlap.
             var next = unmatched.FirstOrDefault(t => t.ProjectDirectory == terminal.ProjectDirectory && t.StartedAt > terminal.StartedAt);
             var session = launches
                 .Where(l => l.Agent == AgentKind.Codex && l.Directory == terminal.ProjectDirectory
                     && l.StartedAt >= terminal.StartedAt - StartTolerance
-                    && (next is null || l.StartedAt < next.StartedAt)
+                    && (next is null || l.StartedAt < next.StartedAt - StartTolerance)
                     && !taken.Contains(l.SessionId))
                 .OrderBy(l => l.StartedAt)
                 .FirstOrDefault();

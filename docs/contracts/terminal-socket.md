@@ -15,7 +15,8 @@ adapter (a UUID).
 `agent` is `claudeCode` or `codex`. `sessionId` is the session the terminal runs (the id of its log), or null while
 unknown: Switchboard starts Claude Code with an id it chooses (`--session-id`), a resume keeps the id it resumes,
 and a new Codex terminal runs the first Codex session launched in its folder from when it started and before the
-next new Codex terminal there started (two started in the same second stay unknown); that match is
+next new Codex terminal there started, less two seconds since tmux rounds starts to the second (two started
+within two seconds of each other stay unknown); that match is
 kept with the terminal (in tmux), so it does not change later or after a restart. A terminal closes as soon as its agent ends (ADR-0002, issue #24), so
 every listed terminal has its agent running. The page lists these terminals in its sidebar, and each opens live beside it; the old `/terminal.html` page now only goes to the overview.
 
