@@ -9,11 +9,18 @@ using Switchboard.Application.Terminals;
 
 namespace Switchboard.Api.Tests.Terminals;
 
-/// <summary>The Switchboard test host with the terminal host replaced by a fake.</summary>
-internal sealed class TerminalsApp(SwitchboardFactory factory, ITerminalHost terminals) : IDisposable
+/// <summary>The Switchboard test host with the terminal host, and optionally the older sessions, replaced by fakes.</summary>
+internal sealed class TerminalsApp(SwitchboardFactory factory, ITerminalHost terminals, IOlderSessions? older = null) : IDisposable
 {
     private readonly WebApplicationFactory<Program> app = factory.WithWebHostBuilder(
-        builder => builder.ConfigureTestServices(services => services.AddSingleton(terminals)));
+        builder => builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton(terminals);
+            if (older is not null)
+            {
+                services.AddSingleton(older);
+            }
+        }));
 
     public TestServer Server => app.Server;
 

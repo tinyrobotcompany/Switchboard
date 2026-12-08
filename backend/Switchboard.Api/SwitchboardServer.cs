@@ -32,7 +32,9 @@ public static class SwitchboardServer
         builder.Services.AddOptions<SessionLogFollowerOptions>().BindConfiguration("Switchboard:Logs");
         builder.Services.AddSingleton<SessionCatalog>();
         builder.Services.AddSingleton<SessionEventStream>();
-        builder.Services.AddHostedService<SessionLogService>(); // Reads recent logs before the server answers.
+        builder.Services.AddSingleton<SessionLogService>();
+        builder.Services.AddHostedService(services => services.GetRequiredService<SessionLogService>()); // Reads recent logs before the server answers.
+        builder.Services.AddSingleton<IOlderSessions>(services => services.GetRequiredService<SessionLogService>());
         builder.Services.AddHostedService<TokenPublisher>(); // Writes the token once the server is listening.
         // Agents run on Switchboard's own tmux server (ADR-0002); tests point it at a throwaway socket.
         builder.Services.AddSingleton<ITerminalHost>(_ => new TmuxTerminalHost(new TmuxOptions
@@ -50,6 +52,7 @@ public static class SwitchboardServer
         app.MapGet("/api/health", () => TypedResults.Ok(new { status = "ok" }));
         app.MapSessionExchange();
         app.MapGet("/api/events", (HttpContext context, SessionEventStream stream) => stream.RunAsync(context));
+        app.MapOlderSessions();
         app.MapTerminals();
         return app;
     }

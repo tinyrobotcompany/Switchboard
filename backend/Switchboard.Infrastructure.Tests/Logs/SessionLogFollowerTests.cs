@@ -244,6 +244,199 @@ public sealed class SessionLogFollowerTests : IDisposable
     }
 
     [Fact]
+    public async Task Older_sessions_load_on_demand_newest_first_in_pages()
+    {
+        // Issue #72: start-up stays at 24 hours; older sessions load when Simon asks, newest first.
+        tree.WriteOld(tree.ClaudeFile("11111111-1111-1111-1111-111111111111"), Line("five days") + "\n", DateTime.UtcNow.AddDays(-5));
+        tree.WriteOld(tree.ClaudeFile("22222222-2222-2222-2222-222222222222"), Line("three days") + "\n", DateTime.UtcNow.AddDays(-3));
+        tree.WriteOld(tree.CodexFile(CodexId), Line("four days") + "\n", DateTime.UtcNow.AddDays(-4));
+        await using var follower = Follower();
+        await follower.StartAsync();
+        Assert.Equal(3, follower.Remaining);
+        Assert.Empty(sink.Raws);
+
+        Assert.Equal(new OlderSessionsPage(Loaded: 2, Remaining: 1), await follower.LoadAsync(2, CancellationToken.None));
+        Assert.Equal([Line("three days"), Line("four days")], sink.Raws);
+
+        Assert.Equal(new OlderSessionsPage(Loaded: 1, Remaining: 0), await follower.LoadAsync(2, CancellationToken.None));
+        Assert.Equal(new OlderSessionsPage(Loaded: 0, Remaining: 0), await follower.LoadAsync(2, CancellationToken.None));
+        Assert.Equal([Line("three days"), Line("four days"), Line("five days")], sink.Raws);
+    }
+
+    [Fact]
+    public async Task Two_pages_asked_for_at_once_load_two_different_pages()
+    {
+        tree.WriteOld(tree.ClaudeFile("11111111-1111-1111-1111-111111111111"), Line("older") + "\n", DateTime.UtcNow.AddDays(-5));
+        tree.WriteOld(tree.ClaudeFile("22222222-2222-2222-2222-222222222222"), Line("newer") + "\n", DateTime.UtcNow.AddDays(-3));
+        await using var follower = Follower();
+        await follower.StartAsync();
+
+        var pages = await Task.WhenAll(follower.LoadAsync(1, CancellationToken.None), follower.LoadAsync(1, CancellationToken.None));
+
+        Assert.Equal([1, 1], pages.Select(page => page.Loaded));
+        Assert.Equal(0, follower.Remaining);
+        Assert.Equal([Line("newer"), Line("older")], sink.Raws);
+    }
+
+    [Fact]
+    public async Task A_page_cancelled_while_waiting_for_another_loads_nothing()
+    {
+        tree.WriteOld(tree.ClaudeFile("11111111-1111-1111-1111-111111111111"), Line("older") + "\n", DateTime.UtcNow.AddDays(-5));
+        tree.WriteOld(tree.ClaudeFile("22222222-2222-2222-2222-222222222222"), Line("newer") + "\n", DateTime.UtcNow.AddDays(-3));
+        using var release = new ManualResetEventSlim();
+        var holding = new HoldingSink(sink, Line("newer"), () => { }, "never arrives", release);
+        await using var follower = Follower(holding);
+        await follower.StartAsync();
+        var first = follower.LoadAsync(1, CancellationToken.None);
+        await sink.WaitForRawAsync(Line("newer")); // The first page is reading.
+
+        using var gone = new CancellationTokenSource();
+        var second = follower.LoadAsync(1, gone.Token);
+        await gone.CancelAsync(); // The browser went away while it waited.
+        release.Set();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
+        Assert.Equal(1, (await first).Loaded);
+        Assert.Equal(1, follower.Remaining); // The second page was never read.
+    }
+
+    [Fact]
+    public async Task A_page_that_has_started_finishes_even_if_its_caller_goes_away()
+    {
+        tree.WriteOld(tree.ClaudeFile(ClaudeId), Line("old one") + "\n" + Line("old two") + "\n");
+        using var gone = new CancellationTokenSource();
+        var holding = new HoldingSink(sink, Line("old one"), () => gone.Cancel(), "never arrives", new ManualResetEventSlim(true));
+        await using var follower = Follower(holding);
+        await follower.StartAsync();
+
+        var page = await follower.LoadAsync(1, gone.Token);
+
+        Assert.Equal(1, page.Loaded);
+        Assert.Equal([Line("old one"), Line("old two")], sink.Raws); // Read in full, never half.
+    }
+
+    [Fact]
+    public async Task The_count_of_older_sessions_stays_consistent_while_pages_load()
+    {
+        for (var i = 0; i < 30; i++)
+        {
+            tree.WriteOld(tree.ClaudeFile($"{i:00000000}-1111-1111-1111-111111111111"), Line($"old {i}") + "\n", DateTime.UtcNow.AddDays(-2 - i));
+        }
+
+        await using var follower = Follower();
+        await follower.StartAsync();
+        var counts = new List<int>();
+        var loading = Task.WhenAll(Enumerable.Range(0, 30).Select(_ => follower.LoadAsync(1, CancellationToken.None)));
+        while (!loading.IsCompleted)
+        {
+            counts.Add(follower.Remaining);
+        }
+
+        await loading;
+        Assert.All(counts, count => Assert.InRange(count, 0, 30));
+        Assert.Equal(counts.OrderByDescending(c => c), counts); // Never goes back up.
+        Assert.Equal(0, follower.Remaining);
+    }
+
+    [Fact]
+    public async Task A_loaded_older_session_follows_live_updates_like_a_recent_one()
+    {
+        var old = tree.ClaudeFile(ClaudeId);
+        tree.WriteOld(old, Line("old") + "\n");
+        await using var follower = Follower();
+        await follower.StartAsync();
+        await follower.LoadAsync(10, CancellationToken.None);
+
+        LogTree.Append(old, Line("new") + "\n");
+
+        await sink.WaitForRawAsync(Line("new"));
+        Assert.Equal([Line("old"), Line("new")], sink.Raws);
+    }
+
+    [Fact]
+    public async Task A_page_counts_only_what_it_read_and_keeps_an_unreadable_session_for_later()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // Unix file modes only.
+        }
+
+        var locked = tree.ClaudeFile(ClaudeId);
+        tree.WriteOld(locked, Line("locked") + "\n");
+        await using var follower = Follower();
+        await follower.StartAsync();
+        File.SetUnixFileMode(locked, UnixFileMode.None);
+        try
+        {
+            Assert.Equal(new OlderSessionsPage(Loaded: 0, Remaining: 1), await follower.LoadAsync(10, CancellationToken.None));
+
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            Assert.Equal(new OlderSessionsPage(Loaded: 1, Remaining: 0), await follower.LoadAsync(10, CancellationToken.None));
+            Assert.Equal([Line("locked")], sink.Raws);
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+    }
+
+    [Fact]
+    public async Task Live_files_keep_updating_while_an_older_page_is_delivered()
+    {
+        var live = tree.CodexFile(CodexId);
+        LogTree.Write(live, Line("live") + "\n");
+        tree.WriteOld(tree.ClaudeFile(ClaudeId), Line("old one") + "\n" + Line("old two") + "\n");
+        // Holds the older page in the middle of its delivery until the live line has arrived (or 5 s).
+        var holding = new HoldingSink(sink, Line("old one"), () => LogTree.Append(live, Line("live later") + "\n"), Line("live later"));
+        await using var follower = Follower(holding);
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("live"));
+
+        await follower.LoadAsync(10, CancellationToken.None);
+
+        Assert.Equal([Line("live"), Line("old one"), Line("live later"), Line("old two")], sink.Raws);
+    }
+
+    /// <summary>
+    /// Delivers to an inner sink; on one line it runs an action, then waits until another line arrives, or
+    /// <paramref name="release"/> is set, or 5 s.
+    /// </summary>
+    private sealed class HoldingSink(RecordingSink inner, string holdOn, Action meanwhile, string until, ManualResetEventSlim? release = null)
+        : ISessionEventSink
+    {
+        public void Receive(SessionEvent sessionEvent)
+        {
+            inner.Receive(sessionEvent);
+            if (sessionEvent.Raw == holdOn)
+            {
+                meanwhile();
+                var arrived = inner.WaitForRawAsync(until, TimeSpan.FromSeconds(5)).ContinueWith(_ => { });
+                if (release is null)
+                {
+                    arrived.Wait();
+                }
+                else
+                {
+                    Task.WaitAny(arrived, Task.Run(() => release.Wait(TimeSpan.FromSeconds(5))));
+                }
+            }
+        }
+
+        public void Replace(string sessionId) => inner.Replace(sessionId);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task A_page_holds_at_least_one_session(int count)
+    {
+        await using var follower = Follower();
+        await follower.StartAsync();
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => follower.LoadAsync(count, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task An_old_file_that_changes_is_read_in_full()
     {
         var old = tree.ClaudeFile(ClaudeId);
