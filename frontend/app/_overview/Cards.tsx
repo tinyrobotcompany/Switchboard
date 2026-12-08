@@ -2,7 +2,24 @@ import type { Card } from './overview'
 
 // The overview's session cards (PRD UI-01, UI-02).
 
-export const dotColour: Record<Card['state'], string> = { needsYou: 'bg-attn', working: 'bg-working', finished: 'bg-ok', idle: 'bg-muted' }
+
+/** Working, needs you, finished or idle, at a glance: working spins and needing Simon pulses, unless motion is reduced. */
+export function StateMark({ state }: { state: Card['state'] }) {
+  return (
+    <span className="flex size-[18px] shrink-0 items-center justify-center" aria-hidden="true">
+      {state === 'working' && (
+        <span data-motion="spin" className="size-3 rounded-full border-2 border-working/25 border-t-working motion-safe:animate-spin" />
+      )}
+      {state === 'needsYou' && <span data-motion="pulse" className="size-2.5 rounded-full bg-attn motion-safe:animate-attention" />}
+      {state === 'finished' && (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="text-ok">
+          <path d="M5 12.5l4.5 4.5L19 7.5" />
+        </svg>
+      )}
+      {state === 'idle' && <span className="size-2 rounded-full bg-muted/60" />}
+    </span>
+  )
+}
 
 export function AgentBadge({ agent }: { agent: string }) {
   const colours = agent === 'Codex' ? 'bg-codex-tint text-codex' : 'bg-claude-tint text-claude'
@@ -22,9 +39,7 @@ export function NeedsYouCard({ card, action }: { card: Card; action?: CardAction
         <span className="text-xs text-muted">{card.age}</span>
       </div>
       <div className="flex items-center gap-2 font-semibold text-attn">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" /><path d="M12 7v6M12 16.5v.5" />
-        </svg>
+        <StateMark state="needsYou" />
         {card.stateLabel}
       </div>
       {card.attentionDetail && (
@@ -38,13 +53,17 @@ export function NeedsYouCard({ card, action }: { card: Card; action?: CardAction
 
 export function SessionCard({ card, action }: { card: Card; action?: CardAction }) {
   return (
-    <article className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface px-[18px] py-4">
+    <article className="relative flex flex-col gap-2.5 overflow-hidden rounded-xl border border-line bg-surface px-[18px] py-4">
+      {card.state === 'working' && (
+        <span data-motion="sweep" aria-hidden="true"
+          className="absolute inset-x-0 top-0 h-0.5 bg-[linear-gradient(90deg,transparent_35%,var(--working)_50%,transparent_65%)] bg-size-[250%_100%] motion-safe:animate-sweep motion-reduce:hidden" />
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <AgentBadge agent={card.agent} />
         <span className="font-mono text-xs text-muted">{card.branch}</span>
       </div>
       <div className="flex items-center gap-2 font-semibold">
-        <span className={`size-[9px] rounded-full ${dotColour[card.state]}`} aria-hidden="true" />
+        <StateMark state={card.state} />
         {card.stateLabel}
       </div>
       <div className="font-mono text-[12.5px]">{card.activity}</div>
