@@ -53,6 +53,7 @@ public static class SwitchboardServer
         app.MapSessionExchange();
         app.MapGet("/api/events", (HttpContext context, SessionEventStream stream) => stream.RunAsync(context));
         app.MapOlderSessions();
+        app.MapSessionMessages();
         app.MapTerminals();
         return app;
     }
