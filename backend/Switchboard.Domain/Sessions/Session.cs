@@ -9,6 +9,10 @@ public sealed class Session : Activity
     private readonly List<SubAgent> agents = [];
     private readonly List<Report> reports = [];
     private readonly List<PullRequest> pullRequests = [];
+    private readonly List<RecentMessage> recentMessages = [];
+
+    /// <summary>How many of the session's own messages are kept for its details (issue #39).</summary>
+    public const int RecentMessageLimit = 30;
 
     public Session(string id)
     {
@@ -25,6 +29,9 @@ public sealed class Session : Activity
     public IReadOnlyList<SubAgent> Agents => agents.AsReadOnly();
     public IReadOnlyList<Report> Reports => reports.AsReadOnly();
     public IReadOnlyList<PullRequest> PullRequests => pullRequests.AsReadOnly();
+
+    /// <summary>The session's own last messages, oldest first; a sub-agent's are not part of it.</summary>
+    public IReadOnlyList<RecentMessage> RecentMessages => recentMessages.AsReadOnly();
     public Diagnostics Diagnostics { get; } = new();
 
     public TokenUsage TotalTokens => agents.Aggregate(Tokens, (sum, agent) => sum.Add(agent.Tokens));
@@ -75,6 +82,15 @@ public sealed class Session : Activity
 
         if (e.AgentId is null)
         {
+            if (e.Payload is MessageAdded message)
+            {
+                recentMessages.Add(new RecentMessage(message.Role, message.Text, e.Timestamp));
+                if (recentMessages.Count > RecentMessageLimit)
+                {
+                    recentMessages.RemoveAt(0);
+                }
+            }
+
             ApplyToSession(e.Payload);
         }
         else

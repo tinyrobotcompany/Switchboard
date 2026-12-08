@@ -52,6 +52,16 @@ public sealed class SessionCatalogTests
     }
 
     [Fact]
+    public void A_sessions_recent_conversation_is_read_by_its_id()
+    {
+        var catalog = new SessionCatalog();
+        catalog.Receive(new SessionEvent("s1", null, Noon, "{}", new MessageAdded(MessageRole.User, "Hello")));
+
+        Assert.Equal([new RecentMessage(MessageRole.User, "Hello", Noon)], catalog.MessagesOf("s1"));
+        Assert.Null(catalog.MessagesOf("unknown"));
+    }
+
+    [Fact]
     public void Later_events_apply_to_the_same_session()
     {
         var catalog = new SessionCatalog();

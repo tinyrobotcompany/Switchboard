@@ -89,6 +89,33 @@ public sealed class SessionTests
     }
 
     [Fact]
+    public void A_session_keeps_its_recent_conversation_in_order_with_times()
+    {
+        var session = Started();
+        session.Apply(Ev(new MessageAdded(MessageRole.User, "Fix the race"), second: 1));
+        session.Apply(Ev(new MessageAdded(MessageRole.Assistant, "Reproduced it."), second: 2));
+        session.Apply(Ev(new MessageAdded(MessageRole.Assistant, "A sub-agent's report"), second: 3, agent: "a1"));
+
+        Assert.Equal(
+            [new RecentMessage(MessageRole.User, "Fix the race", T0.AddSeconds(1)), new RecentMessage(MessageRole.Assistant, "Reproduced it.", T0.AddSeconds(2))],
+            session.RecentMessages); // The session's own conversation, not its sub-agents'.
+    }
+
+    [Fact]
+    public void Only_the_last_thirty_messages_are_kept()
+    {
+        var session = Started();
+        for (var i = 0; i < 35; i++)
+        {
+            session.Apply(Ev(new MessageAdded(MessageRole.Assistant, $"message {i}"), second: i));
+        }
+
+        Assert.Equal(30, session.RecentMessages.Count);
+        Assert.Equal("message 5", session.RecentMessages[0].Text);
+        Assert.Equal("message 34", session.RecentMessages[^1].Text);
+    }
+
+    [Fact]
     public void A_location_with_its_repository_puts_the_session_in_that_repository()
     {
         var session = Started("/Users/example/skills");
