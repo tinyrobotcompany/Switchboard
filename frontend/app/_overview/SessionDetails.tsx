@@ -1,8 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AgentBadge } from './Cards'
 import { Markdown } from './Markdown'
+import { loadMessages, type RecentMessage } from './messages'
 import type { Card } from './overview'
 import { resumeSession } from './terminals'
 import type { SessionSnapshot } from './types'
@@ -20,6 +21,17 @@ export function SessionDetails({ session, card, onStarted = () => {}, runningHer
 }) {
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [messages, setMessages] = useState<RecentMessage[] | null>(null)
+  // Read when the details open, and again whenever the session changes, so the conversation follows it live.
+  useEffect(() => {
+    let current = true
+    loadMessages(session.id).then((list) => {
+      if (current) setMessages(list)
+    })
+    return () => {
+      current = false
+    }
+  }, [session.id, session.lastActivityAt])
   const command = session.kind === 'codex' ? 'codex resume' : 'claude --resume'
 
   async function continueHere() {
@@ -90,7 +102,19 @@ export function SessionDetails({ session, card, onStarted = () => {}, runningHer
         </div>
       )}
 
-      {card.lastMessage && (
+      {messages && messages.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          <h3 id="recent-conversation" className="m-0 text-[13px] font-bold uppercase tracking-[0.06em] text-muted">Recent conversation</h3>
+          <ol aria-labelledby="recent-conversation" className="m-0 flex list-none flex-col gap-2.5 p-0">
+            {messages.map((message, index) => (
+              <li key={index} className={`flex max-w-[85%] flex-col gap-1 rounded-[10px] px-3.5 py-2.5 ${message.role === 'user' ? 'self-end bg-raised' : 'border border-line bg-surface'}`}>
+                <span className="text-[11.5px] font-semibold text-muted">{message.role === 'user' ? 'You' : card.agent}</span>
+                <Markdown text={message.text} />
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : card.lastMessage && (
         <div className="flex flex-col gap-2">
           <h3 className="m-0 text-[13px] font-bold uppercase tracking-[0.06em] text-muted">Last message</h3>
           <div className="rounded-[10px] border border-line bg-surface px-3.5 py-3"><Markdown text={card.lastMessage} /></div>

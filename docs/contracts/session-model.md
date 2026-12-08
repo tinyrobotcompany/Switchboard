@@ -87,3 +87,11 @@ Switchboard's own `Origin` (ADR-0004).
 - `GET /api/sessions/older` → `{"remaining": 37}`: how many older sessions are not loaded yet.
 - `POST /api/sessions/older` → `{"loaded": 20, "remaining": 17}`: loads the next 20. Each loaded session then
   arrives on `/api/events` as a `session` message and follows live updates like a recent one.
+
+## Recent conversation (SWB-051, #39)
+
+`GET /api/sessions/<id>/messages` (session cookie required) → the session's own last 30 messages, oldest first:
+`[{"role":"user","text":"…","at":"2026-12-08T09:00:00+00:00"}, …]` (`at` is null when the log line has no
+time). A sub-agent's messages are not part of it. 404 for a session Switchboard does not show. The page reads it
+when a session's details open and again whenever that session changes; the event stream does not carry it, so it
+stays small.
