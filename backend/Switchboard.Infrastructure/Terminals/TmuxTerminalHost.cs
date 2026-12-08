@@ -185,8 +185,8 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
             return true;
         }
 
-        // It may have ended since the check above.
-        return (await ListAsync(CancellationToken.None)).Any(terminal => terminal.Id == id) ? throw Failure("set-option", result) : false;
+        // It may have ended since the check above. Only a read, so it stops with the request.
+        return (await ListAsync(cancellationToken)).Any(terminal => terminal.Id == id) ? throw Failure("set-option", result) : false;
     }
 
     public async Task<bool> StopAsync(string id, CancellationToken cancellationToken)
