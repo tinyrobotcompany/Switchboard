@@ -40,6 +40,7 @@ describe('the overview page', () => {
   })
 
   test('the page connects to the stream and shows sessions as they arrive, without reloading', async () => {
+    vi.useFakeTimers({ now, shouldAdvanceTime: true }) // The sessions are from "now"; the page reads the clock.
     const sources: FakeEventSource[] = []
     class FakeEventSource {
       listeners = new Map<string, (event: MessageEvent) => void>()
@@ -66,6 +67,7 @@ describe('the overview page', () => {
     expect(screen.getByText('Live')).toBeDefined()
     expect(screen.getByRole('region', { name: 'Needs you · 1' })).toBeDefined()
     expect(within(screen.getByRole('main')).getByText('fix/display-race')).toBeDefined()
+    vi.useRealTimers()
   })
 
   test('a refused start-up link stops before connecting and says so', async () => {
@@ -191,14 +193,17 @@ describe('the overview page', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.stubGlobal('EventSource', class { addEventListener() {} close() {} })
     const terminal = { id: 't', agent: 'codex', projectDirectory: '/p/Voxa', startedAt: '2026-12-06T08:00:00+00:00' }
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([]) })
-      .mockResolvedValue({ ok: true, json: () => Promise.resolve([{ ...terminal }]) })
+    let terminalReads = 0
+    const fetchMock = vi.fn((url: string) => {
+      if (url !== '/api/terminals') return Promise.resolve({ ok: true, json: () => Promise.resolve({ remaining: 0 }) })
+      terminalReads++
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(terminalReads === 1 ? [] : [{ ...terminal }]) })
+    })
     vi.stubGlobal('fetch', fetchMock)
     window.history.pushState(null, '', '/')
 
     const { unmount } = render(<Page />)
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(terminalReads).toBe(1))
     expect(screen.queryByRole('button', { name: 'Codex in Voxa' })).toBeNull()
 
     await act(() => vi.advanceTimersByTimeAsync(5000))
@@ -206,7 +211,7 @@ describe('the overview page', () => {
     expect(await screen.findByRole('button', { name: 'Codex in Voxa' })).toBeDefined()
     unmount()
     await act(() => vi.advanceTimersByTimeAsync(10000))
-    expect(fetchMock).toHaveBeenCalledTimes(2) // No refresh after leaving the page.
+    expect(terminalReads).toBe(2) // No refresh after leaving the page.
     vi.useRealTimers()
   })
 
@@ -301,6 +306,47 @@ describe('the overview page', () => {
 
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Switchboard does not show that session.'))
     expect(onStarted).not.toHaveBeenCalled()
+  })
+
+  test('sessions quiet for over a day are listed under Earlier, with a button for older ones', () => {
+    const old = sessions.map((x) => (x.id === 'w' ? { ...x, lastActivityAt: '2026-12-02T09:00:00Z', currentTool: null } : x))
+    const onLoadOlder = vi.fn()
+    render(<OverviewView overview={buildOverview(old, now)} status="live" olderRemaining={37} onLoadOlder={onLoadOlder} />)
+
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' })
+    expect(within(sidebar).getByRole('heading', { name: 'Earlier' })).toBeDefined()
+    expect(within(sidebar).getByRole('button', { name: 'Claude Code in Weather_Station' })).toBeDefined()
+    expect(screen.queryByRole('region', { name: 'Weather_Station' })).toBeNull() // Not in the overview of the last day.
+
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Load older sessions (37 more)' }))
+    expect(onLoadOlder).toHaveBeenCalledOnce()
+  })
+
+  test('with no older sessions left there is nothing to load', () => {
+    render(<OverviewView overview={buildOverview(sessions, now)} status="live" olderRemaining={0} />)
+
+    expect(screen.queryByRole('button', { name: /Load older sessions/ })).toBeNull()
+  })
+
+  test('the page asks how many older sessions there are, and loads a page of them on request', async () => {
+    vi.stubGlobal('EventSource', class { addEventListener() {} close() {} })
+    let remaining = 37
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (url === '/api/sessions/older' && init?.method === 'POST') {
+        remaining -= 20
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ loaded: 20, remaining }) })
+      }
+      if (url === '/api/sessions/older') return Promise.resolve({ ok: true, json: () => Promise.resolve({ remaining }) })
+      return Promise.resolve({ ok: true, status: 204, json: () => Promise.resolve([]) })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    window.history.pushState(null, '', '/')
+    render(<Page />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Load older sessions (37 more)' }))
+
+    expect(await screen.findByRole('button', { name: 'Load older sessions (17 more)' })).toBeDefined()
+    expect(fetchMock).toHaveBeenCalledWith('/api/sessions/older', { method: 'POST', credentials: 'same-origin' })
   })
 
   test('an expired start-up link says how to get in again', () => {
