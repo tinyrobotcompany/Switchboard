@@ -1,0 +1,35 @@
+#!/bin/sh
+# Starts an installed Switchboard (Homebrew, or an unpacked release archive): runs the packaged server on 127.0.0.1
+# with its packaged page, and opens the default browser with the start-up link once the server is listening.
+#   switchboard              Ctrl+C stops the server.
+#   switchboard --version    Prints the installed version.
+# Optional settings, read by the server too: Switchboard__Port (default 4820) and
+# Switchboard__StateDirectory (default ~/.switchboard, where the server writes its token).
+set -eu
+
+home="$(cd "$(dirname "$0")/.." && pwd)" # The package: bin/, libexec/, share/switchboard/.
+if [ "${1:-}" = "--version" ]; then
+  cat "$home/share/switchboard/VERSION"
+  exit 0
+fi
+
+command -v tmux >/dev/null 2>&1 || { echo "tmux is required to run agents: brew install tmux" >&2; exit 1; }
+port="${Switchboard__Port:-4820}"
+token_file="${Switchboard__StateDirectory:-$HOME/.switchboard}/token"
+
+# The server writes a new token only once it is listening. Until then the file may still hold an
+# earlier start's token, which must not be opened. $$ becomes the server's process id after exec below.
+previous="$(cat "$token_file" 2>/dev/null || true)"
+(
+  while kill -0 $$ 2>/dev/null; do
+    token="$(cat "$token_file" 2>/dev/null || true)"
+    if [ -n "$token" ] && [ "$token" != "$previous" ]; then
+      open "http://127.0.0.1:$port/#token=$token"
+      exit 0
+    fi
+    sleep 0.2
+  done
+) &
+
+cd "$home/libexec" # The server's settings (appsettings.json) sit next to it.
+exec ./switchboard-server --Switchboard:UiRoot="$home/share/switchboard/ui"

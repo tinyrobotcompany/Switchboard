@@ -75,6 +75,7 @@ Optional: `Switchboard__Port` and `Switchboard__StateDirectory` change the port 
 | Command | What it does |
 |---|---|
 | `sh scripts/switchboard.sh` | Builds what is out of date, starts Switchboard and opens it in Chrome (see above). |
+| `sh scripts/package.sh <osx-arm64\|osx-x64> <version> <out-dir>` | Builds a release package: the server self-contained (no .NET needed), the web page and the `switchboard` start command, as `switchboard-<version>-macos-<chip>.tar.gz`. Releases attach one per chip for Homebrew. |
 | `sh scripts/test.sh` | The single validation entry point: repository script tests, application unit tests and the 80% line-coverage gate. The hook and CI both run it. |
 | `sh scripts/test.sh --staged` | The same, against the staged snapshot (what the pre-commit hook runs). |
 | `sh scripts/security.sh` | Scanner self-test, full-history and staged secret scan, action pins and permissions, dependency audit. |

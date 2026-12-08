@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Proves the release package (Homebrew install route, Simon 2026-12-08): scripts/package.sh builds a self-contained
+# archive per Mac chip, and the packaged start command (packaging/switchboard) runs the server with its page and opens
+# the default browser with the start-up link once the server has published a new token. Stand-ins record what ran.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+fail() { echo "FAIL: $1" >&2; exit 1; }
+mkdir -p "$ROOT/.artifacts/tmp"
+fixtures=()
+trap 'rm -rf ${fixtures[@]+"${fixtures[@]}"}' EXIT
+scratch() { local dir; dir="$(mktemp -d "$ROOT/.artifacts/tmp/package-test.XXXXXX")"; fixtures+=("$dir"); echo "$dir"; }
+
+# --- scripts/package.sh -------------------------------------------------------------------------------------------
+repo="$(scratch)"
+mkdir -p "$repo/scripts" "$repo/packaging" "$repo/frontend" "$repo/backend/Switchboard.Api" "$repo/bin"
+cp "$ROOT/scripts/package.sh" "$repo/scripts/"
+cp "$ROOT/packaging/switchboard" "$repo/packaging/"
+echo licence > "$repo/LICENSE"
+cat > "$repo/bin/npm" <<'SH'
+#!/bin/sh
+echo "npm $*" >> "$CALLS"
+case "$*" in *" run build") mkdir -p "$2/out" && echo page > "$2/out/index.html" ;; esac
+SH
+cat > "$repo/bin/dotnet" <<'SH'
+#!/bin/sh
+echo "dotnet $* (in $(basename "$(pwd)"))" >> "$CALLS"
+out=""; previous=""
+for argument in "$@"; do [ "$previous" = "-o" ] && out="$argument"; previous="$argument"; done
+mkdir -p "$out" && echo server > "$out/Switchboard.Api" && echo '{}' > "$out/appsettings.json"
+SH
+chmod +x "$repo/bin/"*
+dist="$repo/dist"
+CALLS="$repo/calls" PATH="$repo/bin:$PATH" sh "$repo/scripts/package.sh" osx-arm64 1.2.3 "$dist" > "$repo/output" 2>&1 \
+  || { cat "$repo/output" >&2; fail "package.sh failed"; }
+archive="$dist/switchboard-1.2.3-macos-arm64.tar.gz"
+[ -f "$archive" ] || fail "no archive named switchboard-1.2.3-macos-arm64.tar.gz"
+listing="$(tar -tzf "$archive" | sort)"
+for entry in switchboard/bin/switchboard switchboard/libexec/switchboard-server switchboard/libexec/appsettings.json \
+  switchboard/share/switchboard/ui/index.html switchboard/share/switchboard/VERSION switchboard/share/switchboard/LICENSE; do
+  grep -qx "$entry" <<<"$listing" || fail "archive is missing $entry"
+done
+grep -q "dotnet publish Switchboard.Api/Switchboard.Api.csproj -c Release -r osx-arm64 --self-contained .*-p:RestoreLockedMode=true" "$repo/calls" \
+  || fail "the server was not published self-contained for osx-arm64 with the locked dependencies"
+grep -q "(in backend)" "$repo/calls" || fail "dotnet ran outside backend/ (global.json not applied)"
+grep -q "npm --prefix .*/frontend ci" "$repo/calls" || fail "the web page dependencies were not installed with npm ci"
+unpacked="$(scratch)"; tar -xzf "$archive" -C "$unpacked"
+[ -x "$unpacked/switchboard/bin/switchboard" ] || fail "the start command is not executable"
+[ "$(cat "$unpacked/switchboard/share/switchboard/VERSION")" = "1.2.3" ] || fail "VERSION is not the version given"
+if sh "$repo/scripts/package.sh" windows-x64 1.2.3 "$dist" > /dev/null 2>&1; then fail "an unknown platform was accepted"; fi
+echo "ok - package.sh builds a self-contained archive per Mac chip and refuses others"
+
+# --- packaging/switchboard ------------------------------------------------------------------------------------------
+installed() {
+  local dir; dir="$(scratch)"
+  mkdir -p "$dir/switchboard/bin" "$dir/switchboard/libexec" "$dir/switchboard/share/switchboard/ui" "$dir/tools" "$dir/state"
+  cp "$ROOT/packaging/switchboard" "$dir/switchboard/bin/"
+  echo 2.0.0 > "$dir/switchboard/share/switchboard/VERSION"
+  cat > "$dir/switchboard/libexec/switchboard-server" <<'SH'
+#!/bin/sh
+echo "server in $(basename "$(pwd)") with $*" >> "$CALLS"
+printf 'fresh-token' > "$Switchboard__StateDirectory/token"; sleep 1
+SH
+  printf '#!/bin/sh\necho "open $*" >> "$CALLS"\n' > "$dir/tools/open"
+  printf '#!/bin/sh\nexit 0\n' > "$dir/tools/tmux"
+  chmod +x "$dir/switchboard/bin/switchboard" "$dir/switchboard/libexec/switchboard-server" "$dir/tools/"*
+  echo "$dir"
+}
+
+app="$(installed)"
+printf 'old-token' > "$app/state/token"
+CALLS="$app/calls" PATH="$app/tools:/usr/bin:/bin" Switchboard__Port=4998 Switchboard__StateDirectory="$app/state" \
+  "$app/switchboard/bin/switchboard" > "$app/output" 2>&1 || { cat "$app/output" >&2; fail "the start command failed"; }
+sleep 1
+grep -qx "server in libexec with --Switchboard:UiRoot=$app/switchboard/share/switchboard/ui" "$app/calls" \
+  || { cat "$app/calls" >&2; fail "the server did not run from libexec with the packaged page"; }
+grep -qx "open http://127.0.0.1:4998/#token=fresh-token" "$app/calls" || { cat "$app/calls" >&2; fail "the browser was not opened with the new token"; }
+grep -q "old-token" "$app/calls" && fail "an earlier start's token was opened"
+echo "ok - the start command runs the packaged server and opens the browser with the new token"
+
+[ "$("$app/switchboard/bin/switchboard" --version)" = "2.0.0" ] || fail "--version does not print the packaged version"
+echo "ok - --version prints the packaged version"
+
+bare="$(installed)"; rm "$bare/tools/tmux"
+# Only the tools the start command needs, so a tmux installed on the machine (CI has one) is not found.
+for tool in cat dirname sleep; do ln -s "$(command -v "$tool")" "$bare/tools/$tool"; done
+if CALLS="$bare/calls" PATH="$bare/tools" Switchboard__StateDirectory="$bare/state" \
+  "$bare/switchboard/bin/switchboard" > "$bare/output" 2>&1; then fail "it started without tmux"; fi
+grep -q "tmux is required" "$bare/output" || fail "a missing tmux is not explained"
+[ ! -f "$bare/calls" ] || fail "the server ran without tmux"
+echo "ok - without tmux it says what to install and starts nothing"

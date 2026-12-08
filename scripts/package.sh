@@ -1,0 +1,38 @@
+#!/bin/sh
+# Builds a release package for one Mac chip: the server published self-contained (no .NET needed), the static web
+# page, and the start command, as switchboard-<version>-macos-<arm64|x64>.tar.gz (Homebrew route, Simon 2026-12-08).
+#   sh scripts/package.sh <osx-arm64|osx-x64> <version> <out-dir>
+set -eu
+
+rid="${1:-}"; version="${2:-}"; out="${3:-}"
+case "$rid" in
+  osx-arm64) suffix=macos-arm64 ;;
+  osx-x64) suffix=macos-x64 ;;
+  *) echo "usage: sh scripts/package.sh <osx-arm64|osx-x64> <version> <out-dir>" >&2; exit 2 ;;
+esac
+[ -n "$version" ] && [ -n "$out" ] || { echo "usage: sh scripts/package.sh <osx-arm64|osx-x64> <version> <out-dir>" >&2; exit 2; }
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+work="$root/.artifacts/package/$rid"
+package="$work/switchboard"
+rm -rf "$work"
+mkdir -p "$package/bin" "$package/libexec" "$package/share/switchboard"
+
+npm --prefix "$root/frontend" ci
+npm --prefix "$root/frontend" run build
+
+# dotnet runs inside backend/ so backend/global.json pins the SDK.
+(cd "$root/backend" && dotnet publish Switchboard.Api/Switchboard.Api.csproj -c Release -r "$rid" --self-contained \
+  -p:DebugType=none -p:RestoreLockedMode=true -o "$work/publish" --nologo -v quiet)
+
+cp "$work/publish/Switchboard.Api" "$package/libexec/switchboard-server"
+cp "$work/publish/appsettings.json" "$package/libexec/"
+cp -R "$root/frontend/out" "$package/share/switchboard/ui"
+cp "$root/packaging/switchboard" "$package/bin/switchboard"
+chmod +x "$package/bin/switchboard" "$package/libexec/switchboard-server"
+printf '%s\n' "$version" > "$package/share/switchboard/VERSION"
+cp "$root/LICENSE" "$package/share/switchboard/LICENSE"
+
+mkdir -p "$out"
+tar -czf "$out/switchboard-$version-$suffix.tar.gz" -C "$work" switchboard
+echo "$out/switchboard-$version-$suffix.tar.gz"
