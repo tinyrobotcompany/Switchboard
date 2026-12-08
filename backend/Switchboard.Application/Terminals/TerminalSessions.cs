@@ -6,7 +6,9 @@ namespace Switchboard.Application.Terminals;
 /// <summary>
 /// Which session each terminal runs, so a session card can open its terminal (Simon's test of 2026-12-07, point 3).
 /// A Claude Code or resumed terminal already knows its session. Codex chooses the id of a new session itself, so a new
-/// Codex terminal runs the first Codex session launched in its folder from when it started that no other terminal runs.
+/// Codex terminal runs the first Codex session launched in its folder from when it started, and before the next new
+/// Codex terminal in that folder started, that no other terminal runs. When none fits, it stays unknown for now rather
+/// than take a session that may be another terminal's.
 /// </summary>
 public static class TerminalSessions
 {
@@ -50,11 +52,22 @@ public static class TerminalSessions
         ArgumentNullException.ThrowIfNull(launches);
         var taken = terminals.Select(t => t.SessionId).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var found = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var terminal in terminals.Where(t => t.SessionId is null && t.Agent == AgentKind.Codex).OrderBy(t => t.StartedAt))
+        var unmatched = terminals.Where(t => t.SessionId is null && t.Agent == AgentKind.Codex).OrderBy(t => t.StartedAt).ToList();
+        foreach (var terminal in unmatched)
         {
+            // tmux records starts to the second: two in one folder in the same second cannot be told apart.
+            if (unmatched.Any(t => t != terminal && t.ProjectDirectory == terminal.ProjectDirectory && t.StartedAt == terminal.StartedAt))
+            {
+                continue;
+            }
+
+            // A session launched once the next new Codex terminal in this folder had started may be that one's.
+            var next = unmatched.FirstOrDefault(t => t.ProjectDirectory == terminal.ProjectDirectory && t.StartedAt > terminal.StartedAt);
             var session = launches
                 .Where(l => l.Agent == AgentKind.Codex && l.Directory == terminal.ProjectDirectory
-                    && l.StartedAt >= terminal.StartedAt - StartTolerance && !taken.Contains(l.SessionId))
+                    && l.StartedAt >= terminal.StartedAt - StartTolerance
+                    && (next is null || l.StartedAt < next.StartedAt)
+                    && !taken.Contains(l.SessionId))
                 .OrderBy(l => l.StartedAt)
                 .FirstOrDefault();
             if (session is not null)

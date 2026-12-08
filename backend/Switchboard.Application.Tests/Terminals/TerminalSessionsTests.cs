@@ -43,6 +43,27 @@ public sealed class TerminalSessionsTests
     }
 
     [Fact]
+    public void An_earlier_terminal_never_takes_the_session_of_a_later_one_in_the_same_folder()
+    {
+        // Only the later terminal's session has appeared yet: the earlier one waits for its own.
+        var terminals = TerminalSessions.Link(
+            [Codex("t1", "/p/Voxa", Nine), Codex("t2", "/p/Voxa", Nine.AddMinutes(1))],
+            [Launch("b", AgentKind.Codex, "/p/Voxa", Nine.AddMinutes(1).AddSeconds(2))]);
+
+        Assert.Equal([("t1", (string?)null), ("t2", "b")], terminals.Select(t => (t.Id, t.SessionId)));
+    }
+
+    [Fact]
+    public void Two_terminals_started_in_the_same_folder_in_the_same_second_stay_unknown()
+    {
+        var terminals = TerminalSessions.Link(
+            [Codex("t1", "/p/Voxa", Nine), Codex("t2", "/p/Voxa", Nine)],
+            [Launch("a", AgentKind.Codex, "/p/Voxa", Nine.AddSeconds(1)), Launch("b", AgentKind.Codex, "/p/Voxa", Nine.AddSeconds(2))]);
+
+        Assert.All(terminals, t => Assert.Null(t.SessionId)); // tmux cannot tell which started first.
+    }
+
+    [Fact]
     public void A_session_another_terminal_already_runs_is_not_given_again()
     {
         var resumed = new OwnedTerminal("t0", AgentKind.Codex, "/p/Voxa", Nine, SessionId: "a");
