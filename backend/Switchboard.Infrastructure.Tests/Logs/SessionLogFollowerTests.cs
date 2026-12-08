@@ -244,6 +244,52 @@ public sealed class SessionLogFollowerTests : IDisposable
     }
 
     [Fact]
+    public async Task Older_sessions_load_on_demand_newest_first_in_pages()
+    {
+        // Issue #72: start-up stays at 24 hours; older sessions load when Simon asks, newest first.
+        tree.WriteOld(tree.ClaudeFile("11111111-1111-1111-1111-111111111111"), Line("five days") + "\n", DateTime.UtcNow.AddDays(-5));
+        tree.WriteOld(tree.ClaudeFile("22222222-2222-2222-2222-222222222222"), Line("three days") + "\n", DateTime.UtcNow.AddDays(-3));
+        tree.WriteOld(tree.CodexFile(CodexId), Line("four days") + "\n", DateTime.UtcNow.AddDays(-4));
+        await using var follower = Follower();
+        await follower.StartAsync();
+        Assert.Equal(3, follower.Remaining);
+        Assert.Empty(sink.Raws);
+
+        Assert.Equal(new OlderSessionsPage(Loaded: 2, Remaining: 1), await follower.LoadAsync(2, CancellationToken.None));
+        Assert.Equal([Line("three days"), Line("four days")], sink.Raws);
+
+        Assert.Equal(new OlderSessionsPage(Loaded: 1, Remaining: 0), await follower.LoadAsync(2, CancellationToken.None));
+        Assert.Equal(new OlderSessionsPage(Loaded: 0, Remaining: 0), await follower.LoadAsync(2, CancellationToken.None));
+        Assert.Equal([Line("three days"), Line("four days"), Line("five days")], sink.Raws);
+    }
+
+    [Fact]
+    public async Task A_loaded_older_session_follows_live_updates_like_a_recent_one()
+    {
+        var old = tree.ClaudeFile(ClaudeId);
+        tree.WriteOld(old, Line("old") + "\n");
+        await using var follower = Follower();
+        await follower.StartAsync();
+        await follower.LoadAsync(10, CancellationToken.None);
+
+        LogTree.Append(old, Line("new") + "\n");
+
+        await sink.WaitForRawAsync(Line("new"));
+        Assert.Equal([Line("old"), Line("new")], sink.Raws);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task A_page_holds_at_least_one_session(int count)
+    {
+        await using var follower = Follower();
+        await follower.StartAsync();
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => follower.LoadAsync(count, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task An_old_file_that_changes_is_read_in_full()
     {
         var old = tree.ClaudeFile(ClaudeId);

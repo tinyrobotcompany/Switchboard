@@ -13,7 +13,7 @@ namespace Switchboard.Infrastructure.Logs;
 /// fails unexpectedly is reported once and no longer read. Nothing else stops. Line content is never logged
 /// (PRD SEC-05).
 /// </remarks>
-public sealed class SessionLogFollower : IAsyncDisposable
+public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
 {
     private readonly SessionLogFollowerOptions options;
     private readonly ISessionEventSink sink;
@@ -25,6 +25,7 @@ public sealed class SessionLogFollower : IAsyncDisposable
     private readonly SemaphoreSlim changed = new(0, 1);
     private readonly CancellationTokenSource stopping = new();
     private readonly Lock state = new();
+    private readonly Lock checking = new(); // One check, or one page of older sessions, at a time.
     private Task? following;
     private bool started;
     private bool disposed;
@@ -160,8 +161,50 @@ public sealed class SessionLogFollower : IAsyncDisposable
         }
     }
 
-    /// <summary>Lists both roots and catches up every file. Runs on one thread at a time.</summary>
+    public int Remaining
+    {
+        get
+        {
+            lock (checking)
+            {
+                return files.Values.Count(f => f.DormantSince is not null);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Reads the <paramref name="count"/> most recently written files that were too old to read at start-up (issue
+    /// #72). From then on they are followed like any other file.
+    /// </summary>
+    public Task<OlderSessionsPage> LoadAsync(int count, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        return Task.Run(() =>
+        {
+            lock (checking)
+            {
+                var page = files.Values.Where(f => f.DormantSince is not null).OrderByDescending(f => f.DormantSince).Take(count).ToList();
+                foreach (var followed in page)
+                {
+                    followed.Wake();
+                    CatchUp(followed.File, new FileInfo(followed.File.Path), DateTime.MinValue, cancellationToken);
+                }
+
+                return new OlderSessionsPage(page.Count, files.Values.Count(f => f.DormantSince is not null));
+            }
+        }, cancellationToken);
+    }
+
+    /// <summary>Lists both roots and catches up every file, one check at a time.</summary>
     private void Check(DateTime oldestToRead, CancellationToken cancellationToken)
+    {
+        lock (checking)
+        {
+            CheckFiles(oldestToRead, cancellationToken);
+        }
+    }
+
+    private void CheckFiles(DateTime oldestToRead, CancellationToken cancellationToken)
     {
         WatchRoot(options.ClaudeProjectsRoot);
         WatchRoot(options.CodexSessionsRoot);

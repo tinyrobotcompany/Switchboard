@@ -28,12 +28,14 @@ internal sealed class FollowedFile
     private byte[] head = [];
     private long offset;
     private bool cleared; // The session was replaced with an empty one and nothing has been read since.
+    private bool dormant; // Too old to read when first seen, and not changed or asked for since.
 
     private FollowedFile(SessionLogFile file, long maxLineBytes, (long, DateTime)? dormantAs)
     {
         this.file = file;
         this.maxLineBytes = maxLineBytes;
         lastSeen = dormantAs;
+        dormant = dormantAs is not null;
         reader = file.NewReader();
         lines = new LineSplitter(maxLineBytes);
     }
@@ -43,6 +45,18 @@ internal sealed class FollowedFile
     public static FollowedFile Dormant(SessionLogFile file, long maxLineBytes, long length, DateTime writtenAtUtc) =>
         new(file, maxLineBytes, (length, writtenAtUtc));
 
+    public SessionLogFile File => file;
+
+    /// <summary>When a dormant file was last written, or null once it is read.</summary>
+    public DateTime? DormantSince => dormant ? lastSeen?.WrittenAt : null;
+
+    /// <summary>Makes a dormant file read in full at its next catch-up, as Simon asked for it (issue #72).</summary>
+    public void Wake()
+    {
+        dormant = false;
+        lastSeen = null;
+    }
+
     /// <summary>Reads what was added since the last call and delivers its events.</summary>
     public void CatchUp(long length, DateTime writtenAtUtc, ISessionEventSink sink, CancellationToken cancellationToken)
     {
@@ -50,6 +64,8 @@ internal sealed class FollowedFile
         {
             return; // Unchanged, or dormant and still untouched.
         }
+
+        dormant = false; // It changed, so it is read from now on.
 
         if (offset > 0 && (length < offset || !HeadIsUnchanged()))
         {
