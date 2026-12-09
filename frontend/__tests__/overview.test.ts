@@ -288,3 +288,13 @@ test('a session waiting for permission still shows the tool it waits on', () => 
 
   expect(card).toMatchObject({ state: 'needsYou', activity: 'Bash: gh pr create' })
 })
+
+test('an agent in a long silent tool call outside Switchboard is open and working (Codex review of #118)', () => {
+  const overview = buildOverview([
+    session({ id: 'build', lastActivityAt: '2026-12-04T11:30:00Z', currentTool: { name: 'Bash', summary: 'dotnet test' } }),
+  ], now)
+
+  const item = buildSidebar(overview, []).projects[0].items[0]
+
+  expect(item).toMatchObject({ state: 'working', open: true })
+})

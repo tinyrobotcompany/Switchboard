@@ -175,7 +175,7 @@ export interface SidebarItem {
   state: CardState
   /** The Switchboard terminal that runs it, which a click opens; null for a session running elsewhere. */
   terminalId: string | null
-  /** Still open: Switchboard runs it, or it was active in the last 10 minutes (Simon, 2026-12-09). */
+  /** Still open: Switchboard runs it, it is working, or it was active in the last 10 minutes (Simon, 2026-12-09). */
   open: boolean
 }
 
@@ -204,7 +204,7 @@ export function buildSidebar(overview: Overview, terminals: OwnedTerminal[]): Si
     age: card.age,
     state: card.state,
     terminalId: terminalOf.get(card.id) ?? null,
-    open: terminalOf.has(card.id) || card.recentlyActive,
+    open: terminalOf.has(card.id) || card.recentlyActive || card.state === 'working', // Working is always open.
   })
   const needsYouIds = new Set(overview.needsYou.map((c) => c.id))
   const inSwitchboard = terminals
