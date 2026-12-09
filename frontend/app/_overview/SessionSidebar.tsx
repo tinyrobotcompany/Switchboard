@@ -22,12 +22,15 @@ export function SessionSidebar({ sidebar, current, onOverview, onChoose, olderRe
   const row = 'flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-raised aria-[current=page]:bg-accent/15 aria-[current=page]:shadow-[inset_4px_0_0_var(--accent)]'
   const choose = (item: SidebarItem, label: string) => {
     const isCurrent = current !== null && (item.terminalId ?? item.id) === current
+    const word = activityWord(item)
+    const wordId = `activity-${item.id}`
     return (
       <button
         key={item.id}
         type="button"
         aria-current={isCurrent ? 'page' : undefined}
         aria-label={label}
+        aria-describedby={word ? wordId : undefined}
         data-current={isCurrent ? 'true' : undefined}
         data-open={item.open ? 'true' : 'false'}
         onClick={() => onChoose(item)}
@@ -43,7 +46,7 @@ export function SessionSidebar({ sidebar, current, onOverview, onChoose, olderRe
                 <path d="M4 7l5 5-5 5" /><path d="M12 18h8" />
               </svg>
             )}
-            <ActivityWord item={item} />
+            {word && <ActivityWord id={wordId} word={word} />}
           </span>
           <span className="flex min-w-0 gap-2 text-[12px] text-muted">
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
@@ -95,12 +98,17 @@ export function SessionSidebar({ sidebar, current, onOverview, onChoose, olderRe
 }
 
 /**
- * Says in words, not by colour alone (WCAG 1.4.1), whether an open agent is working or idle (Simon, 2026-12-09). A
- * session waiting for Simon has its own section and mark; a closed one says nothing.
+ * Whether an open agent is working or idle, said in words rather than by colour alone (WCAG 1.4.1; Simon, 2026-12-09).
+ * A session waiting for Simon has its own section and mark; a closed one says nothing.
  */
-function ActivityWord({ item }: { item: SidebarItem }) {
+function activityWord(item: SidebarItem): 'Working' | 'Idle' | null {
   if (!item.open || item.state === 'needsYou') return null
-  return item.state === 'working'
-    ? <span className="ml-auto shrink-0 rounded-md bg-working/15 px-1.5 text-[11px] font-bold text-working">Working</span>
-    : <span className="ml-auto shrink-0 rounded-md border border-line px-1.5 text-[11px] font-semibold text-muted">Idle</span>
+  return item.state === 'working' ? 'Working' : 'Idle'
+}
+
+/** The word, which is also the row's accessible description, as its aria-label hides the row's text. */
+function ActivityWord({ id, word }: { id: string; word: 'Working' | 'Idle' }) {
+  return word === 'Working'
+    ? <span id={id} className="ml-auto shrink-0 rounded-md bg-working/15 px-1.5 text-[11px] font-bold text-working">Working</span>
+    : <span id={id} className="ml-auto shrink-0 rounded-md border border-line px-1.5 text-[11px] font-semibold text-muted">Idle</span>
 }

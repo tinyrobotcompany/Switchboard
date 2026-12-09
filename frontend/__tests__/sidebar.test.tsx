@@ -38,4 +38,12 @@ describe('the sidebar shows which agents work and which are idle (Simon, 2026-12
     expect(row('a').dataset.current).toBe('true')
     expect(row('b').dataset.current).toBeUndefined()
   })
+
+  test('a screen reader hears whether an open agent is working or idle too (Codex review of #118)', () => {
+    show([item('busy', 'working', true), item('waiting', 'idle', true), item('old', 'idle', false)])
+
+    expect(screen.getByRole('button', { name: 'Codex on busy in p', description: 'Working' })).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Codex on waiting in p', description: 'Idle' })).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Codex on old in p', description: '' })).toBeDefined()
+  })
 })
