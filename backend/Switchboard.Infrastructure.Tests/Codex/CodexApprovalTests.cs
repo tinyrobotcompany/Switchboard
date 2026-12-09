@@ -168,4 +168,25 @@ public sealed class CodexApprovalTests : IDisposable
 
         Assert.NotNull(constructor);
     }
+
+    // Codex review of #127: separators inside quotes belong to the argument, as in the shell.
+    [Theory]
+    [InlineData("curl 'https://example.test/?a=1&b=2'")]
+    [InlineData("curl \\\"https://example.test/?a=1;b=2|c\\\"")]
+    public void A_separator_inside_quotes_does_not_start_another_command(string command)
+    {
+        Allow("curl");
+
+        Assert.DoesNotContain(Read(Reader(), Exec($$"""{cmd:"{{command}}",sandbox_permissions:"require_escalated"}""")), p => p is AttentionRaised);
+    }
+
+    [Fact]
+    public void Fields_in_single_quotes_are_read_too()
+    {
+        Allow("git", "ls-remote");
+
+        Assert.DoesNotContain(Read(Reader(), Exec("""{cmd:'git ls-remote origin',sandbox_permissions:'require_escalated'}""")), p => p is AttentionRaised);
+        Assert.Contains(new AttentionRaised(AttentionKind.PermissionPrompt, "Push Simon's fix?"),
+            Read(Reader(), Exec("""{cmd:'git push',sandbox_permissions:'require_escalated',justification:'Push Simon\'s fix?'}""")));
+    }
 }

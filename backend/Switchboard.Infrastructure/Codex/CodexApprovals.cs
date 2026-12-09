@@ -29,7 +29,7 @@ public sealed partial class CodexApprovals(string rulesFolder)
     private bool Approved(string command)
     {
         var rules = AllowedPrefixes();
-        var commands = Chain().Split(command).Select(Words).Where(words => words.Count > 0).ToList();
+        var commands = Commands(command).Select(Words).Where(words => words.Count > 0).ToList();
         return commands.Count > 0 && commands.All(words => rules.Any(rule => rule.Count <= words.Count
             && rule.Select((choices, i) => choices.Contains(words[i], StringComparer.Ordinal)).All(match => match)));
     }
@@ -100,19 +100,64 @@ public sealed partial class CodexApprovals(string rulesFolder)
         }
     }
 
-    /// <summary>The value of a string field, written as JSON or as a JavaScript object literal.</summary>
+    /// <summary>The value of a string field, written as JSON or as a JavaScript object literal, in either kind of quotes.</summary>
     private static string? Field(string call, string name)
     {
-        var match = Regex.Match(call, "[\"']?" + name + "[\"']?\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+        var match = Regex.Match(call, "[\"']?" + name + "[\"']?\\s*:\\s*(?:\"(?<d>(?:[^\"\\\\]|\\\\.)*)\"|'(?<s>(?:[^'\\\\]|\\\\.)*)')");
         if (!match.Success) return null;
+        var value = match.Groups["d"].Success ? match.Groups["d"].Value : match.Groups["s"].Value.Replace("\\'", "'").Replace("\"", "\\\"");
         try
         {
-            return JsonSerializer.Deserialize<string>($"\"{match.Groups[1].Value}\"");
+            return JsonSerializer.Deserialize<string>($"\"{value}\"");
         }
         catch (JsonException)
         {
-            return match.Groups[1].Value;
+            return value;
         }
+    }
+
+    /// <summary>
+    /// The commands a shell line chains, split as the shell does: at &amp;&amp;, ||, ;, |, &amp; and new lines, but not
+    /// inside quotes or after a backslash.
+    /// </summary>
+    private static List<string> Commands(string line)
+    {
+        var commands = new List<string>();
+        var current = new StringBuilder();
+        char? quote = null;
+        for (var i = 0; i < line.Length; i++)
+        {
+            var c = line[i];
+            if (quote is null && c == '\\' && i + 1 < line.Length)
+            {
+                current.Append(c).Append(line[++i]);
+                continue;
+            }
+
+            if (quote is { } q)
+            {
+                if (c == q) quote = null;
+                current.Append(c);
+            }
+            else if (c is '\'' or '"')
+            {
+                quote = c;
+                current.Append(c);
+            }
+            else if (c is ';' or '|' or '&' or '\n')
+            {
+                if (i + 1 < line.Length && (c is '|' or '&') && line[i + 1] == c) i++; // && and || are one separator.
+                commands.Add(current.ToString());
+                current.Clear();
+            }
+            else
+            {
+                current.Append(c);
+            }
+        }
+
+        commands.Add(current.ToString());
+        return commands;
     }
 
     /// <summary>A command's words, as a shell splits them: quotes group, and are removed.</summary>
@@ -152,9 +197,6 @@ public sealed partial class CodexApprovals(string rulesFolder)
 
     [GeneratedRegex("""["']?sandbox_permissions["']?\s*:\s*["']require_escalated["']""")]
     private static partial Regex Escalated();
-
-    [GeneratedRegex("""&&|\|\||[;|&\n]""")] // && and || first; a single & also starts another command.
-    private static partial Regex Chain();
 
     // A whole prefix_rule(...) call: quoted strings may hold parentheses.
     [GeneratedRegex(""""prefix_rule\s*\((?<body>(?:"(?:[^"\\]|\\.)*"|[^()"])*)\)"""")]
