@@ -3,8 +3,8 @@ using Switchboard.Application.Updates;
 namespace Switchboard.Application.Tests.Updates;
 
 /// <summary>
-/// The update notice (Simon, 2026-12-09): an installed Switchboard asks GitHub for the latest release at most once a day,
-/// across restarts too, and says when a newer one exists. ADR-0004 rule 8 records this one outbound call.
+/// The update notice (Simon, 2026-12-09): an installed Switchboard asks GitHub for the latest release each time it starts,
+/// then at most once a day while it runs, and says when a newer one exists. ADR-0004 rule 8 records this one outbound call.
 /// </summary>
 public sealed class UpdateCheckerTests
 {
@@ -57,29 +57,44 @@ public sealed class UpdateCheckerTests
     }
 
     [Fact]
-    public async Task A_restart_within_the_day_does_not_ask_again()
+    public async Task Each_start_asks_again_so_a_release_from_earlier_today_is_offered()
     {
+        // Simon (2026-12-09): 0.25.0 came out hours after the morning check and stayed hidden until the next day.
         feed.Latest = new ReleaseVersion(0, 24, 0);
         await Checker().StatusAsync(CancellationToken.None);
         clock.Advance(TimeSpan.FromHours(2));
+        feed.Latest = new ReleaseVersion(0, 25, 0);
 
-        var afterRestart = await Checker().StatusAsync(CancellationToken.None); // A new checker, the same stored check.
+        var afterRestart = await Checker().StatusAsync(CancellationToken.None); // A new checker, as at a new start.
 
+        Assert.Equal(2, feed.Calls);
+        Assert.Equal(new UpdateStatus("0.23.1", "0.25.0", Available: true), afterRestart);
+    }
+
+    [Fact]
+    public async Task Offline_at_start_still_offers_the_last_release_seen()
+    {
+        store.Record = new UpdateCheckRecord(Start.AddHours(-3), "0.24.0");
+        feed.Latest = null; // Offline.
+
+        var status = await Checker().StatusAsync(CancellationToken.None);
+
+        Assert.Equal(new UpdateStatus("0.23.1", "0.24.0", Available: true), status);
         Assert.Equal(1, feed.Calls);
-        Assert.Equal(new UpdateStatus("0.23.1", "0.24.0", Available: true), afterRestart);
     }
 
     [Fact]
     public async Task A_failed_check_counts_for_the_day_and_keeps_the_last_known_release()
     {
         feed.Latest = new ReleaseVersion(0, 24, 0);
-        await Checker().StatusAsync(CancellationToken.None);
+        var checker = Checker();
+        await checker.StatusAsync(CancellationToken.None);
         clock.Advance(TimeSpan.FromDays(1));
         feed.Latest = null; // The feed's contract: offline, refused or unreadable all answer null.
 
-        var offline = await Checker().StatusAsync(CancellationToken.None);
+        var offline = await checker.StatusAsync(CancellationToken.None);
         clock.Advance(TimeSpan.FromHours(1));
-        await Checker().StatusAsync(CancellationToken.None);
+        await checker.StatusAsync(CancellationToken.None);
 
         Assert.Equal(new UpdateStatus("0.23.1", "0.24.0", Available: true), offline);
         Assert.Equal(2, feed.Calls); // Offline does not mean asking on every page load.

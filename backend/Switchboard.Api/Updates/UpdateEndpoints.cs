@@ -7,7 +7,8 @@ namespace Switchboard.Api.Updates;
 
 /// <summary>
 /// The update notice (Simon, 2026-12-09): <c>GET /api/update</c> says whether a newer release exists. The page asks
-/// here; this server asks GitHub at most once a day (ADR-0004 rule 8). The guard has already checked the session cookie.
+/// here; this server asks GitHub as it starts, then at most once a day (ADR-0004 rule 8). The guard has already checked
+/// the session cookie.
 /// </summary>
 public static class UpdateEndpoints
 {
@@ -23,6 +24,8 @@ public static class UpdateEndpoints
             provider.GetRequiredService<IReleaseFeed>(),
             new UpdateCheckFile(provider.GetRequiredService<IOptions<LocalServerOptions>>().Value.StateDirectory),
             TimeProvider.System));
+        services.AddSingleton(new UpdateTerminal(Console.Out));
+        services.AddHostedService<UpdateAnnouncer>();
     }
 
     public static void MapUpdates(this WebApplication app) =>

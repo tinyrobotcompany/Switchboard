@@ -4,20 +4,26 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Switchboard.Api.Tests.Security;
+using Switchboard.Api.Updates;
 using Switchboard.Application.Updates;
 
 namespace Switchboard.Api.Tests.Updates;
 
 /// <summary>
-/// The update notice (Simon, 2026-12-09): the page asks the local server, which asks GitHub at most once a day
-/// (ADR-0004 rule 8). An installed Switchboard knows its version from the package; run from source it has none.
+/// The update notice (Simon, 2026-12-09): the server asks GitHub as it starts, then at most once a day while it runs
+/// (ADR-0004 rule 8); the page asks the server, and the terminal shows a newer release too. An installed Switchboard knows its version from the package; run from source it has none.
 /// </summary>
 public sealed class UpdateEndpointTests : IDisposable
 {
     private readonly SwitchboardFactory factory = new();
     private readonly FakeFeed feed = new();
+    private readonly StringWriter terminal = new();
 
-    public void Dispose() => factory.Dispose();
+    public void Dispose()
+    {
+        factory.Dispose();
+        terminal.Dispose();
+    }
 
     [Fact]
     public async Task An_installed_switchboard_says_when_a_newer_release_exists()
@@ -62,7 +68,7 @@ public sealed class UpdateEndpointTests : IDisposable
     }
 
     [Fact]
-    public async Task Page_loads_and_restarts_within_the_day_ask_once()
+    public async Task Each_start_asks_once_however_many_pages_ask()
     {
         feed.Latest = new ReleaseVersion(0, 24, 0);
         using (var first = Host(version: "0.23.1"))
@@ -71,10 +77,41 @@ public sealed class UpdateEndpointTests : IDisposable
             await GetAsync(first);
         }
 
+        Assert.Equal(1, feed.Calls);
         using var restarted = new SwitchboardFactory(factory.StateDirectory);
         await GetAsync(Host(version: "0.23.1", start: restarted));
 
+        Assert.Equal(2, feed.Calls); // Each run of switchboard asks again (Simon, 2026-12-09).
+    }
+
+    [Fact]
+    public async Task Starting_shows_a_newer_release_in_the_terminal_before_any_page_asks()
+    {
+        feed.Latest = new ReleaseVersion(0, 25, 0);
+        using var app = Host(version: "0.24.1");
+
+        _ = app.Server; // Started, and no page has asked.
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (terminal.ToString().Length == 0 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.Equal(
+            "Switchboard 0.25.0 is available (you have 0.24.1): brew update && brew upgrade switchboard" + Environment.NewLine,
+            terminal.ToString());
         Assert.Equal(1, feed.Calls);
+    }
+
+    [Fact]
+    public async Task Up_to_date_the_terminal_says_nothing()
+    {
+        feed.Latest = new ReleaseVersion(0, 24, 1);
+
+        await GetAsync(Host(version: "0.24.1"));
+
+        Assert.Equal(1, feed.Calls);
+        Assert.Equal("", terminal.ToString());
     }
 
     [Fact]
@@ -90,7 +127,6 @@ public sealed class UpdateEndpointTests : IDisposable
         using var response = await client.GetAsync(new Uri("/api/update", UriKind.Relative));
 
         Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(0, feed.Calls);
     }
 
     private WebApplicationFactory<Program> Host(string? version, string? updateCheck = null, SwitchboardFactory? start = null) =>
@@ -106,7 +142,11 @@ public sealed class UpdateEndpointTests : IDisposable
                 builder.UseSetting("Switchboard:UpdateCheck", updateCheck);
             }
 
-            builder.ConfigureTestServices(services => services.AddSingleton<IReleaseFeed>(feed));
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddSingleton<IReleaseFeed>(feed);
+                services.AddSingleton(new UpdateTerminal(TextWriter.Synchronized(terminal)));
+            });
         });
 
     private async Task<string> GetAsync(WebApplicationFactory<Program> app)
