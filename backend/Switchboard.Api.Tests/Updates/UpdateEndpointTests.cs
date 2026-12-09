@@ -121,6 +121,8 @@ public sealed class UpdateEndpointTests : IDisposable
         using var response = await client.GetAsync(new Uri("/api/health", UriKind.Relative));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.False(app.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.IsCancellationRequested);
+        Assert.Contains(factory.Logs.Entries, e => e.StartsWith("Warning Switchboard.Api.Updates.UpdateAnnouncer", StringComparison.Ordinal)
+            && e.Contains("IOException", StringComparison.Ordinal)); // Kept running, but not silently (Codex review of #120).
     }
 
     [Fact]

@@ -19,9 +19,11 @@ public static class UpdateAnnouncement
 /// <summary>
 /// Asks for the latest release as Switchboard starts, so each run of <c>switchboard</c> learns of a new release, and
 /// writes one line to its terminal when one exists (Simon, 2026-12-09). The page then gets the same answer. A notice is
-/// never worth stopping Switchboard for: a failure here is dropped, as an unhandled one would stop the whole host.
+/// never worth stopping Switchboard for: a failure here is logged and dropped, as an unhandled one would stop the whole
+/// host.
 /// </summary>
-internal sealed class UpdateAnnouncer(UpdateChecker checker, UpdateTerminal terminal) : BackgroundService
+internal sealed partial class UpdateAnnouncer(UpdateChecker checker, UpdateTerminal terminal, ILogger<UpdateAnnouncer> logger)
+    : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -34,7 +36,11 @@ internal sealed class UpdateAnnouncer(UpdateChecker checker, UpdateTerminal term
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            // Nothing to report to: the terminal may be the very thing that failed. The page still shows the notice.
+            // The page still shows the notice. Only the type is logged, as elsewhere in the server (SessionLogService).
+            NoticeFailed(logger, e.GetType().Name);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The start-up update notice failed with an unexpected {ExceptionType}.")]
+    private static partial void NoticeFailed(ILogger logger, string exceptionType);
 }
