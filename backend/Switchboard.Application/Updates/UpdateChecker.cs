@@ -4,9 +4,10 @@ namespace Switchboard.Application.Updates;
 public sealed record UpdateStatus(string? Current, string? Latest, bool Available);
 
 /// <summary>
-/// The update notice (Simon, 2026-12-09; ADR-0004 rule 8): asks the release feed at most once a day, counting
-/// restarts and failed attempts, and compares the answer with the installed version. Without an installed version
-/// (run from source, or the check turned off) it asks nothing.
+/// The update notice (Simon, 2026-12-09; ADR-0004 rule 8): asks the release feed each time Switchboard starts, then at
+/// most once a day while it runs, counting failed attempts, and compares the answer with the installed version. The
+/// saved check only supplies the last release seen when the feed cannot answer. Without an installed version (run from
+/// source, or the check turned off) it asks nothing.
 /// </summary>
 public sealed class UpdateChecker(ReleaseVersion? installed, IReleaseFeed feed, IUpdateCheckStore store, TimeProvider clock)
 {
@@ -14,7 +15,7 @@ public sealed class UpdateChecker(ReleaseVersion? installed, IReleaseFeed feed, 
 
     private readonly SemaphoreSlim checking = new(1, 1);
 
-    /// <summary>The last check of this run, so the limit holds even when the store cannot keep it.</summary>
+    /// <summary>The last check of this run: the once-a-day limit counts from it.</summary>
     private UpdateCheckRecord? remembered;
 
     public async Task<UpdateStatus> StatusAsync(CancellationToken cancellationToken)
@@ -42,17 +43,18 @@ public sealed class UpdateChecker(ReleaseVersion? installed, IReleaseFeed feed, 
         var now = clock.GetUtcNow();
         // A check stamped in the future (the clock moved back, or a bad file) is not trusted at all: it neither silences
         // checks nor supplies a release to offer.
-        var last = Newest(TrustedAt(remembered, now), TrustedAt(store.Read(), now));
-        ReleaseVersion.TryParse(last?.Latest, out var known);
-        if (last is not null && now - last.CheckedAt < Interval)
+        var thisRun = TrustedAt(remembered, now);
+        ReleaseVersion.TryParse(Newest(thisRun, TrustedAt(store.Read(), now))?.Latest, out var known);
+        if (thisRun is not null && now - thisRun.CheckedAt < Interval)
         {
             return known;
         }
 
-        // Offline or GitHub unreachable answers null: no notice, no error, and no new attempt until tomorrow.
+        // Offline or GitHub unreachable answers null: the last release seen, no error, and no new attempt this run until
+        // tomorrow.
         var latest = await feed.LatestAsync(cancellationToken) ?? known;
         remembered = new UpdateCheckRecord(now, latest?.ToString());
-        store.TryWrite(remembered); // Not kept means only that a restart may ask once more today.
+        store.TryWrite(remembered); // Not kept means only that a start while offline has no release to fall back on.
         return latest;
     }
 

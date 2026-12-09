@@ -76,15 +76,18 @@ nothing until they run it):
 - **What:** `GET https://api.github.com/repos/tinyrobotcompany/Switchboard/releases/latest`, Switchboard's own public
   releases API. The request carries only `User-Agent: Switchboard/<version>` (GitHub requires one) and an `Accept`
   header: no token, no cookie, no body, no session or transcript content. GitHub sees the user's IP address.
-- **When:** at most once a day, counting restarts and failed attempts. The time and the answer are kept in
-  `<state directory>/update-check.json` (owner-only, like the token). The page asks only the local server
-  (`GET /api/update`, session cookie required) and never contacts GitHub itself.
+- **When:** each time Switchboard starts, then at most once a day while it runs, counting failed attempts (amended by
+  Simon on 2026-12-09: a once-a-day limit across restarts hid releases published after the morning's check). The time
+  and the answer are kept in `<state directory>/update-check.json` (owner-only, like the token), so a start while
+  offline still knows the last release seen. A newer release is written as one line to the terminal that ran
+  `switchboard`. The page asks only the local server (`GET /api/update`, session cookie required) and never contacts
+  GitHub itself.
 - **Who:** only an installed Switchboard, whose start command passes the packaged version. Run from source, it never
   asks. `Switchboard__UpdateCheck=false` turns it off.
 - **Safety:** a 10-second timeout and a 1 MB answer limit. Only a full release tag (`v1.2.3`) is read. The page links
   only to `https://github.com/tinyrobotcompany/Switchboard/releases/tag/v<version>`. Offline or refused never shows an
   error: the notice keeps the last release already read, if one is newer than the installed version, and otherwise
-  shows nothing. A failed attempt still counts as the day's check.
+  shows nothing. A failed attempt still counts as the day's check for that run.
 - **Rejected:** no check (users never hear of fixes); checking from the page (needs a `connect-src` exception in the CSP,
   and one call per page load); updating automatically (would replace the server under running agents).
 

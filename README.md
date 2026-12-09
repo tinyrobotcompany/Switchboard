@@ -57,18 +57,20 @@ then run `switchboard/bin/switchboard`, with tmux installed. The sections below 
 
 ### Updates
 
-Homebrew doesn't tell you about new releases until you run it, so Switchboard does. Once a day, an installed
-Switchboard asks GitHub for its latest release. When a newer one exists, the top of the page shows
+Homebrew doesn't tell you about new releases until you run it, so Switchboard does. Each time you run `switchboard`,
+and then once a day while it keeps running, it asks GitHub for its latest release. When a newer one exists, the
+terminal prints "Switchboard 0.25.0 is available (you have 0.24.1): brew update && brew upgrade switchboard", and the
+top of the page shows
 "Switchboard 0.24.0 is available: `brew update && brew upgrade switchboard`", with a link to the release notes. To
 upgrade, stop Switchboard (Ctrl+C), then run `brew update && brew upgrade switchboard` and `switchboard`. Agents keep
 running while it's stopped. Run `brew update` first: Homebrew refreshes its taps by itself only once a day, so
 `brew upgrade` alone can report "already installed" for a release that's only a few hours old.
-Offline, nothing goes wrong: Switchboard keeps showing the last release it has already seen, if that's newer, and tries
-again the next day.
+The notice tells you about a release; it doesn't install it. Offline, nothing goes wrong: Switchboard keeps showing the
+last release it has already seen, if that's newer, and tries again at the next start or the next day.
 
 - **What is sent:** one request to `api.github.com/repos/tinyrobotcompany/Switchboard/releases/latest`, carrying the
   installed version as `User-Agent` and nothing else: no sessions, no transcripts, no account. GitHub sees your IP
-  address. The last check is kept in `~/.switchboard/update-check.json`, so restarts don't add requests. The rule is
+  address. The last check is kept in `~/.switchboard/update-check.json`, for starts without a connection. The rule is
   recorded in [ADR-0004](docs/adr/0004-local-only-security-model.md) (decision of 2026-12-09).
 - **Turn it off:** start with `Switchboard__UpdateCheck=false switchboard`. Run from source
   (`scripts/switchboard.sh`), Switchboard never checks.
