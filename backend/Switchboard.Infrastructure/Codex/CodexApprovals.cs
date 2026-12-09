@@ -30,28 +30,28 @@ public sealed partial class CodexApprovals(string rulesFolder)
     {
         var rules = AllowedPrefixes();
         var commands = Chain().Split(command).Select(Words).Where(words => words.Count > 0).ToList();
-        return commands.Count > 0 && commands.All(words => rules.Any(rule => rule.Length <= words.Count && rule.SequenceEqual(words.Take(rule.Length))));
+        return commands.Count > 0 && commands.All(words => rules.Any(rule => rule.Count <= words.Count
+            && rule.Select((choices, i) => choices.Contains(words[i], StringComparer.Ordinal)).All(match => match)));
     }
 
-    private List<string[]> AllowedPrefixes()
+    /// <summary>
+    /// Each allowed rule as its words, every word a list of the alternatives it accepts. A rule is read whole, so its
+    /// arguments may come in any order, over several lines, beside others; comment lines are skipped.
+    /// </summary>
+    private List<List<string[]>> AllowedPrefixes()
     {
-        var rules = new List<string[]>();
+        var rules = new List<List<string[]>>();
         try
         {
             if (!Directory.Exists(rulesFolder)) return rules;
             foreach (var file in Directory.EnumerateFiles(rulesFolder, "*.rules"))
             {
-                foreach (Match rule in Rule().Matches(File.ReadAllText(file)))
+                var text = string.Join('\n', File.ReadLines(file).Where(line => !line.TrimStart().StartsWith('#')));
+                foreach (Match call in RuleCall().Matches(text))
                 {
-                    if (rule.Groups["decision"].Value != "allow") continue;
-                    try
-                    {
-                        if (JsonSerializer.Deserialize<string[]>(rule.Groups["pattern"].Value) is { Length: > 0 } pattern) rules.Add(pattern);
-                    }
-                    catch (JsonException)
-                    {
-                        // A pattern that is not a plain list of words approves nothing.
-                    }
+                    var body = call.Groups["body"].Value;
+                    if (Decision().Match(body) is not { Success: true } decision || decision.Groups[1].Value != "allow") continue;
+                    if (Pattern().Match(body) is { Success: true } pattern && PatternWords(pattern.Groups[1].Value) is { Count: > 0 } rule) rules.Add(rule);
                 }
             }
         }
@@ -61,6 +61,43 @@ public sealed partial class CodexApprovals(string rulesFolder)
         }
 
         return rules;
+    }
+
+    /// <summary>A pattern list: each item a word or a list of alternative words. Anything else approves nothing.</summary>
+    private static List<string[]>? PatternWords(JsonElement list)
+    {
+        var words = new List<string[]>();
+        foreach (var item in list.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.String)
+            {
+                words.Add([item.GetString()!]);
+            }
+            else if (item.ValueKind == JsonValueKind.Array && item.GetArrayLength() > 0
+                && item.EnumerateArray().All(choice => choice.ValueKind == JsonValueKind.String))
+            {
+                words.Add(item.EnumerateArray().Select(choice => choice.GetString()!).ToArray());
+            }
+            else
+            {
+                return null;
+            }
+        }
+
+        return words;
+    }
+
+    private static List<string[]> PatternWords(string pattern)
+    {
+        try
+        {
+            using var list = JsonDocument.Parse(pattern, new JsonDocumentOptions { AllowTrailingCommas = true });
+            return list.RootElement.ValueKind == JsonValueKind.Array ? PatternWords(list.RootElement) ?? [] : [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
     }
 
     /// <summary>The value of a string field, written as JSON or as a JavaScript object literal.</summary>
@@ -119,6 +156,14 @@ public sealed partial class CodexApprovals(string rulesFolder)
     [GeneratedRegex("""&&|\|\||[;|\n]""")]
     private static partial Regex Chain();
 
-    [GeneratedRegex(""""prefix_rule\(\s*pattern\s*=\s*(?<pattern>\[[^\]]*\])\s*,\s*decision\s*=\s*"(?<decision>\w+)"""")]
-    private static partial Regex Rule();
+    // A whole prefix_rule(...) call: quoted strings may hold parentheses.
+    [GeneratedRegex(""""prefix_rule\s*\((?<body>(?:"(?:[^"\\]|\\.)*"|[^()"])*)\)"""")]
+    private static partial Regex RuleCall();
+
+    [GeneratedRegex(""""\bdecision\s*=\s*"(\w+)"""")]
+    private static partial Regex Decision();
+
+    // The pattern list, which may hold one level of alternatives: ["git", ["status", "diff"]].
+    [GeneratedRegex(""""\bpattern\s*=\s*(\[(?:"(?:[^"\\]|\\.)*"|\[(?:"(?:[^"\\]|\\.)*"|[^\]"])*\]|[^\[\]"])*\])"""")]
+    private static partial Regex Pattern();
 }

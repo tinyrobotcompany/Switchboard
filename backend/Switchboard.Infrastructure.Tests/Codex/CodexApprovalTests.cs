@@ -130,4 +130,25 @@ public sealed class CodexApprovalTests : IDisposable
 
         Assert.Contains(Read(reader, Exec("""{cmd:"git push",sandbox_permissions:"require_escalated"}""")), p => p is AttentionRaised);
     }
+
+    // Codex review of #127: rules in any order, over several lines, with other arguments or comments, still count.
+    [Theory]
+    [InlineData("prefix_rule(decision=\"allow\", pattern=[\"git\", \"ls-remote\"])")]
+    [InlineData("prefix_rule(\n    pattern = [\"git\", \"ls-remote\"],\n    decision = \"allow\",\n)")]
+    [InlineData("# Approved on Tuesday (for the release check)\nprefix_rule(pattern=[\"git\", \"ls-remote\"], justification=\"Check (remote) state\", decision=\"allow\")")]
+    [InlineData("prefix_rule(pattern=[\"git\", [\"ls-remote\", \"fetch\"]], decision=\"allow\")")]
+    public void A_rule_written_any_way_Codex_accepts_still_approves(string rule)
+    {
+        File.WriteAllText(Path.Combine(rules, "default.rules"), rule + "\n");
+
+        Assert.DoesNotContain(Read(Reader(), Exec("""{cmd:"git ls-remote origin",sandbox_permissions:"require_escalated"}""")), p => p is AttentionRaised);
+    }
+
+    [Fact]
+    public void An_alternative_in_a_rule_covers_only_its_listed_words()
+    {
+        File.WriteAllText(Path.Combine(rules, "default.rules"), "prefix_rule(pattern=[\"git\", [\"ls-remote\", \"fetch\"]], decision=\"allow\")\n");
+
+        Assert.Contains(Read(Reader(), Exec("""{cmd:"git push",sandbox_permissions:"require_escalated"}""")), p => p is AttentionRaised);
+    }
 }
