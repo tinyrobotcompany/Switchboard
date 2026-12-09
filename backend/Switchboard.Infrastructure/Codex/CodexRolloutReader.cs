@@ -38,7 +38,13 @@ public sealed partial class CodexRolloutReader
     private readonly CodexApprovals approvals;
     private AttentionRaised? asks; // Set while a line is read, when its command waits for Simon's decision.
 
-    public CodexRolloutReader(string sessionId, GitLocator? git = null, CodexApprovals? approvals = null)
+    public CodexRolloutReader(string sessionId, GitLocator? git = null)
+        : this(sessionId, git, approvals: null)
+    {
+    }
+
+    /// <summary>A reader that asks <paramref name="approvals"/> which commands wait for Simon (Simon's own rules when null).</summary>
+    public CodexRolloutReader(string sessionId, GitLocator? git, CodexApprovals? approvals)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         this.sessionId = sessionId;

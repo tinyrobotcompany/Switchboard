@@ -15,7 +15,7 @@ public sealed class CodexApprovalTests : IDisposable
 
     public void Dispose() => Directory.Delete(rules, recursive: true);
 
-    private CodexRolloutReader Reader() => new("s", approvals: new CodexApprovals(rules));
+    private CodexRolloutReader Reader() => new("s", null, new CodexApprovals(rules));
 
     private void Allow(params string[] pattern) => File.AppendAllText(Path.Combine(rules, "default.rules"),
         $"prefix_rule(pattern={JsonSerializer.Serialize(pattern)}, decision=\"allow\")\n");
@@ -126,7 +126,7 @@ public sealed class CodexApprovalTests : IDisposable
     [Fact]
     public void Without_a_rules_folder_every_command_outside_the_sandbox_asks()
     {
-        var reader = new CodexRolloutReader("s", approvals: new CodexApprovals(Path.Combine(rules, "missing")));
+        var reader = new CodexRolloutReader("s", null, new CodexApprovals(Path.Combine(rules, "missing")));
 
         Assert.Contains(Read(reader, Exec("""{cmd:"git push",sandbox_permissions:"require_escalated"}""")), p => p is AttentionRaised);
     }
@@ -150,5 +150,22 @@ public sealed class CodexApprovalTests : IDisposable
         File.WriteAllText(Path.Combine(rules, "default.rules"), "prefix_rule(pattern=[\"git\", [\"ls-remote\", \"fetch\"]], decision=\"allow\")\n");
 
         Assert.Contains(Read(Reader(), Exec("""{cmd:"git push",sandbox_permissions:"require_escalated"}""")), p => p is AttentionRaised);
+    }
+
+    // Codex review of #127: a single & starts another command, which must be approved too.
+    [Fact]
+    public void A_command_sent_to_the_background_after_an_approved_one_still_asks()
+    {
+        Allow("git", "status");
+
+        Assert.Contains(Read(Reader(), Exec("""{cmd:"git status & git push",sandbox_permissions:"require_escalated"}""")), p => p is AttentionRaised);
+    }
+
+    [Fact]
+    public void The_reader_can_still_be_built_without_approvals()
+    {
+        var constructor = typeof(CodexRolloutReader).GetConstructor([typeof(string), typeof(Switchboard.Infrastructure.Git.GitLocator)]);
+
+        Assert.NotNull(constructor);
     }
 }

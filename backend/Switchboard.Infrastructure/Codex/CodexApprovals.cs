@@ -153,7 +153,7 @@ public sealed partial class CodexApprovals(string rulesFolder)
     [GeneratedRegex("""["']?sandbox_permissions["']?\s*:\s*["']require_escalated["']""")]
     private static partial Regex Escalated();
 
-    [GeneratedRegex("""&&|\|\||[;|\n]""")]
+    [GeneratedRegex("""&&|\|\||[;|&\n]""")] // && and || first; a single & also starts another command.
     private static partial Regex Chain();
 
     // A whole prefix_rule(...) call: quoted strings may hold parentheses.
