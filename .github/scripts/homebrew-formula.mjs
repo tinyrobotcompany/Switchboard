@@ -36,7 +36,8 @@ class Switchboard < Formula
   def install
     # The archive's root holds bin/, libexec/ and share/ (scripts/package.sh).
     libexec.install "bin", "libexec", "share"
-    (bin/"switchboard").write_exec_script libexec/"bin/switchboard"
+    # write_exec_script puts a launcher named after its target inside the folder it is called on: bin/switchboard.
+    bin.write_exec_script libexec/"bin/switchboard"
   end
 
   test do
