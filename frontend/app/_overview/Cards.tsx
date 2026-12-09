@@ -21,9 +21,11 @@ export function StateMark({ state }: { state: Card['state'] }) {
   )
 }
 
-export function AgentBadge({ agent }: { agent: string }) {
+export function AgentBadge({ agent, compact = false }: { agent: string; compact?: boolean }) {
   const colours = agent === 'Codex' ? 'bg-codex-tint text-codex' : 'bg-claude-tint text-claude'
-  return <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${colours}`}>{agent}</span>
+  // Never wraps: a two-line tag made the sidebar's lines uneven (Simon, 2026-12-09).
+  const size = compact ? 'px-1.5 text-[11px] leading-[18px]' : 'px-2 py-0.5 text-xs'
+  return <span className={`shrink-0 whitespace-nowrap rounded-md font-semibold ${size} ${colours}`}>{agent}</span>
 }
 
 /** What a card's button does: open the terminal Switchboard runs it in, or show the details of one running elsewhere. */

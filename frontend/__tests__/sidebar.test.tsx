@@ -68,4 +68,23 @@ describe('the sidebar shows which agents work and which are idle (Simon, 2026-12
     expect(row('done').querySelector('svg:not([role="img"])')).toBeNull()
     expect(within(row('done')).getByText('Idle · 1m ago')).toBeDefined()
   })
+
+  // Simon, 2026-12-09 ("more professional looking, correctly centred"): in a long list the panel squeezed every line to
+  // fit, clipping its second line, and the agent tag wrapped onto two lines.
+  test('no line is squeezed when the list is longer than the panel, and the agent tag never wraps', () => {
+    const items = Array.from({ length: 30 }, (_, i) => item(`s${i}`, i === 0 ? 'working' : 'idle', true))
+    const sidebar: Sidebar = { working: [items[0]], needsYou: [], inSwitchboard: [], projects: [{ project: 'p', path: '/p', items: items.slice(1) }], earlier: [] }
+    render(<SessionSidebar sidebar={sidebar} current={null} onOverview={() => {}} onChoose={() => {}} />)
+
+    for (const button of screen.getAllByRole('button')) expect(button.className).toContain('shrink-0')
+    for (const tag of screen.getAllByText('Codex')) expect(tag.className).toMatch(/whitespace-nowrap/)
+  })
+
+  test('in the Working section the word Working is for screen readers only: the heading already says it', () => {
+    const sidebar: Sidebar = { working: [item('busy', 'working', true)], needsYou: [], inSwitchboard: [], projects: [], earlier: [] }
+    render(<SessionSidebar sidebar={sidebar} current={null} onOverview={() => {}} onChoose={() => {}} />)
+
+    expect(screen.getByRole('button', { name: 'Codex in busy', description: 'Working' })).toBeDefined()
+    expect(screen.getByText('Working').className).toContain('sr-only')
+  })
 })

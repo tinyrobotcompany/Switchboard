@@ -20,7 +20,8 @@ export function SessionSidebar({ sidebar, current, onOverview, onChoose, olderRe
   const needsYou = sidebar.needsYou.length
   // The line shown in the main panel is solid accent with dark text, which nothing else in the panel looks like; a
   // working line is tinted blue with a light running along it; an idle line is plain (Simon, 2026-12-09).
-  const row = 'relative flex w-full items-start gap-2 overflow-hidden rounded-lg px-2.5 py-2 text-left'
+  // shrink-0: in a list longer than the panel, the column would otherwise squeeze each line and clip its second line.
+  const row = 'relative flex w-full shrink-0 items-start gap-2 overflow-hidden rounded-lg px-2.5 py-2 text-left'
   const look = (isCurrent: boolean, working: boolean) =>
     isCurrent ? 'bg-accent text-bg' : working ? 'bg-working/15 shadow-[inset_4px_0_0_var(--working)] hover:bg-working/25' : 'hover:bg-raised'
   const choose = (item: SidebarItem, label: string) => {
@@ -43,23 +44,24 @@ export function SessionSidebar({ sidebar, current, onOverview, onChoose, olderRe
         className={`${row} ${look(isCurrent, working)}`}
       >
         {/* Only working and waiting have a mark: a tick on finished turns read as a second, different signal. */}
-        <span className="mt-0.5 flex size-[18px] shrink-0 items-center justify-center">
+        <span className="flex h-5 w-[18px] shrink-0 items-center justify-center">
           {(working || item.state === 'needsYou') && <StateMark state={item.state} />}
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex min-w-0 items-center gap-1.5">
-            <span className={`truncate ${isCurrent ? 'font-bold' : item.open ? 'font-semibold text-text' : 'font-medium text-muted'}`}>{item.name}</span>
-            <AgentBadge agent={item.agent} />
+          <span className="flex h-5 min-w-0 items-center gap-1.5">
+            <span className={`min-w-0 truncate leading-5 ${isCurrent ? 'font-bold' : item.open ? 'font-semibold text-text' : 'font-medium text-muted'}`}>{item.name}</span>
+            <AgentBadge agent={item.agent} compact />
             {item.terminalId && (
               <svg role="img" aria-label="Runs in Switchboard" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 ${isCurrent ? '' : 'text-accent'}`}>
                 <path d="M4 7l5 5-5 5" /><path d="M12 18h8" />
               </svg>
             )}
             {word === 'Working' && (
-              <span id={wordId} className={`ml-auto shrink-0 text-[12px] font-extrabold uppercase tracking-[0.05em] ${isCurrent ? '' : 'text-working'}`}>Working</span>
+              // Its section's heading, the tint, the bar and the spinner already show it: the word is for screen readers.
+              <span id={wordId} className="sr-only">Working</span>
             )}
           </span>
-          <span className={`flex min-w-0 gap-2 text-[12px] ${quiet}`}>
+          <span className={`flex min-w-0 gap-2 text-[12px] leading-4 ${quiet}`}>
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
             {word === 'Idle'
               ? <span id={wordId} className="shrink-0">Idle · {item.age}</span>
@@ -110,7 +112,7 @@ export function SessionSidebar({ sidebar, current, onOverview, onChoose, olderRe
       {sidebar.earlier.map((item) => choose(item, `${item.agent} in ${item.name}`))}
       {olderRemaining > 0 && (
         <button type="button" onClick={onLoadOlder} disabled={loadingOlder}
-          className="mt-1 rounded-lg px-2.5 py-2 text-left text-[12px] font-semibold text-accent hover:bg-raised disabled:opacity-50">
+          className="mt-1 shrink-0 rounded-lg px-2.5 py-2 text-left text-[12px] font-semibold text-accent hover:bg-raised disabled:opacity-50">
           {loadingOlder ? 'Loading…' : `Load older sessions (${olderRemaining} more)`}
         </button>
       )}
