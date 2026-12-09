@@ -142,11 +142,11 @@ case "$1" in
   update) [ -z "${UPDATE_FAILS:-}" ] || exit 1 ;;
   outdated) printf '%s\n' switchboard ${TMUX_OUTDATED:+tmux} ;;
   upgrade)
+    [ -z "${TMUX_OUTDATED:-}" ] || touch "$DIR/tmux-upgraded" # Homebrew upgrades an outdated tmux first.
     [ -z "${UPGRADE_FAILS:-}" ] || exit 1
     [ -z "${RECIPE_LAGS:-}" ] || exit 0 # Nothing newer in the recipe yet: Homebrew does nothing and succeeds.
     mkdir -p "$DIR/new/share/switchboard" && echo "$LATEST" > "$DIR/new/share/switchboard/VERSION"
-    rm "$DIR/opt/libexec" && ln -s "$DIR/new" "$DIR/opt/libexec"
-    [ -z "${TMUX_OUTDATED:-}" ] || touch "$DIR/tmux-upgraded" ;; # Homebrew upgrades an outdated tmux with it.
+    rm "$DIR/opt/libexec" && ln -s "$DIR/new" "$DIR/opt/libexec" ;;
   --prefix) if [ "${2:-}" = switchboard ]; then echo "$DIR/opt"; else echo "$PREFIX"; fi ;;
 esac
 SH
@@ -156,7 +156,7 @@ SH
 echo "tmux $*" >> "$CALLS"
 [ -n "${AGENTS:-}" ] || exit 1
 if [ -n "${TMUX_PROTOCOL_CHANGES:-}" ] && [ -f "$DIR/tmux-upgraded" ]; then echo "protocol version mismatch" >&2; exit 1; fi
-case "$*" in *display*pid*) echo "${SERVER_PID:-}" ;; esac
+case "$*" in *display*pid*) [ -z "${SERVER_ENDS:-}" ] || exit 1; echo "${SERVER_PID:-}" ;; esac # SERVER_ENDS: it ends just then.
 SH
   mkdir -p "$dir/prefix/bin" "$dir/opt" && ln -s "$dir/switchboard" "$dir/opt/libexec"
   printf '#!/bin/sh\necho "new switchboard with $* (updated=$SWITCHBOARD_UPDATED)" >> "$CALLS"\n' > "$dir/prefix/bin/switchboard"
@@ -252,6 +252,19 @@ kill "$other" 2>/dev/null || true
 grep -q "kill $other" "$reused/output" && { cat "$reused/output" >&2; fail "a process id reused by another tmux was named"; }
 zero="$(updatable)"; start "$zero" LATEST=2.1.0 TMUX_OUTDATED=1 AGENTS=1 TMUX_PROTOCOL_CHANGES=1 SERVER_PID=0 || fail "the start failed"
 grep -q "kill 0" "$zero/output" && fail "process 0 was named"
+# Codex review of #126: a server that ends just as its id is read never stops the start.
+racing="$(updatable)"; start "$racing" LATEST=2.1.0 TMUX_OUTDATED=1 AGENTS=1 SERVER_ENDS=1 || { cat "$racing/output" >&2; fail "a server ending as its id was read stopped the start"; }
+grep -q "^new switchboard" "$racing/calls" || fail "after the server ended, the new release did not start"
+# Codex review of #126: Homebrew upgrades tmux first, so the warning also comes when Switchboard's own upgrade then
+# fails or is not in Homebrew yet.
+for case in UPGRADE_FAILS RECIPE_LAGS; do
+  bash -c 'exec -a "tmux -L switchboard new-session -d" sleep 60' & held=$!
+  sleep 0.2
+  half="$(updatable)"; start "$half" LATEST=2.1.0 TMUX_OUTDATED=1 AGENTS=1 TMUX_PROTOCOL_CHANGES=1 SERVER_PID="$held" "$case=1" || fail "the start failed ($case)"
+  kill "$held" 2>/dev/null || true
+  grep -q "kill $held\b" "$half/output" || { cat "$half/output" >&2; fail "tmux lost the agents' server but no warning came ($case)"; }
+  grep -q "^server in libexec" "$half/calls" || fail "the installed release did not start ($case)"
+done
 echo "ok - if a new tmux cannot reach the agents' server, it says so plainly and still starts the new release"
 
 off="$(updatable)"; start "$off" LATEST=2.1.0 SWITCHBOARD_NO_AUTO_UPDATE=1 || fail "the start failed with updates off"
