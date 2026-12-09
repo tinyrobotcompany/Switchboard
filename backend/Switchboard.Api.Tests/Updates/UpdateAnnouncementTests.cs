@@ -11,7 +11,7 @@ public sealed class UpdateAnnouncementTests
     {
         var line = UpdateAnnouncement.For(new UpdateStatus("0.24.1", "0.25.0", Available: true));
 
-        Assert.Equal("Switchboard 0.25.0 is available (you have 0.24.1): brew update && brew upgrade switchboard", line);
+        Assert.Equal("Switchboard 0.25.0 is available (you have 0.24.1): stop Switchboard with Ctrl+C and run switchboard to install it.", line);
     }
 
     [Theory]

@@ -99,7 +99,7 @@ public sealed class UpdateEndpointTests : IDisposable
         }
 
         Assert.Equal(
-            "Switchboard 0.25.0 is available (you have 0.24.1): brew update && brew upgrade switchboard" + Environment.NewLine,
+            "Switchboard 0.25.0 is available (you have 0.24.1): stop Switchboard with Ctrl+C and run switchboard to install it." + Environment.NewLine,
             terminal.ToString());
         Assert.Equal(1, feed.Calls);
     }
