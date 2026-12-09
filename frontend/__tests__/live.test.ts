@@ -41,7 +41,7 @@ describe('signIn', () => {
       credentials: 'same-origin',
     })
     // Then checks the browser kept the cookie.
-    expect(fetchMock).toHaveBeenLastCalledWith('/api/session', { credentials: 'same-origin' })
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/session', { credentials: 'same-origin', cache: 'no-store' })
     expect(replaceState).toHaveBeenCalledWith(null, '', '/')
     expect(window.location.hash).toBe('')
   })
