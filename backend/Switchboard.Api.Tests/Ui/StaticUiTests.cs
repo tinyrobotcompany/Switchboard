@@ -35,6 +35,21 @@ public sealed class StaticUiTests : IDisposable
 
     [Theory]
     [InlineData("/")]
+    [InlineData("/index.html")]
+    [InlineData("/sessions/")]
+    public async Task A_page_is_always_checked_for_a_new_copy_so_an_update_shows_at_once(string path)
+    {
+        // Simon (2026-12-09): after upgrading to 0.25.2, Chrome kept showing the old page, which loads the old code.
+        using var client = factory.CreateLocalClient();
+
+        using var response = await client.GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoCache, $"{path} may be reused without asking the server");
+    }
+
+    [Theory]
+    [InlineData("/")]
     [InlineData("/_next/static/app.js")]
     [InlineData("/missing.html")]
     [InlineData("/api/health")]
