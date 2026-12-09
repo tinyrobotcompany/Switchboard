@@ -30,18 +30,32 @@ auto_update() {
     | sed -n 's/.*"tag_name": *"v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' | head -n 1)" || return 0
   [ -n "$latest" ] && is_newer "$latest" "$installed" || return 0
   echo "Updating Switchboard $installed to $latest..." >&2
-  brew update --quiet >/dev/null 2>&1 || true
+  if ! brew update --quiet >/dev/null 2>&1; then
+    echo "Switchboard could not install $latest: Homebrew could not refresh its recipes. Starting $installed." >&2
+    return 0
+  fi
   if brew outdated --quiet 2>/dev/null | grep -qx tmux && tmux -L switchboard list-sessions >/dev/null 2>&1; then
     echo "Not updating: it would also upgrade tmux while agents run. Starting $installed; end your agents, then run switchboard again." >&2
     return 0
   fi
-  if brew upgrade switchboard >&2; then
-    SWITCHBOARD_UPDATED=1 exec "$(brew --prefix)/bin/switchboard" "$@"
+  if ! brew upgrade switchboard >&2; then
+    echo "Switchboard could not install $latest. Starting $installed." >&2
+    return 0
   fi
-  echo "Switchboard could not install $latest. Starting $installed." >&2
+  # GitHub has a release a few minutes before Homebrew's recipe does: Homebrew then installs nothing and still succeeds.
+  now="$(cat "$(brew --prefix switchboard)/libexec/share/switchboard/VERSION" 2>/dev/null || true)"
+  if [ "$now" != "$latest" ]; then
+    echo "Switchboard $latest is not in Homebrew yet. Starting $installed; the next start installs it." >&2
+    return 0
+  fi
+  SWITCHBOARD_UPDATED=1 exec "$(brew --prefix)/bin/switchboard" "$@"
 }
-if [ -z "${SWITCHBOARD_NO_AUTO_UPDATE:-}" ] && [ -z "${SWITCHBOARD_UPDATED:-}" ] \
-  && command -v brew >/dev/null 2>&1 && brew list --versions switchboard >/dev/null 2>&1; then
+# Only the Homebrew install updates itself: an unpacked release archive is left as it is, even beside one.
+is_homebrew_install() {
+  command -v brew >/dev/null 2>&1 && brew list --versions switchboard >/dev/null 2>&1 || return 1
+  [ "$(cd "$(brew --prefix switchboard)/libexec" 2>/dev/null && pwd -P)" = "$(cd "$home" && pwd -P)" ]
+}
+if [ -z "${SWITCHBOARD_NO_AUTO_UPDATE:-}" ] && [ -z "${SWITCHBOARD_UPDATED:-}" ] && is_homebrew_install; then
   auto_update "$@"
 fi
 
