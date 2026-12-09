@@ -180,6 +180,8 @@ export interface SidebarItem {
 }
 
 export interface Sidebar {
+  /** Every agent working right now, first and only here (Simon, 2026-12-09). */
+  working: SidebarItem[]
   needsYou: SidebarItem[]
   inSwitchboard: SidebarItem[]
   projects: { project: string; path: string; items: SidebarItem[] }[]
@@ -216,13 +218,22 @@ export function buildSidebar(overview: Overview, terminals: OwnedTerminal[]): Si
         : { id: t.id, name: projectName(t.projectDirectory), agent: agentNames[t.agent], label: 'Starting…', age: '', state: 'working', terminalId: t.id, open: true }
     })
   const shown = new Set(inSwitchboard.map((i) => i.id))
+  const projects = overview.groups
+    .map((g) => ({ project: g.project, path: g.path, items: g.sessions.filter((c) => !shown.has(c.id)).map((c) => item(c, c.branch)) }))
+  const earlier = overview.earlier.filter((c) => !shown.has(c.id)).map((c) => item(c, c.project))
+  // Working agents leave their section for Working, named by project wherever they came from.
+  const working = [
+    ...inSwitchboard.filter(isWorking),
+    ...overview.groups.flatMap((g) => g.sessions.filter((c) => !shown.has(c.id) && c.state === 'working').map((c) => item(c, c.project))),
+    ...earlier.filter(isWorking),
+  ]
+  const rest = (items: SidebarItem[]) => items.filter((i) => !isWorking(i))
   return {
+    working,
     needsYou: overview.needsYou.map((c) => item(c, c.project)),
-    inSwitchboard,
-    projects: overview.groups
-      .map((g) => ({ project: g.project, path: g.path, items: g.sessions.filter((c) => !shown.has(c.id)).map((c) => item(c, c.branch)) }))
-      .filter((g) => g.items.length > 0),
-    earlier: overview.earlier.filter((c) => !shown.has(c.id)).map((c) => item(c, c.project)),
+    inSwitchboard: rest(inSwitchboard),
+    projects: projects.map((g) => ({ ...g, items: rest(g.items) })).filter((g) => g.items.length > 0),
+    earlier: rest(earlier),
   }
 }
 
@@ -239,3 +250,5 @@ export function plainText(markdown: string): string {
     .replace(/\s+/g, ' ')
     .trim()
 }
+
+const isWorking = (item: SidebarItem) => item.state === 'working'
