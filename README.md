@@ -203,6 +203,12 @@ computes the next version from the changesets added since the last reachable `v*
 A retry after tagging but before publication reuses the same tag and notes. A checkout that isn't the
 validated commit, or a version tag already on another commit, fails the release.
 
+Its `Packages` job then builds both Mac packages **on Linux** (`ubuntu-24.04`), with no Mac runner: the .NET SDK signs
+the Apple silicon server itself. Before anything is published, `.github/scripts/check-mac-package.mjs` checks each
+package: every file the Homebrew recipe installs, the version, and the Apple silicon server's signature, recomputed page
+by page. Only then are the packages attached to the release and the recipe updated in `tinyrobotcompany/homebrew-tap`.
+CI also builds and checks the Apple silicon package on every PR (artifact `mac-package-arm64`, kept 3 days).
+
 ## Deployment
 
 None. Switchboard is a local tool and is not deployed anywhere. No Azure resources, no GitHub

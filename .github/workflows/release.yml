@@ -61,7 +61,9 @@ jobs:
     # Re-running replaces the packages and leaves an unchanged recipe alone, so a retry is safe.
     needs: release
     if: needs.release.outputs.tag != ''
-    runs-on: macos-15 # Apple tools sign the programs for Apple Silicon, which requires a signature.
+    # Linux, not a Mac (Simon, 2026-12-09: Mac runners queued for over 15 minutes). The .NET SDK signs Mac programs itself
+    # on any system, and the check below verifies that signature before anything is published.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: write
@@ -87,31 +89,17 @@ jobs:
             echo "arm64=$(shasum -a 256 "$RUNNER_TEMP/dist/switchboard-$version-macos-arm64.tar.gz" | cut -d' ' -f1)"
             echo "x64=$(shasum -a 256 "$RUNNER_TEMP/dist/switchboard-$version-macos-x64.tar.gz" | cut -d' ' -f1)"
           } > "$RUNNER_TEMP/packages.env"
-      - name: Install the new recipe with Homebrew before publishing anything
-        # The recipe for this release, pointed at the packages just built, installed from a local tap on this Mac
-        # (Apple silicon): brew install, brew test (--version), a start answering on /api/health, then uninstall.
-        # A failure here stops the release before its packages or recipe reach users.
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
+      - name: Check both packages before publishing anything
+        # Every file the recipe installs, the version, a valid Apple signature on the Apple silicon server (page by page,
+        # with its requirements), and a recipe that parses. A failure here stops the release before anything reaches users.
+        # Not checked before publishing: a real brew install on a Mac (Simon, 2026-12-09); the first update of each release
+        # on a Mac is that check, and a failed upgrade there starts the installed release (#121).
         run: |
           . "$RUNNER_TEMP/packages.env"
-          brew tap-new --no-git switchboard-release/check
-          tap="$(brew --repository switchboard-release/check)"
-          node .github/scripts/homebrew-formula.mjs "$version" "$arm64" "$x64" \
-            | sed "s#https://github.com/tinyrobotcompany/Switchboard/releases/download/v$version/#file://$RUNNER_TEMP/dist/#" \
-            > "$tap/Formula/switchboard.rb"
-          brew install --formula switchboard-release/check/switchboard
-          brew test switchboard-release/check/switchboard
-          [ "$(switchboard --version)" = "$version" ]
-          mkdir -p "$RUNNER_TEMP/quiet" "$RUNNER_TEMP/state"
-          printf '#!/bin/sh\nexit 0\n' > "$RUNNER_TEMP/quiet/open" && chmod +x "$RUNNER_TEMP/quiet/open" # No browser on CI.
-          PATH="$RUNNER_TEMP/quiet:$PATH" Switchboard__Port=4931 Switchboard__StateDirectory="$RUNNER_TEMP/state" switchboard &
-          server=$! # The start command execs the server, so this is the server itself.
-          for attempt in $(seq 1 60); do [ -s "$RUNNER_TEMP/state/token" ] && break; sleep 0.5; done
-          curl --fail --silent --show-error --retry 5 --retry-connrefused http://127.0.0.1:4931/api/health
-          kill "$server"
-          brew uninstall --formula switchboard-release/check/switchboard
-          brew untap switchboard-release/check
+          node .github/scripts/check-mac-package.mjs "$RUNNER_TEMP/dist/switchboard-$version-macos-arm64.tar.gz" "$version" arm64
+          node .github/scripts/check-mac-package.mjs "$RUNNER_TEMP/dist/switchboard-$version-macos-x64.tar.gz" "$version" x64
+          node .github/scripts/homebrew-formula.mjs "$version" "$arm64" "$x64" > "$RUNNER_TEMP/switchboard.rb"
+          ruby -c "$RUNNER_TEMP/switchboard.rb" # The recipe Homebrew will read parses.
       - name: Attach the packages to the release
         env:
           GH_TOKEN: ${{ github.token }}
