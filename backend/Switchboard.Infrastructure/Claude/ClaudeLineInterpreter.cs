@@ -66,6 +66,11 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
         // The session belongs to the Git repository of its folder (a worktree to its main repository), on the branch Git
         // has checked out now (none for a detached HEAD); a folder outside any repository keeps what the line records.
         var repository = git.Locate(directory);
+        if (State.Repository is { } own && repository?.Repository != own)
+        {
+            return; // Work in another repository, or outside any, keeps the session's own (Simon, 2026-12-09).
+        }
+
         var branch = repository is null ? recorded : repository.Branch;
         var workingTree = repository?.WorkingTree ?? directory; // Another folder of the same repository is no move.
         if (!State.Started)
@@ -77,7 +82,7 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
             payloads.Add(new LocationChanged(workingTree, branch, repository?.Repository));
         }
 
-        State = State with { Started = true, WorkingDirectory = workingTree, GitBranch = branch };
+        State = State with { Started = true, WorkingDirectory = workingTree, GitBranch = branch, Repository = repository?.Repository };
     }
 
     private string ReadUser(JsonElement root)

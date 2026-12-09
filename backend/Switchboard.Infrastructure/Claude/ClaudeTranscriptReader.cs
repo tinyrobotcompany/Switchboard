@@ -90,7 +90,7 @@ public sealed class ClaudeTranscriptReader
 }
 
 /// <summary>What the reader remembers between lines of the main session.</summary>
-internal sealed record ReaderState(bool Started, string? WorkingDirectory, string? GitBranch, string? Model)
+internal sealed record ReaderState(bool Started, string? WorkingDirectory, string? GitBranch, string? Model, string? Repository = null)
 {
     public static readonly ReaderState Initial = new(false, null, null, null);
 }
