@@ -36,11 +36,12 @@ internal sealed partial class UpdateAnnouncer(UpdateChecker checker, UpdateTermi
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            // The page still shows the notice. Only the type is logged, as elsewhere in the server (SessionLogService).
-            NoticeFailed(logger, e.GetType().Name);
+            // The page still shows the notice. The whole error is logged: this path never holds the token or transcript
+            // content (ADR-0004), unlike the session logs, whose failures are logged by type only.
+            NoticeFailed(logger, e, e.GetType().Name);
         }
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The start-up update notice failed with an unexpected {ExceptionType}.")]
-    private static partial void NoticeFailed(ILogger logger, string exceptionType);
+    private static partial void NoticeFailed(ILogger logger, Exception exception, string exceptionType);
 }
