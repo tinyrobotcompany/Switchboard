@@ -221,6 +221,9 @@ changed="$(updatable)"; start "$changed" LATEST=2.1.0 TMUX_OUTDATED=1 AGENTS=1 T
 grep -q "^new switchboard" "$changed/calls" || fail "after a tmux upgrade, the new release did not start"
 grep -q "The new tmux cannot reach the tmux server your agents run on" "$changed/output" \
   || { cat "$changed/output" >&2; fail "a tmux that lost the agents' server was not explained"; }
+# Codex review of #126: the recovery must not need the new tmux, which just failed to reach that server.
+grep -qE "tmux -L switchboard (attach|kill-server)" "$changed/output" && { cat "$changed/output" >&2; fail "the recovery relies on the tmux that cannot reach the server"; }
+grep -q "pkill -f 'tmux -L switchboard'" "$changed/output" || { cat "$changed/output" >&2; fail "no recovery without the new tmux"; }
 echo "ok - if a new tmux cannot reach the agents' server, it says so plainly and still starts the new release"
 
 off="$(updatable)"; start "$off" LATEST=2.1.0 SWITCHBOARD_NO_AUTO_UPDATE=1 || fail "the start failed with updates off"

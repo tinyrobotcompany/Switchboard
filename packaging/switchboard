@@ -48,8 +48,9 @@ auto_update() {
     return 0
   fi
   if [ -n "$agents_ran" ] && ! tmux -L switchboard list-sessions >/dev/null 2>&1; then
-    echo "The new tmux cannot reach the tmux server your agents run on. They keep running there, out of Switchboard's sight:" >&2
-    echo "finish them in their own terminals (tmux -L switchboard attach), or end that server (tmux -L switchboard kill-server)." >&2
+    # The recovery cannot use the new tmux, which just failed to reach that server: it ends the server's process itself.
+    echo "The new tmux cannot reach the tmux server your agents run on. They keep running there, out of Switchboard's sight." >&2
+    echo "To end them: pkill -f 'tmux -L switchboard'. Then continue each one from Switchboard's page: their logs remain." >&2
   fi
   SWITCHBOARD_UPDATED=1 exec "$(brew --prefix)/bin/switchboard" "$@"
 }
