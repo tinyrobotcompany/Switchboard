@@ -84,4 +84,17 @@ public sealed class ClaudeLocationTests : IDisposable
         Assert.Equal(new SessionStarted(AgentKind.ClaudeCode, applications, "main"), first); // Not a repository: as is.
         Assert.Equal(new LocationChanged(voxa, "main", voxa), second); // The branch Git has checked out wins over the line's.
     }
+
+    [Fact]
+    public void A_session_in_a_repository_keeps_its_name_when_it_works_in_another()
+    {
+        // Simon, 2026-12-09: the name is always the session's own repository.
+        var plugins = Repository("plugins");
+        var skills = Repository("skills");
+        var reader = new ClaudeTranscriptReader("s");
+        reader.Read(Line(plugins));
+
+        Assert.IsType<MessageAdded>(Assert.Single(reader.Read(Line(skills))).Payload);
+        Assert.IsType<MessageAdded>(Assert.Single(reader.Read(Line("/usr/bin"))).Payload); // Nor outside any repository.
+    }
 }
