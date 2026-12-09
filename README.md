@@ -42,7 +42,7 @@ Codex sessions, and the points where they wait for you. It runs on your own Mac 
 ```sh
 brew install tinyrobotcompany/tap/switchboard   # once; Homebrew installs tmux too
 switchboard                                      # starts it and opens it in your browser
-brew upgrade switchboard                         # when there is a new release
+brew update && brew upgrade switchboard          # when there is a new release
 ```
 
 **Google Chrome is required.** `switchboard` opens Switchboard in Chrome. Other browsers, Safari included, block its
@@ -59,8 +59,10 @@ then run `switchboard/bin/switchboard`, with tmux installed. The sections below 
 
 Homebrew doesn't tell you about new releases until you run it, so Switchboard does. Once a day, an installed
 Switchboard asks GitHub for its latest release. When a newer one exists, the top of the page shows
-"Switchboard 0.24.0 is available: `brew upgrade switchboard`", with a link to the release notes. To upgrade, stop
-Switchboard (Ctrl+C), then run `brew upgrade switchboard` and `switchboard`. Agents keep running while it's stopped.
+"Switchboard 0.24.0 is available: `brew update && brew upgrade switchboard`", with a link to the release notes. To
+upgrade, stop Switchboard (Ctrl+C), then run `brew update && brew upgrade switchboard` and `switchboard`. Agents keep
+running while it's stopped. Run `brew update` first: Homebrew refreshes its taps by itself only once a day, so
+`brew upgrade` alone can report "already installed" for a release that's only a few hours old.
 Offline, nothing goes wrong: Switchboard keeps showing the last release it has already seen, if that's newer, and tries
 again the next day.
 

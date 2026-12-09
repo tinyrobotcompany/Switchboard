@@ -202,7 +202,7 @@ export function OverviewView({
         {update && (
           <p role="status" aria-label="Update available" className="m-0 flex flex-wrap items-center gap-x-2 text-[13px] text-muted">
             <span>Switchboard {update.latest} is available:</span>
-            <code className="rounded bg-raised px-1.5 py-0.5 text-text">brew upgrade switchboard</code>
+            <code className="rounded bg-raised px-1.5 py-0.5 text-text">brew update && brew upgrade switchboard</code>
             <a href={update.releaseUrl} target="_blank" rel="noreferrer" className="text-accent underline-offset-2 hover:underline">
               Release notes
             </a>
