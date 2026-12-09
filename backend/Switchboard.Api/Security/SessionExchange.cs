@@ -13,6 +13,9 @@ public static class SessionExchange
     public static IEndpointRouteBuilder MapSessionExchange(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapPost("/api/session", ExchangeAsync);
+        // Answers only with a valid session cookie (the guard refuses the rest), so the page can tell a browser that
+        // dropped the cookie (Safari, with a Secure cookie on http://127.0.0.1) from a working sign-in.
+        endpoints.MapGet("/api/session", () => TypedResults.NoContent());
         return endpoints;
     }
 

@@ -53,7 +53,9 @@ A compromise would effectively mean remote code execution on Simon's Mac.
 - **Cookie:** a separate per-start session secret, not the token (above). It is marked `Secure` although
   the server is plain HTTP: Chrome treats `http://127.0.0.1` as a trustworthy origin and keeps it
   (checked with Chrome 158), and CodeQL blocks a session cookie without the flag. Chrome is the supported
-  browser for the prototype.
+  browser for the prototype. Safari drops the cookie (Simon's Homebrew test of 2026-12-09), so both start commands
+  open Chrome when it's installed. After the exchange, the page asks `GET /api/session`, which answers 204 only
+  with a valid cookie, and reports "Sign-in blocked" when the browser kept no cookie.
 - **Transcript content:** shown as the terminal shows it, never logged or sent anywhere (interim rule of
   issue #22, kept for the prototype; masking is still an open decision).
 

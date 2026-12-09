@@ -19,7 +19,7 @@ const TerminalRefreshMs = 5000
 // once a day by the server itself.
 const UpdateRefreshMs = 60 * 60 * 1000
 
-export type PageStatus = StreamStatus | 'signed-out' | 'unreachable'
+export type PageStatus = StreamStatus | 'signed-out' | 'unreachable' | 'cookie-blocked'
 
 const statusText: Record<PageStatus, string> = {
   connecting: 'Connecting…',
@@ -27,6 +27,7 @@ const statusText: Record<PageStatus, string> = {
   reconnecting: 'Reconnecting…',
   'signed-out': 'Signed out',
   unreachable: 'Not reachable',
+  'cookie-blocked': 'Sign-in blocked',
 }
 
 /** The overview (PRD UI-01, UI-02), kept up to date from the session stream without reloading. */
@@ -58,8 +59,8 @@ export default function SessionOverview() {
     let stopped = false
     signIn(window).then((result) => {
       if (stopped) return
-      if (result === 'refused' || result === 'unreachable') {
-        setStatus(result === 'refused' ? 'signed-out' : 'unreachable')
+      if (result === 'refused' || result === 'unreachable' || result === 'cookie-blocked') {
+        setStatus(result === 'refused' ? 'signed-out' : result)
         return
       }
 
@@ -207,7 +208,7 @@ export function OverviewView({
             </a>
           </p>
         )}
-        {status !== 'signed-out' && status !== 'unreachable' && <NewAgent recentProjects={recentProjects} onStarted={onStarted} />}
+        {status !== 'signed-out' && status !== 'unreachable' && status !== 'cookie-blocked' && <NewAgent recentProjects={recentProjects} onStarted={onStarted} />}
         <span className="flex items-center gap-1.5 text-[13px] text-muted">
           <span className={`size-2 rounded-full ${status === 'live' ? 'bg-ok' : 'bg-attn'}`} aria-hidden="true" />
           {statusText[status]}
@@ -230,6 +231,14 @@ export function OverviewView({
             {status === 'signed-out' && (
               <p className="m-0 rounded-xl border border-attn bg-attn-tint px-5 py-4 text-attn">
                 This start-up link is no longer valid. Open the link Switchboard printed when it started.
+              </p>
+            )}
+
+            {status === 'cookie-blocked' && (
+              <p className="m-0 rounded-xl border border-attn bg-attn-tint px-5 py-4 text-attn">
+                This browser blocked Switchboard&apos;s sign-in cookie, so it can&apos;t show your sessions. Install Google Chrome
+                if you don&apos;t have it, then stop Switchboard with Ctrl+C in its terminal and run <code>switchboard</code> again:
+                it opens in Chrome. Your agents keep running meanwhile.
               </p>
             )}
 
