@@ -189,4 +189,23 @@ public sealed class CodexApprovalTests : IDisposable
         Assert.Contains(new AttentionRaised(AttentionKind.PermissionPrompt, "Push Simon's fix?"),
             Read(Reader(), Exec("""{cmd:'git push',sandbox_permissions:'require_escalated',justification:'Push Simon\'s fix?'}""")));
     }
+
+    // Codex review of #127: only the call's own fields count, never the same words inside a quoted value.
+    [Fact]
+    public void Escalation_words_inside_a_command_do_not_make_it_ask()
+    {
+        var payloads = Read(Reader(), Exec("""{cmd:"grep -rn sandbox_permissions:'require_escalated' logs"}"""));
+
+        Assert.DoesNotContain(payloads, p => p is AttentionRaised);
+    }
+
+    [Fact]
+    public void A_justification_that_quotes_a_command_field_does_not_replace_the_real_command()
+    {
+        Allow("git", "status");
+
+        var payloads = Read(Reader(), Exec("""{justification:"Unlike cmd:'git status', this pushes",cmd:"git push",sandbox_permissions:"require_escalated"}"""));
+
+        Assert.Contains(new AttentionRaised(AttentionKind.PermissionPrompt, "Unlike cmd:'git status', this pushes"), payloads);
+    }
 }

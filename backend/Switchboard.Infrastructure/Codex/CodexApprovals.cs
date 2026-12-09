@@ -19,10 +19,12 @@ public sealed partial class CodexApprovals(string rulesFolder)
     /// <summary>What Simon is asked, or null when the call does not wait for him.</summary>
     public string? Request(string? call)
     {
-        if (call is null || !Escalated().IsMatch(call)) return null;
-        var command = Field(call, "cmd");
+        if (call is null) return null;
+        var fields = Fields(call);
+        if (fields.GetValueOrDefault("sandbox_permissions") != "require_escalated") return null;
+        var command = fields.GetValueOrDefault("cmd");
         if (command is not null && Approved(command)) return null;
-        return Field(call, "justification") is { Length: > 0 } why ? why
+        return fields.GetValueOrDefault("justification") is { Length: > 0 } why ? why
             : command is not null ? $"Run outside the sandbox: {command}" : "Run a command outside the sandbox";
     }
 
@@ -100,20 +102,81 @@ public sealed partial class CodexApprovals(string rulesFolder)
         }
     }
 
-    /// <summary>The value of a string field, written as JSON or as a JavaScript object literal, in either kind of quotes.</summary>
-    private static string? Field(string call, string name)
+    /// <summary>
+    /// The string fields of a call written as JSON or as a JavaScript object literal: <c>name: "value"</c> or
+    /// <c>"name": 'value'</c>. Quoted text is skipped whole, so a field's name inside another field's value never counts.
+    /// The first of each name wins.
+    /// </summary>
+    private static Dictionary<string, string> Fields(string call)
     {
-        var match = Regex.Match(call, "[\"']?" + name + "[\"']?\\s*:\\s*(?:\"(?<d>(?:[^\"\\\\]|\\\\.)*)\"|'(?<s>(?:[^'\\\\]|\\\\.)*)')");
-        if (!match.Success) return null;
-        var value = match.Groups["d"].Success ? match.Groups["d"].Value : match.Groups["s"].Value.Replace("\\'", "'").Replace("\"", "\\\"");
-        try
+        var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+        string? key = null;
+        var i = 0;
+        while (i < call.Length)
         {
-            return JsonSerializer.Deserialize<string>($"\"{value}\"");
+            var c = call[i];
+            if (c is '"' or '\'')
+            {
+                var text = Quoted(call, ref i);
+                var next = SkipSpace(call, i);
+                if (key is not null) fields.TryAdd(key, text);
+                key = next < call.Length && call[next] == ':' ? text : null;
+                if (key is not null) i = next + 1;
+            }
+            else if (char.IsLetter(c) || c is '_' or '$')
+            {
+                var start = i;
+                while (i < call.Length && (char.IsLetterOrDigit(call[i]) || call[i] is '_' or '$')) i++;
+                var next = SkipSpace(call, i);
+                key = next < call.Length && call[next] == ':' ? call[start..i] : null;
+                if (key is not null) i = next + 1;
+            }
+            else
+            {
+                if (!char.IsWhiteSpace(c)) key = null;
+                i++;
+            }
         }
-        catch (JsonException)
+
+        return fields;
+    }
+
+    /// <summary>A quoted string starting at <paramref name="i"/>, unescaped; <paramref name="i"/> moves past it.</summary>
+    private static string Quoted(string text, ref int i)
+    {
+        var quote = text[i++];
+        var value = new StringBuilder();
+        while (i < text.Length && text[i] != quote)
         {
-            return value;
+            if (text[i] == '\\' && i + 1 < text.Length)
+            {
+                var escaped = text[++i];
+                if (escaped == 'u' && i + 4 < text.Length && int.TryParse(text.AsSpan(i + 1, 4), System.Globalization.NumberStyles.HexNumber, null, out var code))
+                {
+                    value.Append((char)code);
+                    i += 4;
+                }
+                else
+                {
+                    value.Append(escaped switch { 'n' => '\n', 't' => '\t', 'r' => '\r', _ => escaped });
+                }
+            }
+            else
+            {
+                value.Append(text[i]);
+            }
+
+            i++;
         }
+
+        i++;
+        return value.ToString();
+    }
+
+    private static int SkipSpace(string text, int i)
+    {
+        while (i < text.Length && char.IsWhiteSpace(text[i])) i++;
+        return i;
     }
 
     /// <summary>
@@ -194,9 +257,6 @@ public sealed partial class CodexApprovals(string rulesFolder)
         if (inWord) words.Add(word.ToString());
         return words;
     }
-
-    [GeneratedRegex("""["']?sandbox_permissions["']?\s*:\s*["']require_escalated["']""")]
-    private static partial Regex Escalated();
 
     // A whole prefix_rule(...) call: quoted strings may hold parentheses.
     [GeneratedRegex(""""prefix_rule\s*\((?<body>(?:"(?:[^"\\]|\\.)*"|[^()"])*)\)"""")]
