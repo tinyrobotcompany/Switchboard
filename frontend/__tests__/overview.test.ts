@@ -76,7 +76,7 @@ describe('cardFor', () => {
   })
 
   test('an idle session without branch or messages still has readable fields', () => {
-    const card = cardFor(session({ id: 's1', gitBranch: null }), now)
+    const card = cardFor(session({ id: 's1', gitBranch: null, lastActivityAt: '2026-12-04T11:50:00Z' }), now)
 
     expect(card).toMatchObject({ agent: 'Claude Code', branch: 'no branch', state: 'idle', stateLabel: 'Idle', activity: '—', lastMessage: '' })
   })
@@ -202,7 +202,7 @@ describe('buildSidebar', () => {
     const sidebar = buildSidebar(buildOverview([], now), [terminal('t1', null)])
 
     expect(sidebar.inSwitchboard).toEqual([
-      { id: 't1', name: 'Weather', agent: 'Claude Code', label: 'Starting…', age: '', state: 'working', terminalId: 't1' },
+      { id: 't1', name: 'Weather', agent: 'Claude Code', label: 'Starting…', age: '', state: 'working', terminalId: 't1', open: true },
     ])
   })
 })
@@ -237,5 +237,36 @@ describe('recent activity (issue #100)', () => {
     ['never', null, false],
   ])('a session last active %s is recently active: %s', (_, lastActivityAt, expected) => {
     expect(cardFor(session({ id: 's', lastActivityAt }), now).recentlyActive).toBe(expected)
+  })
+})
+
+describe('working or idle (Simon, 2026-12-09)', () => {
+  test('a session between tool calls, with its turn not finished, is still working', () => {
+    const card = cardFor(session({ id: 's', lastActivityAt: '2026-12-04T11:59:30Z' }), now)
+
+    expect(card).toMatchObject({ state: 'working', stateLabel: 'Working', activity: 'Thinking…' })
+  })
+
+  test('a turn quiet for more than two minutes without finishing is idle, not working forever', () => {
+    expect(cardFor(session({ id: 's', lastActivityAt: '2026-12-04T11:57:59Z' }), now).state).toBe('idle')
+  })
+
+  test('a finished turn is not working, however recent', () => {
+    const card = cardFor(session({ id: 's', attention: { kind: 'finished', detail: null } }), now)
+
+    expect(card.state).toBe('finished')
+  })
+
+  test('a sidebar line is open when Switchboard runs it or it was active in the last 10 minutes', () => {
+    const overview = buildOverview([
+      session({ id: 'here', lastActivityAt: '2026-12-04T10:00:00Z' }),
+      session({ id: 'recent', lastActivityAt: '2026-12-04T11:55:00Z' }),
+      session({ id: 'closed', lastActivityAt: '2026-12-04T11:00:00Z' }),
+    ], now)
+
+    const sidebar = buildSidebar(overview, [{ id: 't1', agent: 'claudeCode', projectDirectory: '/p', startedAt: '2026-12-04T09:00:00Z', sessionId: 'here' }])
+    const all = [...sidebar.inSwitchboard, ...sidebar.projects.flatMap((p) => p.items)]
+
+    expect(Object.fromEntries(all.map((i) => [i.id, i.open]))).toEqual({ here: true, recent: true, closed: false })
   })
 })

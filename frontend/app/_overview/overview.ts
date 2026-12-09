@@ -24,6 +24,11 @@ export interface Card {
 
 /** How recently a session ran for it to count as still open where it runs (Simon, 2026-12-08). */
 const ActiveMs = 10 * 60 * 1000
+/**
+ * A turn not finished yet is working between tool calls too, while the agent thinks or writes (Simon, 2026-12-09).
+ * One quiet for longer most likely stopped without saying so, so it is idle rather than working forever.
+ */
+const TurnQuietMs = 2 * 60 * 1000
 
 export interface ProjectGroup {
   project: string
@@ -91,9 +96,11 @@ function waitingKind(attention: Attention | null): WaitingKind | null {
 
 export function cardFor(session: SessionSnapshot, now: Date): Card {
   const waiting = session.needsAttention ? waitingFor(session) : null
+  const lastActivityAt = session.lastActivityAt === null ? 0 : Date.parse(session.lastActivityAt)
+  const midTurn = session.attention === null && lastActivityAt > 0 && now.getTime() - lastActivityAt <= TurnQuietMs
   const state: CardState = waiting
     ? 'needsYou'
-    : session.currentTool
+    : session.currentTool || midTurn
       ? 'working'
       : session.attention?.kind === 'finished'
         ? 'finished' // Shown in its project, not in "Needs you" (Simon, 2026-12-04).
@@ -107,11 +114,11 @@ export function cardFor(session: SessionSnapshot, now: Date): Card {
     state,
     stateLabel: waiting ? attentionLabels[waiting.kind] : plainLabels[state],
     attentionDetail: waiting?.who && detail ? `${waiting.who}: ${detail}` : detail,
-    activity: session.currentTool ? `${session.currentTool.name}: ${session.currentTool.summary}` : '—',
+    activity: session.currentTool ? `${session.currentTool.name}: ${session.currentTool.summary}` : state === 'working' ? 'Thinking…' : '—',
     lastMessage: session.lastMessage?.text ?? '',
     tokens: formatTokens(session.totalTokens.total),
     age: formatAge(session.lastActivityAt, now),
-    lastActivityAt: session.lastActivityAt === null ? 0 : Date.parse(session.lastActivityAt),
+    lastActivityAt,
     recentlyActive: session.lastActivityAt !== null && now.getTime() - Date.parse(session.lastActivityAt) < ActiveMs,
   }
 }
@@ -166,6 +173,8 @@ export interface SidebarItem {
   state: CardState
   /** The Switchboard terminal that runs it, which a click opens; null for a session running elsewhere. */
   terminalId: string | null
+  /** Still open: Switchboard runs it, or it was active in the last 10 minutes (Simon, 2026-12-09). */
+  open: boolean
 }
 
 export interface Sidebar {
@@ -193,6 +202,7 @@ export function buildSidebar(overview: Overview, terminals: OwnedTerminal[]): Si
     age: card.age,
     state: card.state,
     terminalId: terminalOf.get(card.id) ?? null,
+    open: terminalOf.has(card.id) || card.recentlyActive,
   })
   const needsYouIds = new Set(overview.needsYou.map((c) => c.id))
   const inSwitchboard = terminals
@@ -201,7 +211,7 @@ export function buildSidebar(overview: Overview, terminals: OwnedTerminal[]): Si
       const card = t.sessionId ? cards.get(t.sessionId) : undefined
       return card
         ? item(card, card.project)
-        : { id: t.id, name: projectName(t.projectDirectory), agent: agentNames[t.agent], label: 'Starting…', age: '', state: 'working', terminalId: t.id }
+        : { id: t.id, name: projectName(t.projectDirectory), agent: agentNames[t.agent], label: 'Starting…', age: '', state: 'working', terminalId: t.id, open: true }
     })
   const shown = new Set(inSwitchboard.map((i) => i.id))
   return {
