@@ -2,16 +2,47 @@
 # Starts an installed Switchboard (Homebrew, or an unpacked release archive): runs the packaged server on 127.0.0.1
 # with its packaged page, and opens Google Chrome (or, without it, the default browser) with the start-up link once the
 # server is listening.
-#   switchboard              Ctrl+C stops the server.
+#   switchboard              Installs a newer release first, when there is one, then starts. Ctrl+C stops the server.
 #   switchboard --version    Prints the installed version.
 # Optional settings, read by the server too: Switchboard__Port (default 4820) and
 # Switchboard__StateDirectory (default ~/.switchboard, where the server writes its token).
+# SWITCHBOARD_NO_AUTO_UPDATE=1 starts the installed release without looking for a newer one.
 set -eu
 
 home="$(cd "$(dirname "$0")/.." && pwd)" # The package: bin/, libexec/, share/switchboard/.
 if [ "${1:-}" = "--version" ]; then
   cat "$home/share/switchboard/VERSION"
   exit 0
+fi
+
+# Automatic update at start (Simon, 2026-12-09; ADR-0004): running switchboard is all a Homebrew user does. Before the
+# server starts, ask GitHub for the latest release (the same single request as the update notice: the installed version
+# as User-Agent, nothing else). Only when it is newer, fetch Homebrew's recipes and upgrade, then start the new release.
+# Offline, an unreadable answer or a failed upgrade starts the installed release. tmux is never replaced under running
+# agents: a tmux client and server of different versions may not talk to each other.
+is_newer() { # is_newer <a> <b>: a is a later x.y.z than b.
+  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" = "$1" ]
+}
+auto_update() {
+  installed="$(cat "$home/share/switchboard/VERSION")"
+  latest="$(curl -fsS --max-time 5 -H "User-Agent: Switchboard/$installed" -H "Accept: application/vnd.github+json" \
+    https://api.github.com/repos/tinyrobotcompany/Switchboard/releases/latest 2>/dev/null \
+    | sed -n 's/.*"tag_name": *"v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' | head -n 1)" || return 0
+  [ -n "$latest" ] && is_newer "$latest" "$installed" || return 0
+  echo "Updating Switchboard $installed to $latest..." >&2
+  brew update --quiet >/dev/null 2>&1 || true
+  if brew outdated --quiet 2>/dev/null | grep -qx tmux && tmux -L switchboard list-sessions >/dev/null 2>&1; then
+    echo "Not updating: it would also upgrade tmux while agents run. Starting $installed; end your agents, then run switchboard again." >&2
+    return 0
+  fi
+  if brew upgrade switchboard >&2; then
+    SWITCHBOARD_UPDATED=1 exec "$(brew --prefix)/bin/switchboard" "$@"
+  fi
+  echo "Switchboard could not install $latest. Starting $installed." >&2
+}
+if [ -z "${SWITCHBOARD_NO_AUTO_UPDATE:-}" ] && [ -z "${SWITCHBOARD_UPDATED:-}" ] \
+  && command -v brew >/dev/null 2>&1 && brew list --versions switchboard >/dev/null 2>&1; then
+  auto_update "$@"
 fi
 
 command -v tmux >/dev/null 2>&1 || { echo "tmux is required to run agents: brew install tmux" >&2; exit 1; }
@@ -41,7 +72,7 @@ previous="$(cat "$token_file" 2>/dev/null || true)"
 ) &
 
 cd "$home/libexec" # The server's settings (appsettings.json) sit next to it.
-# The packaged version lets the server say when a newer release exists (once a day; Switchboard__UpdateCheck=false
-# turns it off).
+# The packaged version lets the server say when a newer release exists, for example one released while it runs
+# (Switchboard__UpdateCheck=false turns it off).
 exec ./switchboard-server --Switchboard:UiRoot="$home/share/switchboard/ui" \
   --Switchboard:Version="$(cat "$home/share/switchboard/VERSION")"

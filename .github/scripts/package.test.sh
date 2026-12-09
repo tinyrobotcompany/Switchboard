@@ -121,6 +121,82 @@ grep -q "tmux is required" "$bare/output" || fail "a missing tmux is not explain
 [ ! -f "$bare/calls" ] || fail "the server ran without tmux"
 echo "ok - without tmux it says what to install and starts nothing"
 
+# --- Automatic update at start (Simon, 2026-12-09) --------------------------------------------------------------------
+# Running switchboard installs a newer release first, then starts it: no separate upgrade command. Stand-ins: curl
+# answers GitHub's latest release (LATEST, or fails when unset), brew records what it is asked and installs the new
+# start command, and tmux says whether agents run (AGENTS) on Switchboard's own socket.
+updatable() {
+  local dir; dir="$(installed)"
+  cat > "$dir/tools/curl" <<'SH'
+#!/bin/sh
+echo "curl $*" >> "$CALLS"
+[ -n "${LATEST:-}" ] || exit 6
+printf '{"url":"x","tag_name": "v%s","name":"Switchboard v%s"}\n' "$LATEST" "$LATEST"
+SH
+  cat > "$dir/tools/brew" <<'SH'
+#!/bin/sh
+echo "brew $*" >> "$CALLS"
+case "$1" in
+  list) [ "$*" = "list --versions switchboard" ] && echo "switchboard 2.0.0" ;;
+  outdated) printf '%s\n' switchboard ${TMUX_OUTDATED:+tmux} ;;
+  upgrade) [ -z "${UPGRADE_FAILS:-}" ] || exit 1 ;;
+  --prefix) echo "$PREFIX" ;;
+esac
+SH
+  printf '#!/bin/sh\necho "tmux $*" >> "$CALLS"\ncase "$*" in *list-sessions*) [ -n "${AGENTS:-}" ] ;; esac\n' > "$dir/tools/tmux"
+  mkdir -p "$dir/prefix/bin"
+  printf '#!/bin/sh\necho "new switchboard with $* (updated=$SWITCHBOARD_UPDATED)" >> "$CALLS"\n' > "$dir/prefix/bin/switchboard"
+  chmod +x "$dir/tools/"* "$dir/prefix/bin/switchboard"
+  echo "$dir"
+}
+start() { # start <dir> [VAR=value ...]: runs the start command with the stand-ins.
+  local dir="$1"; shift
+  env CALLS="$dir/calls" PATH="$dir/tools:/usr/bin:/bin" PREFIX="$dir/prefix" Switchboard__Port=4998 \
+    Switchboard__StateDirectory="$dir/state" "$@" "$dir/switchboard/bin/switchboard" > "$dir/output" 2>&1
+  sleep 1
+}
+
+new="$(updatable)"; start "$new" LATEST=2.1.0 || { cat "$new/output" >&2; fail "the update failed"; }
+grep -qx "brew upgrade switchboard" "$new/calls" || { cat "$new/calls" >&2; fail "a newer release was not installed"; }
+grep -qx "new switchboard with  (updated=1)" "$new/calls" || { cat "$new/calls" >&2; fail "the new release was not started"; }
+grep -q "^server " "$new/calls" && fail "the old release started too"
+grep -q "Updating Switchboard 2.0.0 to 2.1.0" "$new/output" || { cat "$new/output" >&2; fail "the update was not announced"; }
+grep -q "User-Agent: Switchboard/2.0.0" "$new/calls" || fail "GitHub was not asked with the installed version only (ADR-0004 rule 8)"
+echo "ok - a newer release is installed, then started, by running switchboard alone"
+
+for latest in 2.0.0 1.9.9 "not-a-version"; do
+  same="$(updatable)"; start "$same" LATEST="$latest" || fail "the start failed with latest $latest"
+  grep -q "^brew upgrade" "$same/calls" && fail "an upgrade ran for latest $latest"
+  grep -q "^server in libexec" "$same/calls" || fail "the installed release did not start for latest $latest"
+done
+echo "ok - up to date (or an unreadable answer), it starts the installed release without upgrading"
+
+offline="$(updatable)"; start "$offline" || fail "the start failed offline"
+grep -q "^brew update\|^brew upgrade" "$offline/calls" && fail "Homebrew ran although GitHub could not be reached"
+grep -q "^server in libexec" "$offline/calls" || fail "offline, the installed release did not start"
+echo "ok - offline, it starts the installed release"
+
+broken="$(updatable)"; start "$broken" LATEST=2.1.0 UPGRADE_FAILS=1 || fail "a failed upgrade stopped the start"
+grep -q "^server in libexec" "$broken/calls" || fail "after a failed upgrade, the installed release did not start"
+grep -q "could not install 2.1.0" "$broken/output" || { cat "$broken/output" >&2; fail "a failed upgrade was not explained"; }
+echo "ok - a failed upgrade starts the installed release and says so"
+
+agents="$(updatable)"; start "$agents" LATEST=2.1.0 TMUX_OUTDATED=1 AGENTS=1 || fail "the start failed with agents running"
+grep -q "^brew upgrade" "$agents/calls" && fail "tmux was replaced under running agents"
+grep -q "^server in libexec" "$agents/calls" || fail "with agents running, the installed release did not start"
+grep -q "would also upgrade tmux" "$agents/output" || { cat "$agents/output" >&2; fail "skipping the update was not explained"; }
+quiet="$(updatable)"; start "$quiet" LATEST=2.1.0 TMUX_OUTDATED=1 || fail "the start failed with no agents running"
+grep -qx "brew upgrade switchboard" "$quiet/calls" || fail "with no agents running, the update was skipped"
+echo "ok - it never replaces tmux under running agents, and updates when none run"
+
+off="$(updatable)"; start "$off" LATEST=2.1.0 SWITCHBOARD_NO_AUTO_UPDATE=1 || fail "the start failed with updates off"
+grep -q "^curl\|^brew" "$off/calls" && fail "SWITCHBOARD_NO_AUTO_UPDATE=1 still checked or upgraded"
+again="$(updatable)"; start "$again" LATEST=2.1.0 SWITCHBOARD_UPDATED=1 || fail "the start failed after an update"
+grep -q "^curl\|^brew" "$again/calls" && fail "the freshly updated start checked again"
+plain="$(updatable)"; rm "$plain/tools/brew"; start "$plain" LATEST=2.1.0 || fail "the start failed without Homebrew"
+grep -q "^curl" "$plain/calls" && fail "an archive install without Homebrew asked GitHub to auto-update"
+echo "ok - it can be turned off, never loops, and leaves an install without Homebrew alone"
+
 # --- The Mac runtime sections of the lock files ---------------------------------------------------------------------
 # RuntimeIdentifiers (backend/Directory.Build.props) adds an osx-arm64 and an osx-x64 section to each app project's lock
 # file. They hold no packages: the .NET runtime in the package comes from the SDK. A runtime-specific package appearing
