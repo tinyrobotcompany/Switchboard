@@ -37,7 +37,10 @@ auto_update() {
     return 0
   fi
   # The agents' tmux server, read while the installed tmux can still reach it: its process id.
+  # Its identity (start time and command) is kept too, to name it later only if it is still that very process.
   server=""; tmux -L switchboard list-sessions >/dev/null 2>&1 && server="$(tmux -L switchboard display -p '#{pid}' 2>/dev/null)"
+  case "$server" in *[!0-9]* | "" | 0 | 1) server="" ;; esac
+  identity=""; [ -z "$server" ] || identity="$(ps -o lstart=,command= -p "$server" 2>/dev/null || true)"
   if ! brew upgrade switchboard >&2; then
     echo "Switchboard could not install $latest. Starting $installed." >&2
     return 0
@@ -50,10 +53,9 @@ auto_update() {
   fi
   # Only a server still running but unreachable is reported; one that ended during the update is not. The recovery
   # cannot use the new tmux, which just failed to reach it: it names that server's own process.
-  # Named only while that process is still Switchboard's tmux server: never 0 or 1, never an id reused by another program.
-  case "$server" in *[!0-9]* | "" | 0 | 1) server="" ;; esac
-  if [ -n "$server" ] && ! tmux -L switchboard list-sessions >/dev/null 2>&1 \
-    && ps -o command= -p "$server" 2>/dev/null | grep -q '^tmux .*-L switchboard'; then
+  # Named only while that process is still the very server seen before the upgrade: never an id reused meanwhile.
+  if [ -n "$identity" ] && ! tmux -L switchboard list-sessions >/dev/null 2>&1 \
+    && [ "$(ps -o lstart=,command= -p "$server" 2>/dev/null)" = "$identity" ]; then
     echo "The new tmux cannot reach the tmux server your agents run on. They keep running there, out of Switchboard's sight." >&2
     echo "To end them: kill $server. Then continue each one from Switchboard's page: their logs remain." >&2
   fi

@@ -232,11 +232,24 @@ sleep 0 & gone=$!; wait "$gone" # A server that ended during the update: its pro
 ended="$(updatable)"; start "$ended" LATEST=2.1.0 TMUX_OUTDATED=1 AGENTS=1 TMUX_PROTOCOL_CHANGES=1 SERVER_PID="$gone" || fail "the start failed"
 grep -q "cannot reach\|kill " "$ended/output" && { cat "$ended/output" >&2; fail "agents that ended were said to run on"; }
 grep -q "^new switchboard" "$ended/calls" || fail "after the agents ended, the new release did not start"
-# Codex review of #126: a process id reused by another program, or 0, is never named.
-sleep 60 & other=$!
-reused="$(updatable)"; start "$reused" LATEST=2.1.0 TMUX_OUTDATED=1 AGENTS=1 TMUX_PROTOCOL_CHANGES=1 SERVER_PID="$other" || fail "the start failed"
+# Codex review of #126: the server is named only if it is still the very process seen before the upgrade (same start
+# time and command), however ps shows tmux; a process id reused meanwhile, even by another tmux, or 0, is never named.
+sleep 60 & plain=$!
+titled="$(updatable)"; start "$titled" LATEST=2.1.0 TMUX_OUTDATED=1 AGENTS=1 TMUX_PROTOCOL_CHANGES=1 SERVER_PID="$plain" || fail "the start failed"
+kill "$plain" 2>/dev/null || true
+grep -q "kill $plain\b" "$titled/output" || { cat "$titled/output" >&2; fail "a server whose ps line is not tmux's usual one was not named"; }
+reused="$(updatable)"
+cat > "$reused/tools/ps" <<'SH'
+#!/bin/sh
+# After the upgrade, the same process id belongs to another tmux, started later.
+if [ -f "$DIR/tmux-upgraded" ]; then echo "Thu Dec 10 09:00:00 2026     tmux -L switchboard-other new-session"; else /bin/ps "$@"; fi
+SH
+chmod +x "$reused/tools/ps"
+bash -c 'exec -a "tmux -L switchboard new-session -d" sleep 60' & other=$!
+sleep 0.2
+start "$reused" LATEST=2.1.0 TMUX_OUTDATED=1 AGENTS=1 TMUX_PROTOCOL_CHANGES=1 SERVER_PID="$other" || fail "the start failed"
 kill "$other" 2>/dev/null || true
-grep -q "kill $other" "$reused/output" && { cat "$reused/output" >&2; fail "a process that is not the tmux server was named"; }
+grep -q "kill $other" "$reused/output" && { cat "$reused/output" >&2; fail "a process id reused by another tmux was named"; }
 zero="$(updatable)"; start "$zero" LATEST=2.1.0 TMUX_OUTDATED=1 AGENTS=1 TMUX_PROTOCOL_CHANGES=1 SERVER_PID=0 || fail "the start failed"
 grep -q "kill 0" "$zero/output" && fail "process 0 was named"
 echo "ok - if a new tmux cannot reach the agents' server, it says so plainly and still starts the new release"
