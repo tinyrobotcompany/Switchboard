@@ -148,13 +148,16 @@ public sealed partial class CodexRolloutReader
     }
 
     /// <summary>
-    /// A tool call. When it runs a command (<c>exec_command</c>), the session moves to the repository of the command's
-    /// folder: its <c>workdir</c>, or else the turn's <c>cwd</c>. A folder outside any repository moves nothing.
+    /// A tool call. When it runs a command (<c>exec_command</c>), the session follows the command's folder (its
+    /// <c>workdir</c>, or else the turn's <c>cwd</c>) within its own repository, or into the first repository it works
+    /// in when it started outside one. Another repository, or a folder outside any, moves nothing: the session keeps
+    /// its repository's name (Simon, 2026-12-09).
     /// </summary>
     private ToolCallStarted Command(JsonElement payload, string summary)
     {
         var started = ToolCallStarted(payload, summary);
         if (SafeCommandFolder(payload) is { } folder && git.Locate(folder) is { } repository
+            && (location is null || repository.Repository == location.Repository)
             && (repository.WorkingTree != location?.WorkingTree || repository.Branch != location?.Branch))
         {
             location = repository;

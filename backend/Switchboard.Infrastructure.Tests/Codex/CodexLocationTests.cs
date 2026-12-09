@@ -5,8 +5,10 @@ using Switchboard.Infrastructure.Codex;
 namespace Switchboard.Infrastructure.Tests.Codex;
 
 /// <summary>
-/// Point 1 of Simon's review (2026-12-06): a Codex session belongs to the Git repository of its latest command, not to
-/// the folder Codex was started in. A command runs in its <c>workdir</c>, or else in the turn's <c>cwd</c>.
+/// Point 1 of Simon's review (2026-12-06): a Codex session started outside any repository belongs to the repository of
+/// its first command there. Simon, 2026-12-09: once a session belongs to a repository, it keeps that repository's name;
+/// only a move between that repository's own worktrees follows the session. A command runs in its <c>workdir</c>, or
+/// else in the turn's <c>cwd</c>.
 /// </summary>
 public sealed class CodexLocationTests : IDisposable
 {
@@ -19,6 +21,17 @@ public sealed class CodexLocationTests : IDisposable
         var path = Path.Combine(root, name);
         Directory.CreateDirectory(Path.Combine(path, ".git"));
         File.WriteAllText(Path.Combine(path, ".git", "HEAD"), $"ref: refs/heads/{branch}\n");
+        return path;
+    }
+
+    /// <summary>A linked worktree of <paramref name="repository"/>, as <c>git worktree add</c> lays it out.</summary>
+    private string Worktree(string repository, string name, string branch)
+    {
+        var admin = Directory.CreateDirectory(Path.Combine(repository, ".git", "worktrees", name)).FullName;
+        File.WriteAllText(Path.Combine(admin, "HEAD"), $"ref: refs/heads/{branch}\n");
+        File.WriteAllText(Path.Combine(admin, "commondir"), "../..\n");
+        var path = Directory.CreateDirectory(Path.Combine(repository, ".worktrees", name)).FullName;
+        File.WriteAllText(Path.Combine(path, ".git"), $"gitdir: {admin}\n");
         return path;
     }
 
@@ -70,27 +83,52 @@ public sealed class CodexLocationTests : IDisposable
     }
 
     [Fact]
-    public void A_command_in_another_repository_moves_the_session_there()
+    public void A_command_in_another_repository_keeps_the_session_in_its_own()
     {
+        // Simon's plugins session was renamed "skills" after reading skill files there (2026-12-09).
+        var plugins = Repository("plugins");
         var skills = Repository("skills");
-        var voxa = Repository("Voxa", branch: "fix/retry");
         var reader = new CodexRolloutReader("s");
-        Read(reader, Line("session_meta", new { cwd = skills }));
+        Read(reader, Line("session_meta", new { cwd = plugins }));
+
+        Assert.IsType<ToolCallStarted>(Assert.Single(Read(reader, Exec("call_1", skills))));
+    }
+
+    [Fact]
+    public void A_command_in_a_worktree_of_its_own_repository_moves_the_session_there()
+    {
+        var plugins = Repository("plugins");
+        var worktree = Worktree(plugins, "actions-dependency-update", "chore/actions-dependency-update");
+        var reader = new CodexRolloutReader("s");
+        Read(reader, Line("session_meta", new { cwd = plugins }));
+
+        var payloads = Read(reader, Exec("call_1", worktree));
+
+        Assert.Equal(new LocationChanged(worktree, "chore/actions-dependency-update", plugins), payloads[1]);
+    }
+
+    [Fact]
+    public void A_session_started_outside_any_repository_moves_to_the_repository_of_its_first_command()
+    {
+        var voxa = Repository("Voxa", branch: "fix/retry");
+        var skills = Repository("skills");
+        var reader = new CodexRolloutReader("s");
+        Read(reader, Line("session_meta", new { cwd = "/usr/bin" })); // Outside any repository.
 
         var payloads = Read(reader, Exec("call_1", Path.Combine(voxa, "backend")));
 
         Assert.IsType<ToolCallStarted>(payloads[0]);
         Assert.Equal(new LocationChanged(voxa, "fix/retry", voxa), payloads[1]);
         Assert.Equal(2, payloads.Count);
+        Assert.IsType<ToolCallStarted>(Assert.Single(Read(reader, Exec("call_2", skills)))); // From then on, Voxa's.
     }
 
     [Fact]
     public void A_command_without_a_workdir_runs_in_the_turns_folder()
     {
-        var skills = Repository("skills");
         var weather = Repository("Weather_Station");
         var reader = new CodexRolloutReader("s");
-        Read(reader, Line("session_meta", new { cwd = skills }));
+        Read(reader, Line("session_meta", new { cwd = "/usr/bin" }));
         Read(reader, Line("turn_context", new { model = "gpt-5.5", cwd = weather }));
 
         var payloads = Read(reader, Exec("call_1", workdir: null));
@@ -156,10 +194,9 @@ public sealed class CodexLocationTests : IDisposable
     [InlineData("text(await tools.exec_command({\"cmd\":\"ls\",\"env\":{\"workdir\":\"/elsewhere\"}}));")]
     public void Workdir_text_that_is_not_the_commands_own_key_is_ignored(string input)
     {
-        var voxa = Repository("Voxa");
         var weather = Repository("Weather_Station");
         var reader = new CodexRolloutReader("s");
-        Read(reader, Line("session_meta", new { cwd = voxa }));
+        Read(reader, Line("session_meta", new { cwd = "/usr/bin" }));
         Read(reader, Line("turn_context", new { model = "gpt-5.5", cwd = weather }));
 
         var payloads = Read(reader, Line("response_item", new { type = "custom_tool_call", call_id = "a", name = "exec", input }));
@@ -191,7 +228,7 @@ public sealed class CodexLocationTests : IDisposable
         var voxa = Repository("Voxa");
         var weather = Repository("Weather_Station");
         var reader = new CodexRolloutReader("s");
-        Read(reader, Line("session_meta", new { cwd = voxa }));
+        Read(reader, Line("session_meta", new { cwd = "/usr/bin" }));
         Read(reader, Line("turn_context", new { model = "gpt-5.5", cwd = weather }));
         var input = "text(await tools.exec_command({cmd:'echo exec_command({workdir:" + JsonSerializer.Serialize(voxa) + "})'}));";
 
@@ -252,10 +289,9 @@ public sealed class CodexLocationTests : IDisposable
     [Fact]
     public void A_command_that_only_mentions_workdir_runs_in_the_turns_folder()
     {
-        var voxa = Repository("Voxa");
         var weather = Repository("Weather_Station");
         var reader = new CodexRolloutReader("s");
-        Read(reader, Line("session_meta", new { cwd = voxa }));
+        Read(reader, Line("session_meta", new { cwd = "/usr/bin" }));
         Read(reader, Line("turn_context", new { model = "gpt-5.5", cwd = weather }));
 
         var payloads = Read(reader, Line("response_item", new { type = "custom_tool_call", call_id = "a", name = "exec", input = "text(await tools.exec_command({cmd:\"grep workdir README.md\"}));" }));
@@ -266,10 +302,9 @@ public sealed class CodexLocationTests : IDisposable
     [Fact]
     public void A_function_call_to_exec_command_moves_the_session_too()
     {
-        var skills = Repository("skills");
         var voxa = Repository("Voxa");
         var reader = new CodexRolloutReader("s");
-        Read(reader, Line("session_meta", new { cwd = skills }));
+        Read(reader, Line("session_meta", new { cwd = "/usr/bin" }));
 
         var payloads = Read(reader, Line("response_item", new
         {
