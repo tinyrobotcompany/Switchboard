@@ -36,7 +36,8 @@ auto_update() {
     echo "Switchboard could not install $latest: Homebrew could not refresh its recipes. Starting $installed." >&2
     return 0
   fi
-  agents_ran=""; tmux -L switchboard list-sessions >/dev/null 2>&1 && agents_ran=1
+  # The agents' tmux server, read while the installed tmux can still reach it: its process id.
+  server=""; tmux -L switchboard list-sessions >/dev/null 2>&1 && server="$(tmux -L switchboard display -p '#{pid}' 2>/dev/null)"
   if ! brew upgrade switchboard >&2; then
     echo "Switchboard could not install $latest. Starting $installed." >&2
     return 0
@@ -47,10 +48,12 @@ auto_update() {
     echo "Switchboard $latest is not in Homebrew yet. Starting $installed; the next start installs it." >&2
     return 0
   fi
-  if [ -n "$agents_ran" ] && ! tmux -L switchboard list-sessions >/dev/null 2>&1; then
-    # The recovery cannot use the new tmux, which just failed to reach that server: it ends the server's process itself.
+  # Only a server still running but unreachable is reported; one that ended during the update is not. The recovery
+  # cannot use the new tmux, which just failed to reach it: it names that server's own process.
+  case "$server" in *[!0-9]* | "") server="" ;; esac
+  if [ -n "$server" ] && ! tmux -L switchboard list-sessions >/dev/null 2>&1 && kill -0 "$server" 2>/dev/null; then
     echo "The new tmux cannot reach the tmux server your agents run on. They keep running there, out of Switchboard's sight." >&2
-    echo "To end them: pkill -f 'tmux -L switchboard'. Then continue each one from Switchboard's page: their logs remain." >&2
+    echo "To end them: kill $server. Then continue each one from Switchboard's page: their logs remain." >&2
   fi
   SWITCHBOARD_UPDATED=1 exec "$(brew --prefix)/bin/switchboard" "$@"
 }

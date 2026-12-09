@@ -154,10 +154,9 @@ SH
   cat > "$dir/tools/tmux" <<'SH'
 #!/bin/sh
 echo "tmux $*" >> "$CALLS"
-case "$*" in *list-sessions*)
-  [ -n "${AGENTS:-}" ] || exit 1
-  if [ -n "${TMUX_PROTOCOL_CHANGES:-}" ] && [ -f "$DIR/tmux-upgraded" ]; then echo "protocol version mismatch" >&2; exit 1; fi ;;
-esac
+[ -n "${AGENTS:-}" ] || exit 1
+if [ -n "${TMUX_PROTOCOL_CHANGES:-}" ] && [ -f "$DIR/tmux-upgraded" ]; then echo "protocol version mismatch" >&2; exit 1; fi
+case "$*" in *display*pid*) echo "${SERVER_PID:-}" ;; esac
 SH
   mkdir -p "$dir/prefix/bin" "$dir/opt" && ln -s "$dir/switchboard" "$dir/opt/libexec"
   printf '#!/bin/sh\necho "new switchboard with $* (updated=$SWITCHBOARD_UPDATED)" >> "$CALLS"\n' > "$dir/prefix/bin/switchboard"
@@ -217,13 +216,21 @@ grep -qx "brew upgrade switchboard" "$quiet/calls" || fail "with no agents runni
 grep -q "^new switchboard" "$quiet/calls" || fail "with no agents running, the new release did not start"
 echo "ok - an outdated tmux never blocks an update, with or without agents running"
 
-changed="$(updatable)"; start "$changed" LATEST=2.1.0 TMUX_OUTDATED=1 AGENTS=1 TMUX_PROTOCOL_CHANGES=1 || fail "the start failed"
+sleep 60 & server=$! # Stands in for the agents' tmux server, which outlives the upgrade.
+changed="$(updatable)"; start "$changed" LATEST=2.1.0 TMUX_OUTDATED=1 AGENTS=1 TMUX_PROTOCOL_CHANGES=1 SERVER_PID="$server" || fail "the start failed"
+kill "$server" 2>/dev/null || true
 grep -q "^new switchboard" "$changed/calls" || fail "after a tmux upgrade, the new release did not start"
 grep -q "The new tmux cannot reach the tmux server your agents run on" "$changed/output" \
   || { cat "$changed/output" >&2; fail "a tmux that lost the agents' server was not explained"; }
 # Codex review of #126: the recovery must not need the new tmux, which just failed to reach that server.
 grep -qE "tmux -L switchboard (attach|kill-server)" "$changed/output" && { cat "$changed/output" >&2; fail "the recovery relies on the tmux that cannot reach the server"; }
-grep -q "pkill -f 'tmux -L switchboard'" "$changed/output" || { cat "$changed/output" >&2; fail "no recovery without the new tmux"; }
+# Codex review of #126: the recovery names that exact server, read before the upgrade, not every matching process.
+grep -q "kill $server\b" "$changed/output" || { cat "$changed/output" >&2; fail "the recovery does not name the agents' own server"; }
+grep -q "pkill" "$changed/output" && fail "the recovery matches processes by name"
+sleep 0 & gone=$!; wait "$gone" # A server that ended during the update: its process is gone.
+ended="$(updatable)"; start "$ended" LATEST=2.1.0 TMUX_OUTDATED=1 AGENTS=1 TMUX_PROTOCOL_CHANGES=1 SERVER_PID="$gone" || fail "the start failed"
+grep -q "cannot reach\|kill " "$ended/output" && { cat "$ended/output" >&2; fail "agents that ended were said to run on"; }
+grep -q "^new switchboard" "$ended/calls" || fail "after the agents ended, the new release did not start"
 echo "ok - if a new tmux cannot reach the agents' server, it says so plainly and still starts the new release"
 
 off="$(updatable)"; start "$off" LATEST=2.1.0 SWITCHBOARD_NO_AUTO_UPDATE=1 || fail "the start failed with updates off"
