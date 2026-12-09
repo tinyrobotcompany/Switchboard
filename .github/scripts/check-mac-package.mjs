@@ -16,52 +16,91 @@ const HASHES = { 1: 'sha1', 2: 'sha256' };
 
 /** Throws unless the program is a 64-bit Mach-O for the chip and, for Apple silicon, validly signed. */
 export function checkSignature(file, chip) {
-  if (file.length < 32 || file.readUInt32LE(0) !== 0xfeedfacf) throw new Error('The server is not a 64-bit Mac program.');
-  const cpu = file.readUInt32LE(4);
+  const read = reader(file);
+  if (file.length < 32 || read.u32le(0) !== 0xfeedfacf) throw new Error('The server is not a 64-bit Mac program.');
+  const cpu = read.u32le(4);
   if (cpu !== CPU[chip]) {
     const actual = Object.keys(CPU).find((key) => CPU[key] === cpu);
     throw new Error(`The server is built for ${actual ? CHIP_NAME[actual] : `CPU 0x${cpu.toString(16)}`}, not ${CHIP_NAME[chip]}.`);
   }
-  const signature = codeSignature(file);
+  const signature = codeSignature(read);
   if (!signature) {
     if (chip === 'arm64') throw new Error('The Apple silicon server is not signed, so macOS would refuse to run it.');
     return;
   }
-  verifyCodeDirectory(file, signature);
+  verifySignature(file, read, signature);
 }
 
-function codeSignature(file) {
-  const count = file.readUInt32LE(16);
+/** Bounded reads: anything past the end of the program is a damaged signature, never a bare RangeError. */
+function reader(file) {
+  const within = (at, size) => {
+    if (!Number.isInteger(at) || at < 0 || at + size > file.length) throw new Error('The server signature is damaged: it points past the end of the program.');
+    return at;
+  };
+  return {
+    within,
+    u8: (at) => file.readUInt8(within(at, 1)),
+    u32le: (at) => file.readUInt32LE(within(at, 4)),
+    u32be: (at) => file.readUInt32BE(within(at, 4)),
+  };
+}
+
+function codeSignature(read) {
+  const count = read.u32le(16);
   let at = 32;
   for (let i = 0; i < count; i++) {
-    const cmd = file.readUInt32LE(at);
-    if (cmd === LC_CODE_SIGNATURE) return { offset: file.readUInt32LE(at + 8), size: file.readUInt32LE(at + 12) };
-    at += file.readUInt32LE(at + 4);
+    const cmd = read.u32le(at);
+    const size = read.u32le(at + 4);
+    if (size < 8) throw new Error('The server is damaged: a load command has no size.');
+    if (cmd === LC_CODE_SIGNATURE) return { offset: read.u32le(at + 8), size: read.u32le(at + 12) };
+    at += size;
   }
   return null;
 }
 
-function verifyCodeDirectory(file, { offset, size }) {
-  if (offset + size > file.length || file.readUInt32BE(offset) !== 0xfade0cc0) throw new Error('The server signature is damaged.');
-  const blobs = file.readUInt32BE(offset + 8);
-  let cd = -1;
-  for (let i = 0; i < blobs; i++) {
-    if (file.readUInt32BE(offset + 12 + i * 8) === 0) cd = offset + file.readUInt32BE(offset + 16 + i * 8);
+function verifySignature(file, read, { offset, size }) {
+  const damaged = (what) => new Error(`The server signature is damaged: ${what}.`);
+  read.within(offset, size);
+  if (read.u32be(offset) !== 0xfade0cc0) throw damaged('no signature blob');
+  const length = read.u32be(offset + 4);
+  if (length > size) throw damaged('its length exceeds the space the program gives it');
+  const blobs = new Map();
+  const count = read.u32be(offset + 8);
+  for (let i = 0; i < count; i++) {
+    const blob = offset + read.u32be(offset + 16 + i * 8);
+    const blobLength = read.u32be(blob + 4);
+    if (blob + blobLength > offset + length) throw damaged('a part of it lies outside it');
+    blobs.set(read.u32be(offset + 12 + i * 8), { at: blob, length: blobLength });
   }
-  if (cd < 0 || file.readUInt32BE(cd) !== 0xfade0c02) throw new Error('The server signature has no code directory.');
-  const hashOffset = file.readUInt32BE(cd + 16);
-  const slots = file.readUInt32BE(cd + 28);
-  const codeLimit = file.readUInt32BE(cd + 32);
-  const hashSize = file.readUInt8(cd + 36);
-  const algorithm = HASHES[file.readUInt8(cd + 37)];
-  const page = 2 ** file.readUInt8(cd + 39);
+  const directory = blobs.get(0);
+  if (!directory || read.u32be(directory.at) !== 0xfade0c02) throw damaged('no code directory');
+  const cd = directory.at;
+  const hashOffset = read.u32be(cd + 16);
+  const special = read.u32be(cd + 24);
+  const slots = read.u32be(cd + 28);
+  const codeLimit = read.u32be(cd + 32);
+  const hashSize = read.u8(cd + 36);
+  const algorithm = HASHES[read.u8(cd + 37)];
+  const page = 2 ** read.u8(cd + 39);
   if (!algorithm) throw new Error('The server signature uses an unknown hash.');
+  if (hashOffset < special * hashSize || hashOffset + slots * hashSize > directory.length) throw damaged('its hash table lies outside the code directory');
   if (codeLimit !== offset) throw new Error('The server signature does not cover the whole program.');
   if (slots !== Math.ceil(codeLimit / page)) throw new Error('The server signature has the wrong number of pages.');
+  const hashAt = (slot) => cd + hashOffset + slot * hashSize; // Special slots count down from -1.
   for (let i = 0; i < slots; i++) {
     const actual = createHash(algorithm).update(file.subarray(i * page, Math.min((i + 1) * page, codeLimit))).digest();
-    const expected = file.subarray(cd + hashOffset + i * hashSize, cd + hashOffset + (i + 1) * hashSize);
-    if (!actual.equals(expected)) throw new Error(`The server signature does not match page ${i}: the program changed after signing.`);
+    if (!actual.equals(file.subarray(hashAt(i), hashAt(i) + hashSize))) {
+      throw new Error(`The server signature does not match page ${i}: the program changed after signing.`);
+    }
+  }
+  // Embedded parts with a special slot (requirements 2, entitlements 5 and 7) must match their hash in the directory.
+  for (const slot of [2, 5, 7]) {
+    const blob = blobs.get(slot);
+    if (!blob || slot > special) continue;
+    const actual = createHash(algorithm).update(file.subarray(blob.at, blob.at + blob.length)).digest();
+    if (!actual.equals(file.subarray(hashAt(-slot), hashAt(-slot) + hashSize))) {
+      throw new Error(`The server signature does not match special slot ${slot}: its requirements or entitlements changed.`);
+    }
   }
 }
 

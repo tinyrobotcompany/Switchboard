@@ -90,12 +90,16 @@ jobs:
             echo "x64=$(shasum -a 256 "$RUNNER_TEMP/dist/switchboard-$version-macos-x64.tar.gz" | cut -d' ' -f1)"
           } > "$RUNNER_TEMP/packages.env"
       - name: Check both packages before publishing anything
-        # Every file the recipe installs, the version, and a valid Apple signature on the Apple silicon server, page by
-        # page. A failure here stops the release before its packages or recipe reach users.
+        # Every file the recipe installs, the version, a valid Apple signature on the Apple silicon server (page by page,
+        # with its requirements), and a recipe that parses. A failure here stops the release before anything reaches users.
+        # Not checked before publishing: a real brew install on a Mac (Simon, 2026-12-09); the first update of each release
+        # on a Mac is that check, and a failed upgrade there starts the installed release (#121).
         run: |
           . "$RUNNER_TEMP/packages.env"
           node .github/scripts/check-mac-package.mjs "$RUNNER_TEMP/dist/switchboard-$version-macos-arm64.tar.gz" "$version" arm64
           node .github/scripts/check-mac-package.mjs "$RUNNER_TEMP/dist/switchboard-$version-macos-x64.tar.gz" "$version" x64
+          node .github/scripts/homebrew-formula.mjs "$version" "$arm64" "$x64" > "$RUNNER_TEMP/switchboard.rb"
+          ruby -c "$RUNNER_TEMP/switchboard.rb" # The recipe Homebrew will read parses.
       - name: Attach the packages to the release
         env:
           GH_TOKEN: ${{ github.token }}

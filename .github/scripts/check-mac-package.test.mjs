@@ -12,7 +12,7 @@ const X64 = 0x01000007;
 const PAGE = 4096;
 
 /** A minimal 64-bit Mach-O program, ad-hoc signed the way Apple's tools and .NET sign one. */
-function program({ cpu = ARM64, signed = true, tamper = false, body = 3 * PAGE + 100 } = {}) {
+function program({ cpu = ARM64, signed = true, tamper = false, body = 3 * PAGE + 100, requirements = true } = {}) {
   const header = Buffer.alloc(32 + 16);
   header.writeUInt32LE(0xfeedfacf, 0);
   header.writeUInt32LE(cpu, 4);
@@ -22,38 +22,46 @@ function program({ cpu = ARM64, signed = true, tamper = false, body = 3 * PAGE +
   const code = Buffer.concat([header, Buffer.alloc(body, 7)]);
   if (!signed) return code;
   const slots = Math.ceil(code.length / PAGE);
+  const special = requirements ? 2 : 0;
+  const req = Buffer.alloc(12);
+  req.writeUInt32BE(0xfade0c01, 0);
+  req.writeUInt32BE(12, 4);
   const cdHeader = 88;
-  const cd = Buffer.alloc(cdHeader + slots * 32);
+  const cd = Buffer.alloc(cdHeader + (special + slots) * 32);
   cd.writeUInt32BE(0xfade0c02, 0);
   cd.writeUInt32BE(cd.length, 4);
   cd.writeUInt32BE(0x20400, 8);
   cd.writeUInt32BE(0x2, 12); // adhoc
-  cd.writeUInt32BE(cdHeader, 16); // hashOffset
-  cd.writeUInt32BE(0, 24); // nSpecialSlots
+  cd.writeUInt32BE(cdHeader + special * 32, 16); // hashOffset: special slots sit just before it
+  cd.writeUInt32BE(special, 24); // nSpecialSlots
   cd.writeUInt32BE(slots, 28);
   cd.writeUInt32BE(code.length, 32); // codeLimit
   cd.writeUInt8(32, 36);
   cd.writeUInt8(2, 37); // SHA-256
   cd.writeUInt8(12, 39); // 4 KiB pages
   for (let i = 0; i < slots; i++) {
-    createHash('sha256').update(code.subarray(i * PAGE, Math.min((i + 1) * PAGE, code.length))).digest().copy(cd, cdHeader + i * 32);
+    createHash('sha256').update(code.subarray(i * PAGE, Math.min((i + 1) * PAGE, code.length))).digest().copy(cd, cdHeader + (special + i) * 32);
   }
-  const blob = Buffer.alloc(12 + 8);
+  if (requirements) createHash('sha256').update(req).digest().copy(cd, cdHeader + (special - 2) * 32); // slot -2
+  const index = requirements ? 2 : 1;
+  const blob = Buffer.alloc(12 + index * 8);
+  const total = blob.length + cd.length + (requirements ? req.length : 0);
   blob.writeUInt32BE(0xfade0cc0, 0);
-  blob.writeUInt32BE(blob.length + cd.length, 4);
-  blob.writeUInt32BE(1, 8);
+  blob.writeUInt32BE(total, 4);
+  blob.writeUInt32BE(index, 8);
   blob.writeUInt32BE(0, 12); // CodeDirectory slot
   blob.writeUInt32BE(blob.length, 16);
+  if (requirements) { blob.writeUInt32BE(2, 20); blob.writeUInt32BE(blob.length + cd.length, 24); }
   code.writeUInt32LE(0x1d, 32); // LC_CODE_SIGNATURE
   code.writeUInt32LE(16, 36);
   code.writeUInt32LE(code.length, 40);
-  code.writeUInt32LE(blob.length + cd.length, 44);
+  code.writeUInt32LE(total, 44);
   // The signature hashes the load command too, so it is filled in before hashing: recompute.
   for (let i = 0; i < slots; i++) {
-    createHash('sha256').update(code.subarray(i * PAGE, Math.min((i + 1) * PAGE, code.length))).digest().copy(cd, cdHeader + i * 32);
+    createHash('sha256').update(code.subarray(i * PAGE, Math.min((i + 1) * PAGE, code.length))).digest().copy(cd, cdHeader + (special + i) * 32);
   }
   if (tamper) code[PAGE + 5] ^= 0xff;
-  return Buffer.concat([code, blob, cd]);
+  return Buffer.concat([code, blob, cd, ...(requirements ? [req] : [])]);
 }
 
 function archive({ version = '1.2.3', chip = 'arm64', server = program(), skip = [], launcher = '#!/bin/sh\nexec true\n' } = {}) {
@@ -116,5 +124,37 @@ test('a package with a missing file, the wrong version or a broken start command
   ]) {
     const pkg = archive(options);
     try { assert.throws(() => checkPackage(pkg.tarball, '1.2.3', 'arm64'), message); } finally { pkg.done(); }
+  }
+});
+
+// Codex review of #124: a damaged signature structure fails with a clear message, never a bare RangeError.
+const at = { superLength: 0, cdLength: 1, hashOffset: 2, special: 3, requirement: 4 };
+function damaged(part) {
+  const file = program();
+  const sig = file.readUInt32LE(40);
+  const cd = sig + file.readUInt32BE(sig + 16);
+  if (part === at.superLength) file.writeUInt32BE(file.readUInt32BE(sig + 4) + 64, sig + 4);
+  if (part === at.cdLength) file.writeUInt32BE(10 ** 7, cd + 4);
+  if (part === at.hashOffset) file.writeUInt32BE(10 ** 7, cd + 16);
+  if (part === at.special) file[cd + 88] ^= 0xff; // the requirements hash, slot -2
+  if (part === at.requirement) file[sig + file.readUInt32BE(sig + 24) + 8] ^= 0xff;
+  return file;
+}
+
+test('a signature whose lengths or hash table overrun their bounds is refused as damaged', () => {
+  for (const part of [at.superLength, at.cdLength, at.hashOffset]) {
+    assert.throws(() => checkSignature(damaged(part), 'arm64'), /signature is damaged/);
+  }
+});
+
+test('a signature whose requirements do not match their hash is refused', () => {
+  assert.throws(() => checkSignature(damaged(at.special), 'arm64'), /special slot 2/);
+  assert.throws(() => checkSignature(damaged(at.requirement), 'arm64'), /special slot 2/);
+});
+
+test('a truncated program fails with a clear message', () => {
+  const file = program();
+  for (const length of [16, 40, file.readUInt32LE(40) + 30, file.length - 10]) {
+    assert.throws(() => checkSignature(file.subarray(0, length), 'arm64'), (error) => !(error instanceof RangeError) && /server/.test(error.message));
   }
 });
