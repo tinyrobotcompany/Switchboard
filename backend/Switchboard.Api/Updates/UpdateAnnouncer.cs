@@ -7,12 +7,12 @@ public sealed record UpdateTerminal(TextWriter Writer);
 
 /// <summary>
 /// The line the terminal that runs <c>switchboard</c> shows when a newer release exists (Simon, 2026-12-09), so it is
-/// seen even before the page opens. The install command belongs to this delivery side, not to the application.
+/// seen even before the page opens. Running switchboard installs it (packaging/switchboard): there is no command to type.
 /// </summary>
 public static class UpdateAnnouncement
 {
     public static string? For(UpdateStatus status) => status.Available
-        ? $"Switchboard {status.Latest} is available (you have {status.Current}): brew update && brew upgrade switchboard"
+        ? $"Switchboard {status.Latest} is available (you have {status.Current}): stop Switchboard with Ctrl+C and run switchboard to install it."
         : null;
 }
 

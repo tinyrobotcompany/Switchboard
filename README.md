@@ -41,8 +41,7 @@ Codex sessions, and the points where they wait for you. It runs on your own Mac 
 
 ```sh
 brew install tinyrobotcompany/tap/switchboard   # once; Homebrew installs tmux too
-switchboard                                      # starts it and opens it in your browser
-brew update && brew upgrade switchboard          # when there is a new release
+switchboard                                      # installs any new release, starts it and opens it in Chrome
 ```
 
 **Google Chrome is required.** `switchboard` opens Switchboard in Chrome. Other browsers, Safari included, block its
@@ -57,24 +56,26 @@ then run `switchboard/bin/switchboard`, with tmux installed. The sections below 
 
 ### Updates
 
-Homebrew doesn't tell you about new releases until you run it, so Switchboard does. Each time you run `switchboard`,
-and then once a day while it keeps running, it asks GitHub for its latest release. When a newer one exists, the
-terminal prints "Switchboard 0.25.0 is available (you have 0.24.1): brew update && brew upgrade switchboard", and the
-top of the page shows
-"Switchboard 0.24.0 is available: `brew update && brew upgrade switchboard`", with a link to the release notes. To
-upgrade, stop Switchboard (Ctrl+C), then run `brew update && brew upgrade switchboard` and `switchboard`. Agents keep
-running while it's stopped. Run `brew update` first: Homebrew refreshes its taps by itself only once a day, so
-`brew upgrade` alone can report "already installed" for a release that's only a few hours old.
-The notice tells you about a release; it doesn't install it. Offline, nothing goes wrong: Switchboard keeps showing the
-last release it has already seen, if that's newer, and tries again at the next start or the next day.
+Running `switchboard` is all you do: there is no upgrade command to type. Each time you run it, it asks GitHub for the
+latest release. When a newer one exists, it prints "Updating Switchboard 0.25.2 to 0.26.0...", installs it with
+Homebrew (`brew update`, then `brew upgrade switchboard`, which it runs itself), and starts the new release. When
+nothing is newer, Homebrew isn't run at all, so starting stays quick. Agents keep running throughout: they live in
+Switchboard's tmux server, not in the dashboard.
+
+It starts the release you have, with a one-line message, when you're offline, when the upgrade fails, or when the
+upgrade would also replace tmux while agents run (a new tmux may not reach the running one: end your agents, then run
+`switchboard` again). A release that comes out while Switchboard runs shows at the top of the page and in the
+terminal: "Switchboard 0.26.0 is available: stop Switchboard with Ctrl+C and run `switchboard` to install it", with a
+link to the release notes. The server also checks once a day while it runs.
 
 - **What is sent:** one request to `api.github.com/repos/tinyrobotcompany/Switchboard/releases/latest`, carrying the
   installed version as `User-Agent` and nothing else: no sessions, no transcripts, no account. GitHub sees your IP
   address. The last check is kept in `~/.switchboard/update-check.json`, for starts without a connection. The rule is
   recorded in [ADR-0004](docs/adr/0004-local-only-security-model.md) (decision of 2026-12-09).
-- **Turn it off:** start with `Switchboard__UpdateCheck=false switchboard`. Run from source
-  (`scripts/switchboard.sh`), Switchboard never checks.
-- **Without it:** `brew update && brew outdated` lists available upgrades, and "Watch → Custom → Releases" on the
+- **Turn it off:** `SWITCHBOARD_NO_AUTO_UPDATE=1 switchboard` starts without installing new releases;
+  `Switchboard__UpdateCheck=false` also turns off the notice. Run from source (`scripts/switchboard.sh`), Switchboard
+  never checks. An unpacked release archive (no Homebrew) is never updated automatically.
+- **By hand:** `brew update && brew upgrade switchboard` still works, and "Watch → Custom → Releases" on the
   [GitHub repository](https://github.com/tinyrobotcompany/Switchboard) emails you about each release.
 
 ## One-time setup (per clone)
