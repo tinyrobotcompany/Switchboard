@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;
 
 namespace Switchboard.Api.Ui;
@@ -41,6 +42,20 @@ public static class StaticUi
         return app.UseWhen(
             context => !context.Request.Path.StartsWithSegments("/api"),
             ui => ui.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files })
-                .UseStaticFiles(new StaticFileOptions { FileProvider = files }));
+                .UseStaticFiles(new StaticFileOptions { FileProvider = files, OnPrepareResponse = AskBeforeReuse }));
+    }
+
+    /// <summary>
+    /// A page, and every other file without a content hash in its name, must be checked with the server before the browser
+    /// reuses it: Chrome otherwise kept showing the page from before an update, which loads the old code (Simon,
+    /// 2026-12-09). Next.js names the files under <c>/_next/static/</c> by their content, so a new release has new names
+    /// and those may be cached.
+    /// </summary>
+    private static void AskBeforeReuse(StaticFileResponseContext context)
+    {
+        if (!context.Context.Request.Path.StartsWithSegments("/_next/static"))
+        {
+            context.Context.Response.Headers.CacheControl = "no-cache";
+        }
     }
 }
