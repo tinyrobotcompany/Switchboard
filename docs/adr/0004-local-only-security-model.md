@@ -94,9 +94,10 @@ nothing until they run it):
   The start command (`packaging/switchboard`), before the server starts, makes the same single request. Only when a
   newer release exists does it run Homebrew itself (`brew update`, then `brew upgrade switchboard`) and start the new
   release. Because the server isn't running yet, nothing is replaced under it; agents live in Switchboard's tmux server
-  and keep running. Offline, an unreadable answer or a failed upgrade starts the installed release. If the upgrade would
-  also replace tmux while agents run, it is skipped with a message, because a new tmux client may not reach the running
-  server. Only a Homebrew install updates itself; `SWITCHBOARD_NO_AUTO_UPDATE=1` turns it off. Updating the running
+  and keep running. Offline, an unreadable answer or a failed upgrade starts the installed release. An outdated tmux no
+  longer blocks the upgrade (amended by Simon, 2026-12-09, after it held back 0.27.1): Homebrew upgrades it too, and the
+  agents' tmux server keeps running. tmux's client/server protocol (`PROTOCOL_VERSION` 8) is unchanged from 3.3a to
+  3.8a, so the new client still reaches that server; if a future one cannot, the start says so and how to recover. Only a Homebrew install updates itself; `SWITCHBOARD_NO_AUTO_UPDATE=1` turns it off. Updating the running
   server in place stays rejected: it would replace the server under the page and its terminals.
 
 PRD SEC-04 still holds: no session content leaves the machine, and nothing is sent that counts as telemetry.

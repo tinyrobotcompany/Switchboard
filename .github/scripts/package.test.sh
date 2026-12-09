@@ -145,11 +145,20 @@ case "$1" in
     [ -z "${UPGRADE_FAILS:-}" ] || exit 1
     [ -z "${RECIPE_LAGS:-}" ] || exit 0 # Nothing newer in the recipe yet: Homebrew does nothing and succeeds.
     mkdir -p "$DIR/new/share/switchboard" && echo "$LATEST" > "$DIR/new/share/switchboard/VERSION"
-    rm "$DIR/opt/libexec" && ln -s "$DIR/new" "$DIR/opt/libexec" ;;
+    rm "$DIR/opt/libexec" && ln -s "$DIR/new" "$DIR/opt/libexec"
+    [ -z "${TMUX_OUTDATED:-}" ] || touch "$DIR/tmux-upgraded" ;; # Homebrew upgrades an outdated tmux with it.
   --prefix) if [ "${2:-}" = switchboard ]; then echo "$DIR/opt"; else echo "$PREFIX"; fi ;;
 esac
 SH
-  printf '#!/bin/sh\necho "tmux $*" >> "$CALLS"\ncase "$*" in *list-sessions*) [ -n "${AGENTS:-}" ] ;; esac\n' > "$dir/tools/tmux"
+  # A tmux whose protocol changed (TMUX_PROTOCOL_CHANGES) cannot reach the server it did not start, once upgraded.
+  cat > "$dir/tools/tmux" <<'SH'
+#!/bin/sh
+echo "tmux $*" >> "$CALLS"
+case "$*" in *list-sessions*)
+  [ -n "${AGENTS:-}" ] || exit 1
+  if [ -n "${TMUX_PROTOCOL_CHANGES:-}" ] && [ -f "$DIR/tmux-upgraded" ]; then echo "protocol version mismatch" >&2; exit 1; fi ;;
+esac
+SH
   mkdir -p "$dir/prefix/bin" "$dir/opt" && ln -s "$dir/switchboard" "$dir/opt/libexec"
   printf '#!/bin/sh\necho "new switchboard with $* (updated=$SWITCHBOARD_UPDATED)" >> "$CALLS"\n' > "$dir/prefix/bin/switchboard"
   chmod +x "$dir/tools/"* "$dir/prefix/bin/switchboard"
@@ -197,13 +206,22 @@ grep -q "^server in libexec" "$nobrew/calls" || fail "when brew update failed, t
 grep -q "could not install 2.1.0" "$nobrew/output" || { cat "$nobrew/output" >&2; fail "a failed brew update was not explained"; }
 echo "ok - it starts the new release only once Homebrew has really installed it"
 
+# Simon, 2026-12-09: an outdated tmux never blocks an update. tmux's client/server protocol (PROTOCOL_VERSION 8) has not
+# changed from 3.3a to 3.8a, so the upgraded tmux still reaches the agents' server; if a future one cannot, it says so.
 agents="$(updatable)"; start "$agents" LATEST=2.1.0 TMUX_OUTDATED=1 AGENTS=1 || fail "the start failed with agents running"
-grep -q "^brew upgrade" "$agents/calls" && fail "tmux was replaced under running agents"
-grep -q "^server in libexec" "$agents/calls" || fail "with agents running, the installed release did not start"
-grep -q "would also upgrade tmux" "$agents/output" || { cat "$agents/output" >&2; fail "skipping the update was not explained"; }
+grep -qx "brew upgrade switchboard" "$agents/calls" || { cat "$agents/output" >&2; fail "an outdated tmux blocked the update while agents run"; }
+grep -q "^new switchboard" "$agents/calls" || fail "with agents running, the new release did not start"
+grep -q "Not updating\|cannot reach" "$agents/output" && { cat "$agents/output" >&2; fail "a working update reported a problem"; }
 quiet="$(updatable)"; start "$quiet" LATEST=2.1.0 TMUX_OUTDATED=1 || fail "the start failed with no agents running"
 grep -qx "brew upgrade switchboard" "$quiet/calls" || fail "with no agents running, the update was skipped"
-echo "ok - it never replaces tmux under running agents, and updates when none run"
+grep -q "^new switchboard" "$quiet/calls" || fail "with no agents running, the new release did not start"
+echo "ok - an outdated tmux never blocks an update, with or without agents running"
+
+changed="$(updatable)"; start "$changed" LATEST=2.1.0 TMUX_OUTDATED=1 AGENTS=1 TMUX_PROTOCOL_CHANGES=1 || fail "the start failed"
+grep -q "^new switchboard" "$changed/calls" || fail "after a tmux upgrade, the new release did not start"
+grep -q "The new tmux cannot reach the tmux server your agents run on" "$changed/output" \
+  || { cat "$changed/output" >&2; fail "a tmux that lost the agents' server was not explained"; }
+echo "ok - if a new tmux cannot reach the agents' server, it says so plainly and still starts the new release"
 
 off="$(updatable)"; start "$off" LATEST=2.1.0 SWITCHBOARD_NO_AUTO_UPDATE=1 || fail "the start failed with updates off"
 grep -q "^curl\|^brew" "$off/calls" && fail "SWITCHBOARD_NO_AUTO_UPDATE=1 still checked or upgraded"
