@@ -137,6 +137,18 @@ public sealed class UpdateCheckerTests
     }
 
     [Fact]
+    public async Task A_stored_check_from_the_future_is_not_offered_when_GitHub_cannot_answer()
+    {
+        store.Record = new UpdateCheckRecord(Start.AddDays(3), "9.9.9");
+        feed.Latest = null; // Offline.
+
+        var status = await Checker().StatusAsync(CancellationToken.None);
+
+        Assert.Equal(new UpdateStatus("0.23.1", null, Available: false), status);
+        Assert.Equal(new UpdateCheckRecord(Start, null), store.Record); // Nor is it saved again as if it were today's.
+    }
+
+    [Fact]
     public async Task A_page_that_goes_away_mid_check_does_not_use_up_the_day()
     {
         using var leaving = new CancellationTokenSource();

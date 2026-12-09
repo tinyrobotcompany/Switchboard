@@ -40,10 +40,11 @@ public sealed class UpdateChecker(ReleaseVersion? installed, IReleaseFeed feed, 
     private async Task<ReleaseVersion?> LatestAsync(CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
-        var last = Newest(remembered, store.Read());
+        // A check stamped in the future (the clock moved back, or a bad file) is not trusted at all: it neither silences
+        // checks nor supplies a release to offer.
+        var last = Newest(TrustedAt(remembered, now), TrustedAt(store.Read(), now));
         ReleaseVersion.TryParse(last?.Latest, out var known);
-        // A check stamped in the future (the clock moved back) is not trusted, so it cannot silence checks for long.
-        if (last is not null && last.CheckedAt <= now && now - last.CheckedAt < Interval)
+        if (last is not null && now - last.CheckedAt < Interval)
         {
             return known;
         }
@@ -54,6 +55,9 @@ public sealed class UpdateChecker(ReleaseVersion? installed, IReleaseFeed feed, 
         store.TryWrite(remembered); // Not kept means only that a restart may ask once more today.
         return latest;
     }
+
+    private static UpdateCheckRecord? TrustedAt(UpdateCheckRecord? record, DateTimeOffset now) =>
+        record is not null && record.CheckedAt <= now ? record : null;
 
     private static UpdateCheckRecord? Newest(UpdateCheckRecord? first, UpdateCheckRecord? second) =>
         first is null ? second : second is null || first.CheckedAt >= second.CheckedAt ? first : second;
