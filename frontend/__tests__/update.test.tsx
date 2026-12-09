@@ -80,3 +80,16 @@ describe('the page', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/update', { credentials: 'same-origin' })
   })
 })
+
+describe('a browser that blocks the sign-in cookie', () => {
+  afterEach(cleanup)
+
+  test('is told to open Switchboard in Chrome', () => {
+    render(<OverviewView overview={buildOverview([], new Date())} status="cookie-blocked" />)
+
+    const message = screen.getByText(/blocked Switchboard's sign-in cookie/)
+    expect(message.textContent).toContain('Google Chrome')
+    expect(screen.getByText('Sign-in blocked')).toBeDefined()
+    expect(screen.queryByRole('button', { name: /New agent/ })).toBeNull()
+  })
+})

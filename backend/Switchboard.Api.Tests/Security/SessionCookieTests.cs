@@ -251,4 +251,19 @@ public sealed class SessionCookieTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.False(response.Headers.Contains("Set-Cookie"));
     }
+
+    [Fact]
+    public async Task The_page_can_check_that_its_cookie_was_kept()
+    {
+        // A browser that drops the Secure cookie on http://127.0.0.1 (Safari) signs in but then has no session: the
+        // page asks here right after signing in, so it can say so instead of failing every request (Simon, 2026-12-09).
+        using var client = factory.CreateLocalClient();
+        var secret = await factory.SignInAsync(client);
+
+        using var kept = await client.SendAsync(SwitchboardFactory.WithCookie(new HttpRequestMessage(HttpMethod.Get, "/api/session"), secret));
+        using var dropped = await client.GetAsync(new Uri("/api/session", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.NoContent, kept.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, dropped.StatusCode);
+    }
 }

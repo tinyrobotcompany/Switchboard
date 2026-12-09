@@ -1,6 +1,7 @@
 #!/bin/sh
 # Starts an installed Switchboard (Homebrew, or an unpacked release archive): runs the packaged server on 127.0.0.1
-# with its packaged page, and opens the default browser with the start-up link once the server is listening.
+# with its packaged page, and opens Google Chrome (or, without it, the default browser) with the start-up link once the
+# server is listening.
 #   switchboard              Ctrl+C stops the server.
 #   switchboard --version    Prints the installed version.
 # Optional settings, read by the server too: Switchboard__Port (default 4820) and
@@ -15,6 +16,14 @@ fi
 
 command -v tmux >/dev/null 2>&1 || { echo "tmux is required to run agents: brew install tmux" >&2; exit 1; }
 port="${Switchboard__Port:-4820}"
+# Chrome keeps the Secure sign-in cookie on http://127.0.0.1; Safari drops it, and every request is then refused
+# (ADR-0004; Simon's Homebrew test of 2026-12-09).
+if open -Ra "Google Chrome" >/dev/null 2>&1; then
+  browser="Google Chrome"
+else
+  browser=""
+  echo "Switchboard needs Google Chrome: other browsers block its sign-in cookie. Opening your default browser anyway." >&2
+fi
 token_file="${Switchboard__StateDirectory:-$HOME/.switchboard}/token"
 
 # The server writes a new token only once it is listening. Until then the file may still hold an
@@ -24,7 +33,7 @@ previous="$(cat "$token_file" 2>/dev/null || true)"
   while kill -0 $$ 2>/dev/null; do
     token="$(cat "$token_file" 2>/dev/null || true)"
     if [ -n "$token" ] && [ "$token" != "$previous" ]; then
-      open "http://127.0.0.1:$port/#token=$token"
+      if [ -n "$browser" ]; then open -a "$browser" "http://127.0.0.1:$port/#token=$token"; else open "http://127.0.0.1:$port/#token=$token"; fi
       exit 0
     fi
     sleep 0.2

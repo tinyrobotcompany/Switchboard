@@ -75,7 +75,12 @@ installed() {
 echo "server in $(basename "$(pwd)") with $*" >> "$CALLS"
 printf 'fresh-token' > "$Switchboard__StateDirectory/token"; sleep 1
 SH
-  printf '#!/bin/sh\necho "open $*" >> "$CALLS"\n' > "$dir/tools/open"
+  # "open -Ra <app>" only asks whether the app is installed: Chrome is, unless NO_CHROME is set.
+  cat > "$dir/tools/open" <<'SH'
+#!/bin/sh
+if [ "$1" = "-Ra" ]; then [ "$2" = "Google Chrome" ] && [ -z "${NO_CHROME:-}" ]; exit; fi
+echo "open $*" >> "$CALLS"
+SH
   printf '#!/bin/sh\nexit 0\n' > "$dir/tools/tmux"
   chmod +x "$dir/switchboard/bin/switchboard" "$dir/switchboard/libexec/switchboard-server" "$dir/tools/"*
   echo "$dir"
@@ -89,9 +94,20 @@ sleep 1
 # The packaged version lets the server check for a newer release (update notice, ADR-0004 rule 8).
 grep -qx "server in libexec with --Switchboard:UiRoot=$app/switchboard/share/switchboard/ui --Switchboard:Version=2.0.0" "$app/calls" \
   || { cat "$app/calls" >&2; fail "the server did not run from libexec with the packaged page and version"; }
-grep -qx "open http://127.0.0.1:4998/#token=fresh-token" "$app/calls" || { cat "$app/calls" >&2; fail "the browser was not opened with the new token"; }
+# Chrome, when installed: Safari drops the Secure sign-in cookie on http://127.0.0.1 (Simon's test of 2026-12-09).
+grep -qx "open -a Google Chrome http://127.0.0.1:4998/#token=fresh-token" "$app/calls" \
+  || { cat "$app/calls" >&2; fail "Chrome was not opened with the new token"; }
 grep -q "old-token" "$app/calls" && fail "an earlier start's token was opened"
-echo "ok - the start command runs the packaged server and opens the browser with the new token"
+echo "ok - the start command runs the packaged server and opens Chrome with the new token"
+
+other="$(installed)"
+NO_CHROME=1 CALLS="$other/calls" PATH="$other/tools:/usr/bin:/bin" Switchboard__Port=4998 Switchboard__StateDirectory="$other/state" \
+  "$other/switchboard/bin/switchboard" > "$other/output" 2>&1 || { cat "$other/output" >&2; fail "the start command failed without Chrome"; }
+sleep 1
+grep -qx "open http://127.0.0.1:4998/#token=fresh-token" "$other/calls" \
+  || { cat "$other/calls" >&2; fail "without Chrome, the default browser was not opened"; }
+grep -q "Google Chrome" "$other/output" || fail "without Chrome, the start command did not say Chrome is needed"
+echo "ok - without Chrome it opens the default browser and says Chrome is needed"
 
 [ "$("$app/switchboard/bin/switchboard" --version)" = "2.0.0" ] || fail "--version does not print the packaged version"
 echo "ok - --version prints the packaged version"

@@ -40,8 +40,29 @@ describe('signIn', () => {
       body: JSON.stringify({ token: 'abc_DEF-123' }),
       credentials: 'same-origin',
     })
+    // Then checks the browser kept the cookie.
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/session', { credentials: 'same-origin' })
     expect(replaceState).toHaveBeenCalledWith(null, '', '/')
     expect(window.location.hash).toBe('')
+  })
+
+  test('a browser that drops the sign-in cookie is reported, not taken for a valid sign-in', async () => {
+    // Safari refuses the Secure cookie on http://127.0.0.1 (Simon's Homebrew test of 2026-12-09).
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 204 })
+      .mockResolvedValueOnce({ ok: false, status: 401 }))
+    window.history.pushState(null, '', '/#token=abc')
+
+    await expect(signIn(window)).resolves.toBe('cookie-blocked')
+  })
+
+  test('a failed check after a good exchange does not block the page', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 204 })
+      .mockRejectedValueOnce(new TypeError('Failed to fetch')))
+    window.history.pushState(null, '', '/#token=abc')
+
+    await expect(signIn(window)).resolves.toBe('signed-in')
   })
 
   test('a refused token is reported and still removed from the address bar', async () => {
