@@ -242,13 +242,23 @@ describe('recent activity (issue #100)', () => {
 
 describe('working or idle (Simon, 2026-12-09)', () => {
   test('a session between tool calls, with its turn not finished, is still working', () => {
-    const card = cardFor(session({ id: 's', lastActivityAt: '2026-12-04T11:59:30Z' }), now)
+    const card = cardFor(session({ id: 's', lastActivityAt: '2026-12-04T11:59:30Z', lastMessage: { role: 'user', text: 'Fix the tests' } }), now)
 
     expect(card).toMatchObject({ state: 'working', stateLabel: 'Working', activity: 'Thinking…' })
   })
 
   test('a turn quiet for more than two minutes without finishing is idle, not working forever', () => {
-    expect(cardFor(session({ id: 's', lastActivityAt: '2026-12-04T11:57:59Z' }), now).state).toBe('idle')
+    expect(cardFor(session({ id: 's', lastActivityAt: '2026-12-04T11:57:59Z', lastMessage: { role: 'user', text: 'Go' } }), now).state).toBe('idle')
+  })
+
+  test('a session just started, before any prompt, is idle: no turn is running yet (Codex review of #118)', () => {
+    expect(cardFor(session({ id: 's', lastActivityAt: '2026-12-04T11:59:58Z', lastMessage: null }), now)).toMatchObject({ state: 'idle', activity: '—' })
+  })
+
+  test('a finished turn is never working, even if a tool call was left open (Codex review of #118)', () => {
+    const card = cardFor(session({ id: 's', attention: { kind: 'finished', detail: null }, currentTool: { name: 'Bash', summary: 'ls' } }), now)
+
+    expect(card).toMatchObject({ state: 'finished', activity: '—' })
   })
 
   test('a finished turn is not working, however recent', () => {
@@ -269,4 +279,12 @@ describe('working or idle (Simon, 2026-12-09)', () => {
 
     expect(Object.fromEntries(all.map((i) => [i.id, i.open]))).toEqual({ here: true, recent: true, closed: false })
   })
+})
+
+test('a session waiting for permission still shows the tool it waits on', () => {
+  const card = cardFor(session({
+    id: 's', needsAttention: true, attention: { kind: 'permissionPrompt', detail: 'gh pr create' }, currentTool: { name: 'Bash', summary: 'gh pr create' },
+  }), now)
+
+  expect(card).toMatchObject({ state: 'needsYou', activity: 'Bash: gh pr create' })
 })

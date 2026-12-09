@@ -97,13 +97,15 @@ function waitingKind(attention: Attention | null): WaitingKind | null {
 export function cardFor(session: SessionSnapshot, now: Date): Card {
   const waiting = session.needsAttention ? waitingFor(session) : null
   const lastActivityAt = session.lastActivityAt === null ? 0 : Date.parse(session.lastActivityAt)
-  const midTurn = session.attention === null && lastActivityAt > 0 && now.getTime() - lastActivityAt <= TurnQuietMs
+  // A turn runs from a message until attention is raised; a session with no message yet has had no turn.
+  const midTurn = session.attention === null && session.lastMessage !== null
+    && lastActivityAt > 0 && now.getTime() - lastActivityAt <= TurnQuietMs
   const state: CardState = waiting
     ? 'needsYou'
-    : session.currentTool || midTurn
-      ? 'working'
-      : session.attention?.kind === 'finished'
-        ? 'finished' // Shown in its project, not in "Needs you" (Simon, 2026-12-04).
+    : session.attention?.kind === 'finished'
+      ? 'finished' // Shown in its project, not in "Needs you" (Simon, 2026-12-04); never working, whatever tool was left.
+      : session.currentTool || midTurn
+        ? 'working'
         : 'idle'
   const detail = waiting?.detail ?? null
   return {
@@ -114,7 +116,7 @@ export function cardFor(session: SessionSnapshot, now: Date): Card {
     state,
     stateLabel: waiting ? attentionLabels[waiting.kind] : plainLabels[state],
     attentionDetail: waiting?.who && detail ? `${waiting.who}: ${detail}` : detail,
-    activity: session.currentTool ? `${session.currentTool.name}: ${session.currentTool.summary}` : state === 'working' ? 'Thinking…' : '—',
+    activity: session.currentTool && state !== 'finished' ? `${session.currentTool.name}: ${session.currentTool.summary}` : state === 'working' ? 'Thinking…' : '—',
     lastMessage: session.lastMessage?.text ?? '',
     tokens: formatTokens(session.totalTokens.total),
     age: formatAge(session.lastActivityAt, now),
