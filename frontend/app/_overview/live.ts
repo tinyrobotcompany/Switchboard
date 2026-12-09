@@ -45,7 +45,7 @@ export async function signIn(window: Window): Promise<'signed-in' | 'refused' | 
  */
 async function cookieKept(): Promise<boolean> {
   try {
-    const response = await fetch('/api/session', { credentials: 'same-origin' })
+    const response = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store' })
     return response.status !== 401 && response.status !== 403
   } catch {
     return true

@@ -264,6 +264,7 @@ public sealed class SessionCookieTests : IDisposable
         using var dropped = await client.GetAsync(new Uri("/api/session", UriKind.Relative));
 
         Assert.Equal(HttpStatusCode.NoContent, kept.StatusCode);
+        Assert.True(kept.Headers.CacheControl?.NoStore); // A cached 204 must never stand in for a real check.
         Assert.Equal(HttpStatusCode.Unauthorized, dropped.StatusCode);
     }
 }

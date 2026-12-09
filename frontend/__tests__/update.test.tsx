@@ -45,7 +45,8 @@ describe('the update notice', () => {
 
     const notice = screen.getByRole('status', { name: 'Update available' })
     expect(notice.textContent).toContain('Switchboard 0.24.0 is available')
-    expect(notice.textContent).toContain('brew upgrade switchboard')
+    // Homebrew refreshes taps only once a day by itself, so a bare upgrade can miss a release (Simon, 2026-12-09).
+    expect(notice.textContent).toContain('brew update && brew upgrade switchboard')
     const link = screen.getByRole('link', { name: 'Release notes' })
     expect(link.getAttribute('href')).toBe(newer.releaseUrl)
     expect(link.getAttribute('target')).toBe('_blank')

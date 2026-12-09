@@ -15,7 +15,11 @@ public static class SessionExchange
         endpoints.MapPost("/api/session", ExchangeAsync);
         // Answers only with a valid session cookie (the guard refuses the rest), so the page can tell a browser that
         // dropped the cookie (Safari, with a Secure cookie on http://127.0.0.1) from a working sign-in.
-        endpoints.MapGet("/api/session", () => TypedResults.NoContent());
+        endpoints.MapGet("/api/session", (HttpResponse response) =>
+        {
+            response.Headers.CacheControl = "no-store"; // A cached 204 must never stand in for a real check.
+            return TypedResults.NoContent();
+        });
         return endpoints;
     }
 
