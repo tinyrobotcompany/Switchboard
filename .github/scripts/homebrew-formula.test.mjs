@@ -27,7 +27,10 @@ test('the recipe needs tmux and macOS, installs the start command, and checks th
   assert.match(recipe, /depends_on :macos/);
   assert.match(recipe, /license "Apache-2\.0"/);
   assert.match(recipe, /libexec\.install "bin", "libexec", "share"/); // The archive's root, by name.
-  assert.match(recipe, /\(bin\/"switchboard"\)\.write_exec_script libexec\/"bin\/switchboard"/);
+  // Pathname#write_exec_script writes a launcher named after its target *inside* the path it is called on, so it must be
+  // called on bin itself: on bin/"switchboard" it made bin/switchboard a folder (release run 48119798175, attempt 2).
+  assert.match(recipe, /^\s+bin\.write_exec_script libexec\/"bin\/switchboard"$/m);
+  assert.doesNotMatch(recipe, /\(bin\/"switchboard"\)\.write_exec_script/);
   assert.match(recipe, /assert_match version\.to_s, shell_output\("#\{bin\}\/switchboard --version"\)/);
 });
 
