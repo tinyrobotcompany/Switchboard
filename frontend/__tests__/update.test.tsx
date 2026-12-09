@@ -88,7 +88,12 @@ describe('a browser that blocks the sign-in cookie', () => {
     render(<OverviewView overview={buildOverview([], new Date())} status="cookie-blocked" />)
 
     const message = screen.getByText(/blocked Switchboard's sign-in cookie/)
+    // The start-up token has already left the address bar, so copying this page's address cannot sign in Chrome
+    // (Codex review of PR #115). Starting again opens Chrome, which the start command now prefers.
     expect(message.textContent).toContain('Google Chrome')
+    expect(message.textContent).toContain('Ctrl+C')
+    expect(message.textContent).toContain('switchboard')
+    expect(message.textContent).not.toMatch(/copy/i)
     expect(screen.getByText('Sign-in blocked')).toBeDefined()
     expect(screen.queryByRole('button', { name: /New agent/ })).toBeNull()
   })

@@ -46,8 +46,8 @@ brew upgrade switchboard                         # when there is a new release
 ```
 
 **Google Chrome is required.** `switchboard` opens Switchboard in Chrome. Other browsers, Safari included, block its
-sign-in cookie on `http://127.0.0.1` (ADR-0004), and the page then says "Sign-in blocked". If that happens, copy the
-start-up link, including `#token=…`, into Chrome.
+sign-in cookie on `http://127.0.0.1` (ADR-0004), and the page then says "Sign-in blocked". If that happens, install
+Chrome, stop Switchboard with Ctrl+C and run `switchboard` again: it opens in Chrome. Agents keep running meanwhile.
 
 Nothing else is needed: the package carries its own .NET and its web page. `switchboard --version` shows the installed
 version; Ctrl+C stops it. Each [release](https://github.com/tinyrobotcompany/Switchboard/releases) also attaches the

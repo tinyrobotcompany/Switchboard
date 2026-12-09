@@ -236,8 +236,9 @@ export function OverviewView({
 
             {status === 'cookie-blocked' && (
               <p className="m-0 rounded-xl border border-attn bg-attn-tint px-5 py-4 text-attn">
-                This browser blocked Switchboard&apos;s sign-in cookie, so it can&apos;t show your sessions. Copy this page&apos;s
-                start-up link into Google Chrome, or stop Switchboard and start it again with Chrome installed.
+                This browser blocked Switchboard&apos;s sign-in cookie, so it can&apos;t show your sessions. Install Google Chrome
+                if you don&apos;t have it, then stop Switchboard with Ctrl+C in its terminal and run <code>switchboard</code> again:
+                it opens in Chrome. Your agents keep running meanwhile.
               </p>
             )}
 
