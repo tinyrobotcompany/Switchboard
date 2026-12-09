@@ -45,7 +45,31 @@ public sealed class GitHubReleaseFeedTests
         Assert.Null(await Feed(new Answer(HttpStatusCode.OK, huge)).LatestAsync(CancellationToken.None));
     }
 
+    [Fact]
+    public async Task Offline_unreachable_or_timed_out_gives_nothing()
+    {
+        Assert.Null(await Feed(new Failing(new HttpRequestException("offline"))).LatestAsync(CancellationToken.None));
+        Assert.Null(await Feed(new Failing(new TaskCanceledException("timed out"))).LatestAsync(CancellationToken.None));
+        Assert.Null(await Feed(new Failing(new IOException("connection reset"))).LatestAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_page_that_goes_away_is_not_mistaken_for_offline()
+    {
+        using var leaving = new CancellationTokenSource();
+        await leaving.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => Feed(new Failing(new TaskCanceledException())).LatestAsync(leaving.Token));
+    }
+
     private static GitHubReleaseFeed Feed(HttpMessageHandler handler) => new(new HttpClient(handler), new ReleaseVersion(0, 23, 1));
+
+    private sealed class Failing(Exception failure) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromException<HttpResponseMessage>(failure);
+    }
 
     private sealed class Answer(HttpStatusCode status, string body) : HttpMessageHandler
     {

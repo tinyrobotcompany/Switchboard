@@ -75,7 +75,7 @@ public sealed class UpdateCheckerTests
         feed.Latest = new ReleaseVersion(0, 24, 0);
         await Checker().StatusAsync(CancellationToken.None);
         clock.Advance(TimeSpan.FromDays(1));
-        feed.Failure = new HttpRequestException("offline");
+        feed.Latest = null; // The feed's contract: offline, refused or unreadable all answer null.
 
         var offline = await Checker().StatusAsync(CancellationToken.None);
         clock.Advance(TimeSpan.FromHours(1));
@@ -83,6 +83,37 @@ public sealed class UpdateCheckerTests
 
         Assert.Equal(new UpdateStatus("0.23.1", "0.24.0", Available: true), offline);
         Assert.Equal(2, feed.Calls); // Offline does not mean asking on every page load.
+    }
+
+    [Fact]
+    public async Task A_check_that_cannot_be_saved_still_answers_and_still_counts_for_the_day()
+    {
+        feed.Latest = new ReleaseVersion(0, 24, 0);
+        store.Keeps = false; // The state directory cannot be written.
+        var checker = Checker();
+
+        var first = await checker.StatusAsync(CancellationToken.None);
+        clock.Advance(TimeSpan.FromHours(1));
+        var later = await checker.StatusAsync(CancellationToken.None);
+
+        Assert.Equal(new UpdateStatus("0.23.1", "0.24.0", Available: true), first);
+        Assert.Equal(first, later);
+        Assert.Equal(1, feed.Calls); // Remembered while Switchboard runs, so page loads do not ask GitHub again.
+    }
+
+    [Fact]
+    public async Task A_check_remembered_this_run_wins_over_an_older_saved_one()
+    {
+        feed.Latest = new ReleaseVersion(0, 24, 0);
+        var checker = Checker();
+        await checker.StatusAsync(CancellationToken.None);
+        store.Record = new UpdateCheckRecord(Start.AddDays(-5), "0.20.0"); // An old file put back underneath.
+
+        clock.Advance(TimeSpan.FromHours(1));
+        var status = await checker.StatusAsync(CancellationToken.None);
+
+        Assert.Equal(1, feed.Calls);
+        Assert.Equal("0.24.0", status.Latest);
     }
 
     [Fact]
@@ -148,8 +179,6 @@ public sealed class UpdateCheckerTests
     {
         public ReleaseVersion? Latest { get; set; }
 
-        public Exception? Failure { get; set; }
-
         public TaskCompletionSource? Gate { get; set; }
 
         public int Calls { get; private set; }
@@ -162,7 +191,7 @@ public sealed class UpdateCheckerTests
                 await Gate.Task;
             }
 
-            return Failure is null ? Latest : throw Failure;
+            return Latest;
         }
     }
 
@@ -170,9 +199,19 @@ public sealed class UpdateCheckerTests
     {
         public UpdateCheckRecord? Record { get; set; }
 
+        public bool Keeps { get; set; } = true;
+
         public UpdateCheckRecord? Read() => Record;
 
-        public void Write(UpdateCheckRecord record) => Record = record;
+        public bool TryWrite(UpdateCheckRecord record)
+        {
+            if (Keeps)
+            {
+                Record = record;
+            }
+
+            return Keeps;
+        }
     }
 
     private sealed class ManualClock(DateTimeOffset now) : TimeProvider

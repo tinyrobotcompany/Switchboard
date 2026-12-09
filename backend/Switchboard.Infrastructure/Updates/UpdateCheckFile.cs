@@ -30,13 +30,27 @@ public sealed class UpdateCheckFile(string stateDirectory) : IUpdateCheckStore
         }
     }
 
-    public void Write(UpdateCheckRecord record)
+    public bool TryWrite(UpdateCheckRecord record)
     {
         if (OperatingSystem.IsWindows())
         {
-            throw new PlatformNotSupportedException("Switchboard keeps its state with Unix file modes (macOS).");
+            return false; // Switchboard keeps its state with Unix file modes (macOS).
         }
 
+        try
+        {
+            Write(record);
+            return true;
+        }
+        catch (Exception unwritable) when (unwritable is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private void Write(UpdateCheckRecord record)
+    {
         var directory = System.IO.Path.GetDirectoryName(Path)!;
         Directory.CreateDirectory(directory, OwnerOnlyDirectory);
         File.SetUnixFileMode(directory, OwnerOnlyDirectory);

@@ -16,10 +16,10 @@ public sealed class UpdateCheckFileTests : IDisposable
         var state = Path.Combine(root, "state");
         var record = new UpdateCheckRecord(new DateTimeOffset(2026, 12, 9, 8, 0, 0, TimeSpan.Zero), "0.24.0");
 
-        new UpdateCheckFile(state).Write(record);
+        Assert.True(new UpdateCheckFile(state).TryWrite(record));
 
         Assert.Equal(record, new UpdateCheckFile(state).Read()); // A later start reads it.
-        Assert.True(File.Exists(Path.Combine(state, UpdateCheckFile.FileName)));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(Path.Combine(state, UpdateCheckFile.FileName)));
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(state));
     }
 
@@ -28,9 +28,18 @@ public sealed class UpdateCheckFileTests : IDisposable
     {
         var record = new UpdateCheckRecord(new DateTimeOffset(2026, 12, 9, 8, 0, 0, TimeSpan.Zero), null);
 
-        new UpdateCheckFile(root).Write(record);
+        Assert.True(new UpdateCheckFile(root).TryWrite(record));
 
         Assert.Equal(record, new UpdateCheckFile(root).Read());
+    }
+
+    [Fact]
+    public void A_state_directory_that_cannot_be_written_is_reported_not_thrown()
+    {
+        var blocked = Path.Combine(root, "a-file");
+        File.WriteAllText(blocked, "not a folder");
+
+        Assert.False(new UpdateCheckFile(Path.Combine(blocked, "state")).TryWrite(new UpdateCheckRecord(DateTimeOffset.UnixEpoch, null)));
     }
 
     [Theory]

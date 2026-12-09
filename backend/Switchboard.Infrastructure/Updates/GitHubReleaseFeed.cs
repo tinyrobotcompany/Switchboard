@@ -18,6 +18,19 @@ public sealed class GitHubReleaseFeed(HttpClient http, ReleaseVersion installed)
 
     public async Task<ReleaseVersion?> LatestAsync(CancellationToken cancellationToken)
     {
+        try
+        {
+            return await ReadLatestAsync(cancellationToken);
+        }
+        catch (Exception unavailable) when (!cancellationToken.IsCancellationRequested
+            && unavailable is HttpRequestException or TaskCanceledException or IOException)
+        {
+            return null; // Offline, unreachable or timed out. Only the caller's own cancellation is thrown.
+        }
+    }
+
+    private async Task<ReleaseVersion?> ReadLatestAsync(CancellationToken cancellationToken)
+    {
         using var request = new HttpRequestMessage(HttpMethod.Get, LatestRelease);
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Switchboard", installed.ToString()));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));

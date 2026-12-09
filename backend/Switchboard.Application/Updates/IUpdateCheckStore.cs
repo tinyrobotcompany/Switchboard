@@ -6,7 +6,8 @@ public interface IUpdateCheckStore
     /// <summary>The last check, or null when there is none or it cannot be read.</summary>
     UpdateCheckRecord? Read();
 
-    void Write(UpdateCheckRecord record);
+    /// <summary>Keeps the check; false when it could not be kept (never throws: the check is not worth an error).</summary>
+    bool TryWrite(UpdateCheckRecord record);
 }
 
 /// <summary>A check: when it was made, and the latest release known then (null when none was ever read).</summary>

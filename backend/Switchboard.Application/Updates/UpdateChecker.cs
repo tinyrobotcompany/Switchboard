@@ -14,6 +14,9 @@ public sealed class UpdateChecker(ReleaseVersion? installed, IReleaseFeed feed, 
 
     private readonly SemaphoreSlim checking = new(1, 1);
 
+    /// <summary>The last check of this run, so the limit holds even when the store cannot keep it.</summary>
+    private UpdateCheckRecord? remembered;
+
     public async Task<UpdateStatus> StatusAsync(CancellationToken cancellationToken)
     {
         if (installed is null)
@@ -37,7 +40,7 @@ public sealed class UpdateChecker(ReleaseVersion? installed, IReleaseFeed feed, 
     private async Task<ReleaseVersion?> LatestAsync(CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
-        var last = store.Read();
+        var last = Newest(remembered, store.Read());
         ReleaseVersion.TryParse(last?.Latest, out var known);
         // A check stamped in the future (the clock moved back) is not trusted, so it cannot silence checks for long.
         if (last is not null && last.CheckedAt <= now && now - last.CheckedAt < Interval)
@@ -45,17 +48,13 @@ public sealed class UpdateChecker(ReleaseVersion? installed, IReleaseFeed feed, 
             return known;
         }
 
-        ReleaseVersion? latest;
-        try
-        {
-            latest = await feed.LatestAsync(cancellationToken) ?? known;
-        }
-        catch (Exception failure) when (!cancellationToken.IsCancellationRequested && failure is HttpRequestException or TaskCanceledException or IOException)
-        {
-            latest = known; // Offline or GitHub unreachable: no notice, no error, and no new attempt until tomorrow.
-        }
-
-        store.Write(new UpdateCheckRecord(now, latest?.ToString()));
+        // Offline or GitHub unreachable answers null: no notice, no error, and no new attempt until tomorrow.
+        var latest = await feed.LatestAsync(cancellationToken) ?? known;
+        remembered = new UpdateCheckRecord(now, latest?.ToString());
+        store.TryWrite(remembered); // Not kept means only that a restart may ask once more today.
         return latest;
     }
+
+    private static UpdateCheckRecord? Newest(UpdateCheckRecord? first, UpdateCheckRecord? second) =>
+        first is null ? second : second is null || first.CheckedAt >= second.CheckedAt ? first : second;
 }
