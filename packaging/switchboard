@@ -32,4 +32,7 @@ previous="$(cat "$token_file" 2>/dev/null || true)"
 ) &
 
 cd "$home/libexec" # The server's settings (appsettings.json) sit next to it.
-exec ./switchboard-server --Switchboard:UiRoot="$home/share/switchboard/ui"
+# The packaged version lets the server say when a newer release exists (once a day; Switchboard__UpdateCheck=false
+# turns it off).
+exec ./switchboard-server --Switchboard:UiRoot="$home/share/switchboard/ui" \
+  --Switchboard:Version="$(cat "$home/share/switchboard/VERSION")"

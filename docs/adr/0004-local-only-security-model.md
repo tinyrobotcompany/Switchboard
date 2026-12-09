@@ -39,7 +39,7 @@ A compromise would effectively mean remote code execution on Simon's Mac.
 7. **Input is only for owned sessions.** The WebSocket accepts keystrokes only for sessions on the
    `switchboard` tmux socket. Session ids are checked against the live list, never interpolated.
 8. **No exfiltration.** No outbound network calls, no telemetry, and transcript content is never
-   written to Switchboard's own logs.
+   written to Switchboard's own logs. One recorded exception: the once-a-day update check (decision of 2026-12-09).
 9. **Hook endpoint** accepts only JSON up to 1 MB, with the token header, from `127.0.0.1`.
 
 ## Decisions of 2026-12-02 (Simon)
@@ -65,6 +65,27 @@ A compromise would effectively mean remote code execution on Simon's Mac.
   checks that only `style-src` holds an `unsafe` keyword. The remaining risk is small, because the page
   never inserts HTML from agents or logs: terminal output is drawn by xterm.js as text. Rejected: keeping
   the strict policy, which was unverified and would likely need fragile workarounds in xterm.js.
+
+## Decision of 2026-12-09 (Simon): one outbound call, the update check
+
+Rule 8 gains one recorded exception, so users installed with Homebrew learn of new releases (Homebrew itself says
+nothing until they run it):
+
+- **What:** `GET https://api.github.com/repos/tinyrobotcompany/Switchboard/releases/latest`, Switchboard's own public
+  releases API. The request carries only `User-Agent: Switchboard/<version>` (GitHub requires one) and an `Accept`
+  header: no token, no cookie, no body, no session or transcript content. GitHub sees the user's IP address.
+- **When:** at most once a day, counting restarts and failed attempts. The time and the answer are kept in
+  `<state directory>/update-check.json` (owner-only, like the token). The page asks only the local server
+  (`GET /api/update`, session cookie required) and never contacts GitHub itself.
+- **Who:** only an installed Switchboard, whose start command passes the packaged version. Run from source, it never
+  asks. `Switchboard__UpdateCheck=false` turns it off.
+- **Safety:** a 10-second timeout and a 1 MB answer limit. Only a full release tag (`v1.2.3`) is read. The page links
+  only to `https://github.com/tinyrobotcompany/Switchboard/releases/tag/v<version>`. Offline or refused means no notice
+  and no error.
+- **Rejected:** no check (users never hear of fixes); checking from the page (needs a `connect-src` exception in the CSP,
+  and one call per page load); updating automatically (would replace the server under running agents).
+
+PRD SEC-04 still holds: no session content leaves the machine, and nothing is sent that counts as telemetry.
 
 ## Alternatives considered
 

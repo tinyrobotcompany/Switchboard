@@ -12,8 +12,12 @@ import { SessionDetails } from './SessionDetails'
 import { SessionSidebar } from './SessionSidebar'
 import { loadTerminals, type OwnedTerminal } from './terminals'
 import type { SessionSnapshot } from './types'
+import { readUpdate, type Update } from './update'
 
 const TerminalRefreshMs = 5000
+// The page asks the local server again every hour, so a long-open page learns of a release; GitHub is asked at most
+// once a day by the server itself.
+const UpdateRefreshMs = 60 * 60 * 1000
 
 export type PageStatus = StreamStatus | 'signed-out' | 'unreachable'
 
@@ -38,6 +42,7 @@ export default function SessionOverview() {
   const [details, setDetails] = useState<string | null>(null)
   const [olderRemaining, setOlderRemaining] = useState(0)
   const [loadingOlder, setLoadingOlder] = useState(false)
+  const [update, setUpdate] = useState<Update | null>(null)
   const mounted = useRef(false)
   const refreshTerminals = useCallback(() => {
     loadTerminals().then((list) => {
@@ -49,6 +54,7 @@ export default function SessionOverview() {
     let close = () => {}
     mounted.current = true
     let terminalPoll: ReturnType<typeof setInterval> | undefined
+    let updatePoll: ReturnType<typeof setInterval> | undefined
     let stopped = false
     signIn(window).then((result) => {
       if (stopped) return
@@ -64,6 +70,11 @@ export default function SessionOverview() {
       readOlderRemaining().then((count) => {
         if (mounted.current) setOlderRemaining(count)
       })
+      const refreshUpdate = () => readUpdate().then((found) => {
+        if (mounted.current) setUpdate(found)
+      })
+      refreshUpdate()
+      updatePoll = setInterval(refreshUpdate, UpdateRefreshMs)
     })
     const clock = setInterval(() => setNow(new Date()), 1000) // Keeps the ages current.
     return () => {
@@ -72,6 +83,7 @@ export default function SessionOverview() {
       close()
       clearInterval(clock)
       clearInterval(terminalPoll)
+      clearInterval(updatePoll)
     }
   }, [refreshTerminals])
 
@@ -117,6 +129,7 @@ export default function SessionOverview() {
       onOpen={open}
       onDetails={showDetails}
       olderRemaining={olderRemaining}
+      update={update}
       loadingOlder={loadingOlder}
       onLoadOlder={loadOlder}
       onStarted={started}
@@ -128,7 +141,7 @@ export default function SessionOverview() {
 export function OverviewView({
   overview, sessions = [], status, terminals = [], onTerminalsChanged = () => {}, opened = [], selected = null, details = null,
   onOpen = () => {}, onDetails = () => {}, onStarted = onOpen, onEnded = () => {}, olderRemaining = 0, loadingOlder = false,
-  onLoadOlder = () => {},
+  onLoadOlder = () => {}, update = null,
 }: {
   overview: OverviewData
   /** The sessions as read, for the details of one. */
@@ -150,6 +163,8 @@ export function OverviewView({
   olderRemaining?: number
   loadingOlder?: boolean
   onLoadOlder?: () => void
+  /** A newer release to offer, or null. */
+  update?: Update | null
 }) {
   // Folders Simon worked in recently: those of the sessions on screen, then those of the terminals.
   const recentProjects = [...new Set([...overview.groups.map((g) => g.path), ...terminals.map((t) => t.projectDirectory)])].filter(Boolean)
@@ -183,6 +198,15 @@ export function OverviewView({
           <h1 className="m-0 text-[17px] font-bold tracking-tight">Switchboard</h1>
         </div>
         <div className="flex-auto" />
+        {update && (
+          <p role="status" aria-label="Update available" className="m-0 flex flex-wrap items-center gap-x-2 text-[13px] text-muted">
+            <span>Switchboard {update.latest} is available:</span>
+            <code className="rounded bg-raised px-1.5 py-0.5 text-text">brew upgrade switchboard</code>
+            <a href={update.releaseUrl} target="_blank" rel="noreferrer" className="text-accent underline-offset-2 hover:underline">
+              Release notes
+            </a>
+          </p>
+        )}
         {status !== 'signed-out' && status !== 'unreachable' && <NewAgent recentProjects={recentProjects} onStarted={onStarted} />}
         <span className="flex items-center gap-1.5 text-[13px] text-muted">
           <span className={`size-2 rounded-full ${status === 'live' ? 'bg-ok' : 'bg-attn'}`} aria-hidden="true" />

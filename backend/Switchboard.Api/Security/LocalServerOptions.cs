@@ -18,5 +18,13 @@ public sealed class LocalServerOptions
     /// <summary>The exported UI to serve (<c>frontend/out</c>), or null to serve none. Set by <c>scripts/switchboard.sh</c>.</summary>
     public string? UiRoot { get; set; }
 
+    /// <summary>The installed release (from the package's VERSION file, set by the start command), or null when run from
+    /// source. Only an installed Switchboard checks for updates.</summary>
+    public string? Version { get; set; }
+
+    /// <summary>Whether an installed Switchboard asks GitHub, once a day, for a newer release (ADR-0004 rule 8).
+    /// <c>Switchboard__UpdateCheck=false</c> turns it off.</summary>
+    public bool UpdateCheck { get; set; } = true;
+
     public bool HasValidPort => Port is >= 1 and <= 65535;
 }
