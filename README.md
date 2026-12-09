@@ -51,6 +51,24 @@ packages (`switchboard-<version>-macos-arm64.tar.gz` for Apple silicon, `-macos-
 `bin/`, `libexec/` and `share/`: `mkdir switchboard && tar -xzf switchboard-<version>-macos-arm64.tar.gz -C switchboard`,
 then run `switchboard/bin/switchboard`, with tmux installed. The sections below are for working on Switchboard itself.
 
+### Updates
+
+Homebrew doesn't tell you about new releases until you run it, so Switchboard does. Once a day, an installed
+Switchboard asks GitHub for its latest release. When a newer one exists, the top of the page shows
+"Switchboard 0.24.0 is available: `brew upgrade switchboard`", with a link to the release notes. To upgrade, stop
+Switchboard (Ctrl+C), then run `brew upgrade switchboard` and `switchboard`. Agents keep running while it's stopped.
+Offline, nothing goes wrong: Switchboard keeps showing the last release it has already seen, if that's newer, and tries
+again the next day.
+
+- **What is sent:** one request to `api.github.com/repos/tinyrobotcompany/Switchboard/releases/latest`, carrying the
+  installed version as `User-Agent` and nothing else: no sessions, no transcripts, no account. GitHub sees your IP
+  address. The last check is kept in `~/.switchboard/update-check.json`, so restarts don't add requests. The rule is
+  recorded in [ADR-0004](docs/adr/0004-local-only-security-model.md) (decision of 2026-12-09).
+- **Turn it off:** start with `Switchboard__UpdateCheck=false switchboard`. Run from source
+  (`scripts/switchboard.sh`), Switchboard never checks.
+- **Without it:** `brew update && brew outdated` lists available upgrades, and "Watch → Custom → Releases" on the
+  [GitHub repository](https://github.com/tinyrobotcompany/Switchboard) emails you about each release.
+
 ## One-time setup (per clone)
 
 Requirements: .NET SDK 10 (backend), Node.js 26+ (UI build and repository tooling), Git, Go (only for the

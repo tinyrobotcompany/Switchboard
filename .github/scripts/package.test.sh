@@ -86,8 +86,9 @@ printf 'old-token' > "$app/state/token"
 CALLS="$app/calls" PATH="$app/tools:/usr/bin:/bin" Switchboard__Port=4998 Switchboard__StateDirectory="$app/state" \
   "$app/switchboard/bin/switchboard" > "$app/output" 2>&1 || { cat "$app/output" >&2; fail "the start command failed"; }
 sleep 1
-grep -qx "server in libexec with --Switchboard:UiRoot=$app/switchboard/share/switchboard/ui" "$app/calls" \
-  || { cat "$app/calls" >&2; fail "the server did not run from libexec with the packaged page"; }
+# The packaged version lets the server check for a newer release (update notice, ADR-0004 rule 8).
+grep -qx "server in libexec with --Switchboard:UiRoot=$app/switchboard/share/switchboard/ui --Switchboard:Version=2.0.0" "$app/calls" \
+  || { cat "$app/calls" >&2; fail "the server did not run from libexec with the packaged page and version"; }
 grep -qx "open http://127.0.0.1:4998/#token=fresh-token" "$app/calls" || { cat "$app/calls" >&2; fail "the browser was not opened with the new token"; }
 grep -q "old-token" "$app/calls" && fail "an earlier start's token was opened"
 echo "ok - the start command runs the packaged server and opens the browser with the new token"

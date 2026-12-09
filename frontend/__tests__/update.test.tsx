@@ -1,0 +1,82 @@
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import { readUpdate, type Update } from '../app/_overview/update'
+import { OverviewView } from '../app/_overview/SessionOverview'
+import { buildOverview } from '../app/_overview/overview'
+
+const newer: Update = { current: '0.23.1', latest: '0.24.0', available: true, releaseUrl: 'https://github.com/tinyrobotcompany/Switchboard/releases/tag/v0.24.0' }
+
+describe('readUpdate', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  test('asks the local server, with the session cookie, whether a newer release exists', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(newer) })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(readUpdate()).resolves.toEqual(newer)
+    expect(fetchMock).toHaveBeenCalledWith('/api/update', { credentials: 'same-origin' })
+  })
+
+  test('no newer release, a refusal, a failure or an odd answer offers nothing', async () => {
+    const answers = [
+      { ok: true, json: () => Promise.resolve({ current: '0.23.1', latest: '0.23.1', available: false, releaseUrl: null }) },
+      { ok: false, status: 401 },
+      { ok: true, json: () => Promise.resolve([]) },
+      { ok: true, json: () => Promise.resolve({ ...newer, latest: 42 }) },
+      // Only a link to Switchboard's own release page is shown.
+      { ok: true, json: () => Promise.resolve({ ...newer, releaseUrl: 'javascript:alert(1)' }) },
+      { ok: true, json: () => Promise.resolve({ ...newer, releaseUrl: 'https://evil.example/releases/tag/v0.24.0' }) },
+    ]
+    for (const answer of answers) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer))
+      await expect(readUpdate()).resolves.toBeNull()
+    }
+
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')))
+    await expect(readUpdate()).resolves.toBeNull()
+  })
+})
+
+describe('the update notice', () => {
+  afterEach(cleanup)
+
+  test('says which release is available, how to install it, and links its notes in a new tab', () => {
+    render(<OverviewView overview={buildOverview([], new Date())} status="live" update={newer} />)
+
+    const notice = screen.getByRole('status', { name: 'Update available' })
+    expect(notice.textContent).toContain('Switchboard 0.24.0 is available')
+    expect(notice.textContent).toContain('brew upgrade switchboard')
+    const link = screen.getByRole('link', { name: 'Release notes' })
+    expect(link.getAttribute('href')).toBe(newer.releaseUrl)
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noreferrer')
+  })
+
+  test('without a newer release there is no notice', () => {
+    render(<OverviewView overview={buildOverview([], new Date())} status="live" update={null} />)
+
+    expect(screen.queryByRole('status', { name: 'Update available' })).toBeNull()
+  })
+})
+
+describe('the page', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  test('asks for the update notice once signed in, and shows it', async () => {
+    const Page = (await import('../app/page')).default
+    vi.stubGlobal('EventSource', class { addEventListener() {} close() {} })
+    const fetchMock = vi.fn((url: string) => Promise.resolve(
+      url === '/api/update' ? { ok: true, json: () => Promise.resolve(newer) } : { ok: true, json: () => Promise.resolve([]) },
+    ))
+    vi.stubGlobal('fetch', fetchMock)
+    window.history.pushState(null, '', '/')
+
+    render(<Page />)
+
+    expect(await screen.findByRole('status', { name: 'Update available' })).toBeDefined()
+    expect(fetchMock).toHaveBeenCalledWith('/api/update', { credentials: 'same-origin' })
+  })
+})
