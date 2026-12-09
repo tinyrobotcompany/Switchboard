@@ -1,6 +1,7 @@
+using Switchboard.Api.Updates;
 using Switchboard.Application.Updates;
 
-namespace Switchboard.Application.Tests.Updates;
+namespace Switchboard.Api.Tests.Updates;
 
 /// <summary>Simon (2026-12-09): the terminal that runs <c>switchboard</c> also says when a newer release exists.</summary>
 public sealed class UpdateAnnouncementTests

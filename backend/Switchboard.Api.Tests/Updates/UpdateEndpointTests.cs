@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Switchboard.Api.Tests.Security;
 using Switchboard.Api.Updates;
 using Switchboard.Application.Updates;
@@ -104,6 +105,25 @@ public sealed class UpdateEndpointTests : IDisposable
     }
 
     [Fact]
+    public async Task A_terminal_that_cannot_be_written_never_stops_switchboard()
+    {
+        feed.Latest = new ReleaseVersion(0, 25, 0);
+        using var app = Host(version: "0.24.1", writer: new BrokenWriter());
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri(SwitchboardFactory.LocalOrigin) });
+
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (feed.Calls == 0 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20);
+        }
+
+        await Task.Delay(200); // Time for a failed announcement to stop the host, as an unhandled one would.
+        using var response = await client.GetAsync(new Uri("/api/health", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(app.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.IsCancellationRequested);
+    }
+
+    [Fact]
     public async Task Up_to_date_the_terminal_says_nothing()
     {
         feed.Latest = new ReleaseVersion(0, 24, 1);
@@ -129,7 +149,7 @@ public sealed class UpdateEndpointTests : IDisposable
         Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
     }
 
-    private WebApplicationFactory<Program> Host(string? version, string? updateCheck = null, SwitchboardFactory? start = null) =>
+    private WebApplicationFactory<Program> Host(string? version, string? updateCheck = null, SwitchboardFactory? start = null, TextWriter? writer = null) =>
         (start ?? factory).WithWebHostBuilder(builder =>
         {
             if (version is not null)
@@ -145,7 +165,7 @@ public sealed class UpdateEndpointTests : IDisposable
             builder.ConfigureTestServices(services =>
             {
                 services.AddSingleton<IReleaseFeed>(feed);
-                services.AddSingleton(new UpdateTerminal(TextWriter.Synchronized(terminal)));
+                services.AddSingleton(new UpdateTerminal(writer ?? TextWriter.Synchronized(terminal)));
             });
         });
 
@@ -164,6 +184,14 @@ public sealed class UpdateEndpointTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Headers.CacheControl?.NoStore); // Each hourly ask reaches the server, never a cached answer.
         return await response.Content.ReadAsStringAsync();
+    }
+
+    /// <summary>A terminal that was closed: every write fails.</summary>
+    private sealed class BrokenWriter : StringWriter
+    {
+        public override Task WriteLineAsync(string? value) => throw new IOException("Broken pipe");
+
+        public override void WriteLine(string? value) => throw new IOException("Broken pipe");
     }
 
     private sealed class FakeFeed : IReleaseFeed

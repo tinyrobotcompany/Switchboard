@@ -6,16 +6,35 @@ namespace Switchboard.Api.Updates;
 public sealed record UpdateTerminal(TextWriter Writer);
 
 /// <summary>
+/// The line the terminal that runs <c>switchboard</c> shows when a newer release exists (Simon, 2026-12-09), so it is
+/// seen even before the page opens. The install command belongs to this delivery side, not to the application.
+/// </summary>
+public static class UpdateAnnouncement
+{
+    public static string? For(UpdateStatus status) => status.Available
+        ? $"Switchboard {status.Latest} is available (you have {status.Current}): brew update && brew upgrade switchboard"
+        : null;
+}
+
+/// <summary>
 /// Asks for the latest release as Switchboard starts, so each run of <c>switchboard</c> learns of a new release, and
-/// writes one line to its terminal when one exists (Simon, 2026-12-09). The page then gets the same answer.
+/// writes one line to its terminal when one exists (Simon, 2026-12-09). The page then gets the same answer. A notice is
+/// never worth stopping Switchboard for: a failure here is dropped, as an unhandled one would stop the whole host.
 /// </summary>
 internal sealed class UpdateAnnouncer(UpdateChecker checker, UpdateTerminal terminal) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (UpdateAnnouncement.For(await checker.StatusAsync(stoppingToken)) is { } line)
+        try
         {
-            await terminal.Writer.WriteLineAsync(line);
+            if (UpdateAnnouncement.For(await checker.StatusAsync(stoppingToken)) is { } line)
+            {
+                await terminal.Writer.WriteLineAsync(line);
+            }
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // Nothing to report to: the terminal may be the very thing that failed. The page still shows the notice.
         }
     }
 }
