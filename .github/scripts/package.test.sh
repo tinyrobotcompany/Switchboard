@@ -216,7 +216,8 @@ grep -qx "brew upgrade switchboard" "$quiet/calls" || fail "with no agents runni
 grep -q "^new switchboard" "$quiet/calls" || fail "with no agents running, the new release did not start"
 echo "ok - an outdated tmux never blocks an update, with or without agents running"
 
-sleep 60 & server=$! # Stands in for the agents' tmux server, which outlives the upgrade.
+bash -c 'exec -a "tmux -L switchboard new-session -d" sleep 60' & server=$! # The agents' tmux server, as ps shows it.
+sleep 0.2
 changed="$(updatable)"; start "$changed" LATEST=2.1.0 TMUX_OUTDATED=1 AGENTS=1 TMUX_PROTOCOL_CHANGES=1 SERVER_PID="$server" || fail "the start failed"
 kill "$server" 2>/dev/null || true
 grep -q "^new switchboard" "$changed/calls" || fail "after a tmux upgrade, the new release did not start"
@@ -231,6 +232,13 @@ sleep 0 & gone=$!; wait "$gone" # A server that ended during the update: its pro
 ended="$(updatable)"; start "$ended" LATEST=2.1.0 TMUX_OUTDATED=1 AGENTS=1 TMUX_PROTOCOL_CHANGES=1 SERVER_PID="$gone" || fail "the start failed"
 grep -q "cannot reach\|kill " "$ended/output" && { cat "$ended/output" >&2; fail "agents that ended were said to run on"; }
 grep -q "^new switchboard" "$ended/calls" || fail "after the agents ended, the new release did not start"
+# Codex review of #126: a process id reused by another program, or 0, is never named.
+sleep 60 & other=$!
+reused="$(updatable)"; start "$reused" LATEST=2.1.0 TMUX_OUTDATED=1 AGENTS=1 TMUX_PROTOCOL_CHANGES=1 SERVER_PID="$other" || fail "the start failed"
+kill "$other" 2>/dev/null || true
+grep -q "kill $other" "$reused/output" && { cat "$reused/output" >&2; fail "a process that is not the tmux server was named"; }
+zero="$(updatable)"; start "$zero" LATEST=2.1.0 TMUX_OUTDATED=1 AGENTS=1 TMUX_PROTOCOL_CHANGES=1 SERVER_PID=0 || fail "the start failed"
+grep -q "kill 0" "$zero/output" && fail "process 0 was named"
 echo "ok - if a new tmux cannot reach the agents' server, it says so plainly and still starts the new release"
 
 off="$(updatable)"; start "$off" LATEST=2.1.0 SWITCHBOARD_NO_AUTO_UPDATE=1 || fail "the start failed with updates off"

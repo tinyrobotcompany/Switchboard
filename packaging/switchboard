@@ -50,8 +50,10 @@ auto_update() {
   fi
   # Only a server still running but unreachable is reported; one that ended during the update is not. The recovery
   # cannot use the new tmux, which just failed to reach it: it names that server's own process.
-  case "$server" in *[!0-9]* | "") server="" ;; esac
-  if [ -n "$server" ] && ! tmux -L switchboard list-sessions >/dev/null 2>&1 && kill -0 "$server" 2>/dev/null; then
+  # Named only while that process is still Switchboard's tmux server: never 0 or 1, never an id reused by another program.
+  case "$server" in *[!0-9]* | "" | 0 | 1) server="" ;; esac
+  if [ -n "$server" ] && ! tmux -L switchboard list-sessions >/dev/null 2>&1 \
+    && ps -o command= -p "$server" 2>/dev/null | grep -q '^tmux .*-L switchboard'; then
     echo "The new tmux cannot reach the tmux server your agents run on. They keep running there, out of Switchboard's sight." >&2
     echo "To end them: kill $server. Then continue each one from Switchboard's page: their logs remain." >&2
   fi
