@@ -115,7 +115,7 @@ describe('the overview page', () => {
     render(<Page />)
 
     const sidebar = screen.getByRole('navigation', { name: 'Sessions' })
-    await within(sidebar).findByRole('heading', { name: 'Running here' })
+    await within(sidebar).findByRole('heading', { name: 'Working · 1' }) // Starting counts as working (Simon, 2026-12-09).
     expect(within(sidebar).getByRole('button', { name: 'Overview' }).getAttribute('aria-current')).toBe('page')
     expect(within(sidebar).getByRole('button', { name: 'Codex in Voxa' })).toBeDefined()
   })
@@ -235,7 +235,7 @@ describe('the overview page', () => {
     const sidebar = screen.getByRole('navigation', { name: 'Sessions' })
     expect(within(sidebar).getByRole('heading', { name: 'Needs you' })).toBeDefined()
     expect(within(sidebar).getByRole('button', { name: 'Codex in Voxa' })).toBeDefined()
-    expect(within(sidebar).getByRole('heading', { name: 'Running here' })).toBeDefined()
+    expect(within(sidebar).getByRole('heading', { name: 'Working · 1' })).toBeDefined() // It works, so it is listed first.
     expect(within(sidebar).getByRole('button', { name: 'Claude Code in Weather_Station' })).toBeDefined()
   })
 
