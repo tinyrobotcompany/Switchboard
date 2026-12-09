@@ -80,8 +80,9 @@ nothing until they run it):
 - **Who:** only an installed Switchboard, whose start command passes the packaged version. Run from source, it never
   asks. `Switchboard__UpdateCheck=false` turns it off.
 - **Safety:** a 10-second timeout and a 1 MB answer limit. Only a full release tag (`v1.2.3`) is read. The page links
-  only to `https://github.com/tinyrobotcompany/Switchboard/releases/tag/v<version>`. Offline or refused means no notice
-  and no error.
+  only to `https://github.com/tinyrobotcompany/Switchboard/releases/tag/v<version>`. Offline or refused never shows an
+  error: the notice keeps the last release already read, if one is newer than the installed version, and otherwise
+  shows nothing. A failed attempt still counts as the day's check.
 - **Rejected:** no check (users never hear of fixes); checking from the page (needs a `connect-src` exception in the CSP,
   and one call per page load); updating automatically (would replace the server under running agents).
 

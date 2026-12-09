@@ -122,6 +122,7 @@ public sealed class UpdateEndpointTests : IDisposable
         using var request = SwitchboardFactory.WithCookie(new HttpRequestMessage(HttpMethod.Get, "/api/update"), secret);
         using var response = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore); // Each hourly ask reaches the server, never a cached answer.
         return await response.Content.ReadAsStringAsync();
     }
 

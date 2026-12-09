@@ -26,8 +26,9 @@ public static class UpdateEndpoints
     }
 
     public static void MapUpdates(this WebApplication app) =>
-        app.MapGet("/api/update", async (UpdateChecker checker, CancellationToken cancellationToken) =>
+        app.MapGet("/api/update", async (UpdateChecker checker, HttpResponse response, CancellationToken cancellationToken) =>
         {
+            response.Headers.CacheControl = "no-store"; // Each hourly ask must reach this server.
             var status = await checker.StatusAsync(cancellationToken);
             var releaseUrl = status.Available ? Releases + status.Latest : null;
             return TypedResults.Ok(new { current = status.Current, latest = status.Latest, available = status.Available, releaseUrl });

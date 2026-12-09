@@ -57,6 +57,8 @@ Homebrew doesn't tell you about new releases until you run it, so Switchboard do
 Switchboard asks GitHub for its latest release. When a newer one exists, the top of the page shows
 "Switchboard 0.24.0 is available: `brew upgrade switchboard`", with a link to the release notes. To upgrade, stop
 Switchboard (Ctrl+C), then run `brew upgrade switchboard` and `switchboard`. Agents keep running while it's stopped.
+Offline, nothing goes wrong: Switchboard keeps showing the last release it has already seen, if that's newer, and tries
+again the next day.
 
 - **What is sent:** one request to `api.github.com/repos/tinyrobotcompany/Switchboard/releases/latest`, carrying the
   installed version as `User-Agent` and nothing else: no sessions, no transcripts, no account. GitHub sees your IP
