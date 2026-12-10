@@ -62,9 +62,9 @@ Homebrew (`brew update`, then `brew upgrade switchboard`, which it runs itself),
 nothing is newer, Homebrew isn't run at all, so starting stays quick. Agents keep running throughout: they live in
 Switchboard's tmux server, not in the dashboard.
 
-It starts the release you have, with a one-line message, when you're offline, when the upgrade fails, or when the
-upgrade would also replace tmux while agents run (a new tmux may not reach the running one: end your agents, then run
-`switchboard` again). A release that comes out while Switchboard runs shows at the top of the page and in the
+It starts the release you have, with a one-line message, when you're offline or when the upgrade fails. An outdated
+tmux is upgraded with it, even while agents run: they keep running, and the new tmux still reaches them. Should a
+future tmux ever not, `switchboard` says so and how to recover. A release that comes out while Switchboard runs shows at the top of the page and in the
 terminal: "Switchboard 0.26.0 is available: stop Switchboard with Ctrl+C and run `switchboard` to install it", with a
 link to the release notes. The server also checks once a day while it runs.
 
