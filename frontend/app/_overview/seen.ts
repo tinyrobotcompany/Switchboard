@@ -21,9 +21,12 @@ export function useSeen(): [Seen, (sessionId: string, at: number, keep: string[]
   const [seen, setSeen] = useState<Seen>(() => (typeof window === 'undefined' ? {} : read()))
   const markSeen = useCallback((sessionId: string, at: number, keep: string[]) => {
     setSeen((previous) => {
-      if ((previous[sessionId] ?? 0) >= at) return previous
-      const next: Seen = { [sessionId]: at }
+      // Never back to an older time; sessions no longer running are dropped either way (Codex review of #129).
+      const next: Seen = { [sessionId]: Math.max(previous[sessionId] ?? 0, at) }
       for (const id of keep) if (id !== sessionId && previous[id] !== undefined) next[id] = previous[id]
+      const same = Object.keys(next).length === Object.keys(previous).length
+        && Object.entries(next).every(([id, time]) => previous[id] === time)
+      if (same) return previous
       try {
         localStorage.setItem(StorageKey, JSON.stringify(next))
       } catch {
