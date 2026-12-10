@@ -115,6 +115,9 @@ export function cardFor(session: SessionSnapshot, now: Date): Card {
         ? 'working'
         : 'idle'
   const detail = waiting?.detail ?? null
+  // A tool still running in this turn says more than a spinner; one left over from a finished turn says nothing (Codex
+  // review of #134), so the screen's line is shown instead.
+  const liveTool = state !== 'finished' && session.attention?.kind !== 'finished' ? session.currentTool : null
   return {
     id: session.id,
     project: projectName(session.projectDirectory ?? ''),
@@ -123,7 +126,7 @@ export function cardFor(session: SessionSnapshot, now: Date): Card {
     state,
     stateLabel: waiting ? attentionLabels[waiting.kind] : plainLabels[state],
     attentionDetail: waiting?.who && detail ? `${waiting.who}: ${detail}` : detail,
-    activity: session.currentTool && state !== 'finished' ? `${session.currentTool.name}: ${session.currentTool.summary}` : state === 'working' ? screenWork ?? 'Thinking…' : '—',
+    activity: liveTool ? `${liveTool.name}: ${liveTool.summary}` : state === 'working' ? screenWork ?? 'Thinking…' : '—',
     lastMessage: session.lastMessage?.text ?? '',
     replied: session.lastMessage?.role === 'assistant',
     tokens: formatTokens(session.totalTokens.total),

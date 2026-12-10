@@ -225,6 +225,18 @@ describe("what the agent's screen shows comes first (ADR-0008)", () => {
     expect(card).toMatchObject({ state: 'working', activity: 'Waiting for 1 dynamic workflow to finish' })
   })
 
+  test('a tool left over from a finished turn never hides the work shown on screen (Codex review of #134)', () => {
+    const card = cardFor(session({ id: 's', attention: { kind: 'finished', detail: null }, currentTool: { name: 'Bash', summary: 'ls' }, screenActivity: 'Waiting for 1 dynamic workflow to finish' }), now)
+
+    expect(card).toMatchObject({ state: 'working', activity: 'Waiting for 1 dynamic workflow to finish' })
+  })
+
+  test('a tool running in the current turn says more than the spinner on screen', () => {
+    const card = cardFor(session({ id: 's', currentTool: { name: 'Bash', summary: 'sh scripts/test.sh' }, screenActivity: 'Pondering…' }), now)
+
+    expect(card).toMatchObject({ state: 'working', activity: 'Bash: sh scripts/test.sh' })
+  })
+
   test('an approval on screen still comes before work shown there', () => {
     const card = cardFor(session({ id: 's', needsAttention: true, attention: { kind: 'permissionPrompt', detail: 'Allow GitHub to create a pull request?' }, screenActivity: 'Working' }), now)
 
