@@ -199,6 +199,8 @@ describe('buildSidebar: only the agents Switchboard runs, by what they need from
     ['a reply newer than what he last saw', { attention: finished, lastMessage: reply }, { s: at('2026-12-04T11:50:00Z') }, 'yourTurn', true],
     ['a turn he interrupted, or that finished without a reply', { attention: { kind: 'finished' as const, detail: 'interrupted' }, lastMessage: null }, {}, 'yourTurn', false],
     ['a turn silent for over two minutes without an end logged', { lastActivityAt: '2026-12-04T11:55:00Z', lastMessage: { role: 'user' as const, text: 'Go' } }, {}, 'yourTurn', false],
+    ['a silent turn whose last message is a reply he has not seen (Codex review of #131)', { lastActivityAt: '2026-12-04T11:55:00Z', lastMessage: reply }, {}, 'yourTurn', true],
+    ['a silent turn whose reply he has seen', { lastActivityAt: '2026-12-04T11:55:00Z', lastMessage: reply }, { s: at('2026-12-04T11:55:00Z') }, 'yourTurn', false],
     ['a stopped session still within the hour', { attention: finished, lastMessage: reply, lastActivityAt: '2026-12-04T11:00:00Z' }, {}, 'yourTurn', true],
     ['a stopped session with nothing for over an hour', { attention: finished, lastMessage: reply, lastActivityAt: '2026-12-04T10:59:59Z' }, {}, 'quiet', false],
     ['a session that never got a first message', { lastMessage: null }, {}, 'quiet', false],

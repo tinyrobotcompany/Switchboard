@@ -15,6 +15,8 @@ export interface Card {
   attentionDetail: string | null
   activity: string
   lastMessage: string
+  /** The last message is the agent's reply, not Simon's own words. */
+  replied: boolean
   tokens: string
   age: string
   lastActivityAt: number
@@ -118,6 +120,7 @@ export function cardFor(session: SessionSnapshot, now: Date): Card {
     attentionDetail: waiting?.who && detail ? `${waiting.who}: ${detail}` : detail,
     activity: session.currentTool && state !== 'finished' ? `${session.currentTool.name}: ${session.currentTool.summary}` : state === 'working' ? 'Thinking…' : '—',
     lastMessage: session.lastMessage?.text ?? '',
+    replied: session.lastMessage?.role === 'assistant',
     tokens: formatTokens(session.totalTokens.total),
     age: formatAge(session.lastActivityAt, now),
     lastActivityAt,
@@ -212,8 +215,8 @@ export function buildSidebar(overview: Overview, terminals: OwnedTerminal[], see
       continue
     }
     const reply = plainText(card.lastMessage)
-    // A turn that finished without any reply has nothing to read (Codex review of #129).
-    const unread = card.state === 'finished' && reply !== '' && card.lastActivityAt > (seen[card.id] ?? 0)
+    // Only an agent's reply is there to read, whether its turn finished or went silent (Codex reviews of #129, #131).
+    const unread = card.replied && reply !== '' && card.lastActivityAt > (seen[card.id] ?? 0)
     // Stopped: its turn finished or was interrupted (both finished), or went silent (idle after a first message).
     const stopped = card.state === 'finished' || (card.state === 'idle' && card.lastMessage !== '')
     const recent = card.lastActivityAt > 0 && now.getTime() - card.lastActivityAt <= YourTurnMs
