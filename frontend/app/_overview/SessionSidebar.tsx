@@ -80,7 +80,7 @@ export function SessionSidebar({ sidebar, current, overviewShown = current === n
       {sections.map(({ need, title, colour }) => sidebar[need].length > 0 && (
         <section key={need} aria-label={title} className="flex flex-col gap-0.5">
           <h2 className={`m-0 mt-4 mb-1 px-2.5 text-[11px] font-bold uppercase tracking-[0.07em] ${colour}`}>
-            {title} · {sidebar[need].length}
+            {title} ({sidebar[need].length})
           </h2>
           {sidebar[need].map((item) => line(item, need))}
         </section>

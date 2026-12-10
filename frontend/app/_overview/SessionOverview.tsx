@@ -263,7 +263,7 @@ export function OverviewView({
             {overview.needsYou.length > 0 && (
               <section aria-labelledby="needs-you" className="flex flex-col gap-3">
                 <h2 id="needs-you" className="m-0 text-[13px] font-semibold uppercase tracking-[0.06em] text-attn">
-                  Needs you · {overview.needsYou.length}
+                  Needs you ({overview.needsYou.length})
                 </h2>
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   {overview.needsYou.map((card) => <NeedsYouCard key={card.id} card={card} action={action(card)} />)}
