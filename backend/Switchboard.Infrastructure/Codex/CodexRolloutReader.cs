@@ -141,7 +141,8 @@ public sealed partial class CodexRolloutReader
             "response_item/custom_tool_call_output" or "response_item/function_call_output" => ToolCallFinished(payload),
             "event_msg/token_count" => TokenCount(payload),
             "event_msg/task_complete" => new AttentionRaised(AttentionKind.Finished, null),
-            "event_msg/turn_aborted" => new AttentionRaised(AttentionKind.Error, LineFields.Text(payload, "reason", "The aborted turn")),
+            // Simon stopped the turn (interrupted, replaced): it waits for his next message, not an error (Simon, 2026-12-10).
+            "event_msg/turn_aborted" => new AttentionRaised(AttentionKind.Finished, LineFields.Text(payload, "reason", "The aborted turn")),
             "event_msg/error" => new AttentionRaised(AttentionKind.Error, LineFields.Text(payload, "message", "The error")),
             _ => throw new UnreadableLineException($"Unknown line type {lineType}."),
         };

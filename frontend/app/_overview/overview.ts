@@ -15,6 +15,8 @@ export interface Card {
   attentionDetail: string | null
   activity: string
   lastMessage: string
+  /** The last message is the agent's reply, not Simon's own words. */
+  replied: boolean
   tokens: string
   age: string
   lastActivityAt: number
@@ -118,6 +120,7 @@ export function cardFor(session: SessionSnapshot, now: Date): Card {
     attentionDetail: waiting?.who && detail ? `${waiting.who}: ${detail}` : detail,
     activity: session.currentTool && state !== 'finished' ? `${session.currentTool.name}: ${session.currentTool.summary}` : state === 'working' ? 'Thinking…' : '—',
     lastMessage: session.lastMessage?.text ?? '',
+    replied: session.lastMessage?.role === 'assistant',
     tokens: formatTokens(session.totalTokens.total),
     age: formatAge(session.lastActivityAt, now),
     lastActivityAt,
@@ -174,6 +177,8 @@ export interface SidebarItem {
   label: string
   age: string
   state: CardState
+  /** Its turn ended with a reply Simon has not had on screen since. */
+  unread: boolean
   /** The Switchboard terminal that runs it, which a click opens. */
   terminalId: string
 }
@@ -185,35 +190,42 @@ export interface SidebarItem {
 export interface Sidebar {
   /** A question or an approval waits for him. */
   needsYou: SidebarItem[]
-  /** It finished its turn with a reply he has not looked at since. */
+  /** It stopped (finished, interrupted or silent) and waits for his next message, read or not. */
   yourTurn: SidebarItem[]
   working: SidebarItem[]
-  /** Nothing waits for him: he has seen its last reply, or it stopped without one. */
+  /** Idle: nothing for over an hour, or never given a first message. */
   quiet: SidebarItem[]
 }
 
 /** When Simon last looked at each session, by session id: the activity time it had then. */
 export type Seen = Record<string, number>
 
+/** How long a stopped agent waits as Your turn before it counts as idle (Simon, 2026-12-10). */
+const YourTurnMs = 60 * 60 * 1000
+
 const agentNames: Record<OwnedTerminal['agent'], string> = { claudeCode: 'Claude Code', codex: 'Codex' }
 
-export function buildSidebar(overview: Overview, terminals: OwnedTerminal[], seen: Seen = {}): Sidebar {
+export function buildSidebar(overview: Overview, terminals: OwnedTerminal[], seen: Seen, now: Date): Sidebar {
   const cards = new Map([...overview.needsYou, ...overview.groups.flatMap((g) => g.sessions), ...overview.earlier].map((c) => [c.id, c]))
   const sidebar: Sidebar = { needsYou: [], yourTurn: [], working: [], quiet: [] }
   for (const terminal of terminals) {
     const card = terminal.sessionId ? cards.get(terminal.sessionId) : undefined
     if (!card) {
-      sidebar.working.push({ id: terminal.id, name: projectName(terminal.projectDirectory), agent: agentNames[terminal.agent], label: 'Starting…', age: '', state: 'working', terminalId: terminal.id })
+      sidebar.working.push({ id: terminal.id, name: projectName(terminal.projectDirectory), agent: agentNames[terminal.agent], label: 'Starting…', age: '', state: 'working', unread: false, terminalId: terminal.id })
       continue
     }
     const reply = plainText(card.lastMessage)
-    // A turn that finished without any reply has nothing to read (Codex review of #129).
-    const unread = card.state === 'finished' && reply !== '' && card.lastActivityAt > (seen[card.id] ?? 0)
-    const section = card.state === 'needsYou' ? 'needsYou' : card.state === 'working' ? 'working' : unread ? 'yourTurn' : 'quiet'
+    // Only an agent's reply is there to read, whether its turn finished or went silent (Codex reviews of #129, #131).
+    const unread = card.replied && reply !== '' && card.lastActivityAt > (seen[card.id] ?? 0)
+    // Stopped: its turn finished or was interrupted (both finished), or went silent (idle after a first message).
+    const stopped = card.state === 'finished' || (card.state === 'idle' && card.lastMessage !== '')
+    const recent = card.lastActivityAt > 0 && now.getTime() - card.lastActivityAt <= YourTurnMs
+    const section = card.state === 'needsYou' ? 'needsYou' : card.state === 'working' ? 'working'
+      : stopped && recent ? 'yourTurn' : 'quiet'
     const label = section === 'needsYou' ? card.attentionDetail ?? card.stateLabel
       : section === 'working' ? card.activity
         : reply || card.stateLabel
-    sidebar[section].push({ id: card.id, name: card.project, agent: card.agent, label, age: card.age, state: card.state, terminalId: terminal.id })
+    sidebar[section].push({ id: card.id, name: card.project, agent: card.agent, label, age: card.age, state: card.state, unread: section === 'yourTurn' && unread, terminalId: terminal.id })
   }
   return sidebar
 }

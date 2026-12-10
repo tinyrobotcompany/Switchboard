@@ -118,8 +118,9 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
             return "user/meta";
         }
 
+        // Simon stopped the turn himself: it waits for his next message, not an error (Simon, 2026-12-10).
         payloads.Add(UserText.IsInterruption(text)
-            ? new AttentionRaised(AttentionKind.Error, text.Trim().Trim('[', ']'))
+            ? new AttentionRaised(AttentionKind.Finished, text.Trim().Trim('[', ']'))
             : new MessageAdded(MessageRole.User, text));
         return "user";
     }
