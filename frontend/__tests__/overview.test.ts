@@ -199,6 +199,12 @@ describe('buildSidebar: only the agents Switchboard runs, by what they need from
     expect(sidebar.yourTurn.map((i) => i.terminalId)).toEqual(['t1'])
   })
 
+  test('a finished turn without any reply is quiet, not a new reply to read (Codex review of #129)', () => {
+    const sidebar = buildSidebar(buildOverview([session({ id: 's', attention: finished, lastMessage: null })], now), [terminal('t1', 's')])
+
+    expect(sidebar.quiet.map((i) => i.terminalId)).toEqual(['t1'])
+  })
+
   test('an agent that stopped without a reply waits for nothing from Simon: quiet', () => {
     const sidebar = buildSidebar(buildOverview([session({ id: 's' })], now), [terminal('t1', 's')])
 

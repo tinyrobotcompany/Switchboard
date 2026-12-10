@@ -171,7 +171,7 @@ export function OverviewView({
   // Folders Simon worked in recently: those of the sessions on screen, then those of the terminals.
   const recentProjects = [...new Set([...overview.groups.map((g) => g.path), ...terminals.map((t) => t.projectDirectory)])].filter(Boolean)
   const empty = overview.needsYou.length === 0 && overview.groups.length === 0
-  const [seen, markSeen] = useSeen()
+  const [seen, markSeen] = useSeen(terminals.flatMap((t) => (t.sessionId ? [t.sessionId] : [])))
   const sidebar = buildSidebar(overview, terminals, seen)
   // A session Switchboard runs opens its terminal (Simon's test of 2026-12-07, point 3); any other, its details.
   const terminalOf = new Map(terminals.flatMap((t) => (t.sessionId ? [[t.sessionId, t.id] as const] : [])))

@@ -206,11 +206,13 @@ export function buildSidebar(overview: Overview, terminals: OwnedTerminal[], see
       sidebar.working.push({ id: terminal.id, name: projectName(terminal.projectDirectory), agent: agentNames[terminal.agent], label: 'Starting…', age: '', state: 'working', terminalId: terminal.id })
       continue
     }
-    const unread = card.state === 'finished' && card.lastActivityAt > (seen[card.id] ?? 0)
+    const reply = plainText(card.lastMessage)
+    // A turn that finished without any reply has nothing to read (Codex review of #129).
+    const unread = card.state === 'finished' && reply !== '' && card.lastActivityAt > (seen[card.id] ?? 0)
     const section = card.state === 'needsYou' ? 'needsYou' : card.state === 'working' ? 'working' : unread ? 'yourTurn' : 'quiet'
     const label = section === 'needsYou' ? card.attentionDetail ?? card.stateLabel
       : section === 'working' ? card.activity
-        : plainText(card.lastMessage) || card.stateLabel
+        : reply || card.stateLabel
     sidebar[section].push({ id: card.id, name: card.project, agent: card.agent, label, age: card.age, state: card.state, terminalId: terminal.id })
   }
   return sidebar

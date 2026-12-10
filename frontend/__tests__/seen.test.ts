@@ -23,6 +23,23 @@ describe('what Simon has seen of each session (Simon, 2026-12-10)', () => {
     expect(JSON.parse(localStorage.getItem('switchboard.seen') ?? '{}')).toEqual({ a: 100 })
   })
 
+  test('forgets ended sessions as soon as they end, without opening another (Codex review of #129)', () => {
+    localStorage.setItem('switchboard.seen', JSON.stringify({ a: 100, gone: 50 }))
+    const { result, rerender } = renderHook(({ running }) => useSeen(running), { initialProps: { running: ['a', 'gone'] } })
+
+    rerender({ running: ['a'] })
+
+    expect(result.current[0]).toEqual({ a: 100 })
+    expect(JSON.parse(localStorage.getItem('switchboard.seen') ?? '{}')).toEqual({ a: 100 })
+  })
+
+  test('keeps every record while the running agents are not known yet, or none runs', () => {
+    localStorage.setItem('switchboard.seen', JSON.stringify({ a: 100 }))
+
+    expect(renderHook(() => useSeen([])).result.current[0]).toEqual({ a: 100 })
+    expect(JSON.parse(localStorage.getItem('switchboard.seen') ?? '{}')).toEqual({ a: 100 })
+  })
+
   test('never moves back to an older time', () => {
     const { result } = renderHook(() => useSeen())
     act(() => result.current[1]('a', 100, ['a']))
