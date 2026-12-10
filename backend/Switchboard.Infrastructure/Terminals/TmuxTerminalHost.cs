@@ -55,7 +55,7 @@ public sealed class TmuxException(string message) : TerminalHostException(messag
 /// itself is marked when Switchboard creates it (with <c>-f /dev/null</c>, so <c>~/.tmux.conf</c> does not apply);
 /// a server on the socket without the mark, for example one started by hand, is refused rather than used.
 /// </summary>
-public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
+public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerminalScreens
 {
     private const string AgentOption = "@switchboard-agent";
     private const string SessionOption = "@switchboard-session";
@@ -169,6 +169,21 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
         }
 
         return [.. listed.Where(terminal => !terminal.AgentEnded).Select(terminal => terminal.Terminal)];
+    }
+
+    /// <summary>
+    /// The text the terminal shows now (ADR-0008), its long lines joined again (`-J`), so a question wrapped by a narrow
+    /// terminal reads whole. Only a terminal on Switchboard's own tmux server; null when there is none with that id.
+    /// </summary>
+    public async Task<string?> ScreenAsync(string id, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParseExact(id, "D", out _))
+        {
+            return null;
+        }
+
+        var result = await RunAsync(["capture-pane", "-p", "-J", "-t", $"={id}:"], cancellationToken);
+        return result.ExitCode == 0 ? result.Output : null;
     }
 
     public async Task<bool> RecordSessionAsync(string id, string sessionId, CancellationToken cancellationToken)

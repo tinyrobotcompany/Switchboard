@@ -44,6 +44,8 @@ public static class SwitchboardServer
             Socket = builder.Configuration["Switchboard:Tmux:Socket"] ?? new TmuxOptions().Socket,
         }));
 
+        builder.Services.AddHostedService<ScreenApprovalService>(); // Approvals read from the agents' screens (ADR-0008).
+
         var app = builder.Build();
         var uiRoot = app.Services.GetRequiredService<IOptions<LocalServerOptions>>().Value.UiRoot;
 

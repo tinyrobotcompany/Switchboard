@@ -217,6 +217,21 @@ describe('buildSidebar: only the agents Switchboard runs, by what they need from
   })
 })
 
+// Simon, 2026-12-10: an agent whose screen showed "Waiting for 1 dynamic workflow to finish" was listed as Your turn.
+describe("what the agent's screen shows comes first (ADR-0008)", () => {
+  test('work shown on screen is working, even after the turn finished', () => {
+    const card = cardFor(session({ id: 's', attention: { kind: 'finished', detail: null }, lastMessage: { role: 'assistant', text: 'The pilot is running.' }, screenActivity: 'Waiting for 1 dynamic workflow to finish' }), now)
+
+    expect(card).toMatchObject({ state: 'working', activity: 'Waiting for 1 dynamic workflow to finish' })
+  })
+
+  test('an approval on screen still comes before work shown there', () => {
+    const card = cardFor(session({ id: 's', needsAttention: true, attention: { kind: 'permissionPrompt', detail: 'Allow GitHub to create a pull request?' }, screenActivity: 'Working' }), now)
+
+    expect(card.state).toBe('needsYou')
+  })
+})
+
 describe('earlier sessions (issue #72)', () => {
   test('a session quiet for more than 24 hours is earlier, unless it needs Simon', () => {
     const overview = buildOverview([

@@ -43,5 +43,7 @@ export interface SessionSnapshot {
   lastMessage: { role: 'user' | 'assistant'; text: string } | null
   attention: Attention | null
   needsAttention: boolean
+  /** What the screen of an agent Switchboard runs shows it is doing, background work included (ADR-0008). */
+  screenActivity?: string | null
   agents: SubAgentSnapshot[]
 }

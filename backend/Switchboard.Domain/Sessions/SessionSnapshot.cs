@@ -20,7 +20,8 @@ public sealed record SessionSnapshot(
     IReadOnlyList<SubAgentSnapshot> Agents,
     IReadOnlyList<Report> Reports,
     IReadOnlyList<PullRequest> PullRequests,
-    DiagnosticsSnapshot Diagnostics);
+    DiagnosticsSnapshot Diagnostics,
+    string? ScreenActivity);
 
 public sealed record SubAgentSnapshot(
     string Id,

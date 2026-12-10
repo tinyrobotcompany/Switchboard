@@ -49,6 +49,26 @@ public sealed class TmuxTerminalHostTests : IDisposable
         Assert.Equal("120x40", Tmux("-L", socket, "display-message", "-p", "-t", $"={started.Id}:", "#{window_width}x#{window_height}").Output.Trim());
     }
 
+    // ADR-0008: approvals are read from what the agent's terminal shows.
+    [Fact]
+    public async Task Reads_the_text_the_terminal_shows_with_long_lines_whole()
+    {
+        var question = "Allow GitHub to create a pull request in tinyrobotcompany/Switchboard for this branch?";
+        var started = await Host("sh", "-c", $"printf '%s\\n' '{question}' '› 1. Allow'; sleep 60")
+            .StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 40, 20), CancellationToken.None);
+
+        var screen = await Eventually(() => Host().ScreenAsync(started.Id, CancellationToken.None), text => text?.Contains("1. Allow") == true);
+
+        Assert.Contains(question, screen); // Wrapped by the 40-column terminal, joined again.
+    }
+
+    [Fact]
+    public async Task A_terminal_Switchboard_does_not_run_has_no_screen_to_read()
+    {
+        Assert.Null(await Host().ScreenAsync(Guid.NewGuid().ToString("D"), CancellationToken.None));
+        Assert.Null(await Host().ScreenAsync("not-an-id", CancellationToken.None));
+    }
+
     // Simon, 2026-12-10: a Codex terminal could not be scrolled up. Full screen, Codex left tmux no scrollback.
     [Fact]
     public void Codex_runs_inline_so_its_output_stays_in_the_scrollback()

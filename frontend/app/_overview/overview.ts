@@ -102,9 +102,14 @@ export function cardFor(session: SessionSnapshot, now: Date): Card {
   // A turn runs from a message until attention is raised; a session with no message yet has had no turn.
   const midTurn = session.attention === null && session.lastMessage !== null
     && lastActivityAt > 0 && now.getTime() - lastActivityAt <= TurnQuietMs
+  // The screen of an agent Switchboard runs shows the work its log cannot, such as a workflow still running after the
+  // turn ended (Simon, 2026-12-10; ADR-0008).
+  const screenWork = session.screenActivity ?? null
   const state: CardState = waiting
     ? 'needsYou'
-    : session.attention?.kind === 'finished'
+    : screenWork
+      ? 'working'
+      : session.attention?.kind === 'finished'
       ? 'finished' // Shown in its project, not in "Needs you" (Simon, 2026-12-04); never working, whatever tool was left.
       : session.currentTool || midTurn
         ? 'working'
@@ -118,7 +123,7 @@ export function cardFor(session: SessionSnapshot, now: Date): Card {
     state,
     stateLabel: waiting ? attentionLabels[waiting.kind] : plainLabels[state],
     attentionDetail: waiting?.who && detail ? `${waiting.who}: ${detail}` : detail,
-    activity: session.currentTool && state !== 'finished' ? `${session.currentTool.name}: ${session.currentTool.summary}` : state === 'working' ? 'Thinking…' : '—',
+    activity: session.currentTool && state !== 'finished' ? `${session.currentTool.name}: ${session.currentTool.summary}` : state === 'working' ? screenWork ?? 'Thinking…' : '—',
     lastMessage: session.lastMessage?.text ?? '',
     replied: session.lastMessage?.role === 'assistant',
     tokens: formatTokens(session.totalTokens.total),
