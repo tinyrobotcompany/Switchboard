@@ -52,6 +52,12 @@ describe('what Simon has seen of each session (Simon, 2026-12-10)', () => {
     expect(result.current[0]).toEqual({ a: 100 })
   })
 
+  test('only plausible times are trusted from storage (Codex review of #129)', () => {
+    localStorage.setItem('switchboard.seen', JSON.stringify({ ok: 100, text: '9999', future: Date.now() + 86_400_000, negative: -1, list: [1] }))
+
+    expect(renderHook(() => useSeen([])).result.current[0]).toEqual({ ok: 100 })
+  })
+
   test('unreadable storage counts every reply as new', () => {
     localStorage.setItem('switchboard.seen', 'not json')
 

@@ -7,7 +7,13 @@ const StorageKey = 'switchboard.seen'
 function read(): Seen {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(StorageKey) ?? '{}')
-    return value && typeof value === 'object' ? (value as Seen) : {}
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+    // Only a plausible time is trusted: a wrong one could hide a new reply under Quiet (Codex review of #129).
+    const latest = Date.now() + 60_000
+    return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, number] => {
+      const time = entry[1]
+      return typeof time === 'number' && Number.isFinite(time) && time >= 0 && time <= latest
+    }))
   } catch {
     return {} // Unreadable or blocked storage: every reply simply counts as new.
   }
