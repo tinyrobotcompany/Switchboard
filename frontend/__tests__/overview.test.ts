@@ -171,10 +171,10 @@ describe('buildSidebar: only the agents Switchboard runs, by what they need from
 
     const sidebar = buildSidebar(overview, [], {}, now)
 
-    expect([...sidebar.needsYou, ...sidebar.yourTurn, ...sidebar.working, ...sidebar.quiet]).toEqual([])
+    expect([...sidebar.needsYou, ...sidebar.yourTurn, ...sidebar.working, ...sidebar.idle]).toEqual([])
   })
 
-  test('each agent is in one section: needs you, your turn, working or quiet', () => {
+  test('each agent is in one section: needs you, your turn, working or idle', () => {
     const overview = buildOverview([
       session({ id: 'asks', projectDirectory: '/p/Voxa', needsAttention: true, attention: { kind: 'permissionPrompt', detail: 'git push' } }),
       session({ id: 'replied', projectDirectory: '/p/Tempo', attention: finished, lastMessage: reply }),
@@ -187,11 +187,11 @@ describe('buildSidebar: only the agents Switchboard runs, by what they need from
     expect(sidebar.needsYou.map((i) => [i.terminalId, i.name, i.label])).toEqual([['t1', 'Voxa', 'git push']])
     expect(sidebar.yourTurn.map((i) => [i.terminalId, i.name, i.label])).toEqual([['t2', 'Tempo', 'All green.']])
     expect(sidebar.working.map((i) => [i.terminalId, i.name, i.label])).toEqual([['t3', 'Weather', 'Bash: sh scripts/test.sh']])
-    expect(sidebar.quiet.map((i) => [i.terminalId, i.name])).toEqual([['t4', 'skills']])
+    expect(sidebar.idle.map((i) => [i.terminalId, i.name])).toEqual([['t4', 'skills']])
   })
 
   // The states of an agent and where each goes (Simon, 2026-12-10): a session that just stopped waits for his next
-  // message, read or not; Quiet is only for idle ones.
+  // message, read or not; Idle is only for agents with nothing for ten minutes.
   const at = (iso: string) => Date.parse(iso)
   test.each([
     ['a finished turn with a reply he has not seen', { attention: finished, lastMessage: reply }, {}, 'yourTurn', true],
@@ -201,9 +201,9 @@ describe('buildSidebar: only the agents Switchboard runs, by what they need from
     ['a turn silent for over two minutes without an end logged', { lastActivityAt: '2026-12-04T11:55:00Z', lastMessage: { role: 'user' as const, text: 'Go' } }, {}, 'yourTurn', false],
     ['a silent turn whose last message is a reply he has not seen (Codex review of #131)', { lastActivityAt: '2026-12-04T11:55:00Z', lastMessage: reply }, {}, 'yourTurn', true],
     ['a silent turn whose reply he has seen', { lastActivityAt: '2026-12-04T11:55:00Z', lastMessage: reply }, { s: at('2026-12-04T11:55:00Z') }, 'yourTurn', false],
-    ['a stopped session still within the hour', { attention: finished, lastMessage: reply, lastActivityAt: '2026-12-04T11:00:00Z' }, {}, 'yourTurn', true],
-    ['a stopped session with nothing for over an hour', { attention: finished, lastMessage: reply, lastActivityAt: '2026-12-04T10:59:59Z' }, {}, 'quiet', false],
-    ['a session that never got a first message', { lastMessage: null }, {}, 'quiet', false],
+    ['a stopped session still within ten minutes (Simon, 2026-12-10)', { attention: finished, lastMessage: reply, lastActivityAt: '2026-12-04T11:50:00Z' }, {}, 'yourTurn', true],
+    ['a stopped session with nothing for over ten minutes is idle', { attention: finished, lastMessage: reply, lastActivityAt: '2026-12-04T11:49:59Z' }, {}, 'idle', false],
+    ['a session that never got a first message', { lastMessage: null }, {}, 'idle', false],
   ] as const)('%s: %s', (_, overrides, seen, section, unread) => {
     const sidebar = buildSidebar(buildOverview([session({ id: 's', ...overrides })], now), [terminal('t1', 's')], seen, now)
 
