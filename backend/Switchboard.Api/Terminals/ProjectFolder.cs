@@ -24,6 +24,39 @@ public static class ProjectFolder
             : null;
     }
 
+    /// <summary>The most folders offered for one completion.</summary>
+    private const int MaxCompletions = 100;
+
+    /// <summary>
+    /// The folders that complete <paramref name="typed"/>, as Tab does in a shell (Simon, 2026-12-10): those inside the
+    /// folder typed so far whose name starts with the last part typed, in any letter case, written as typed so far plus
+    /// their name. Hidden folders only when the last part starts with a dot. Nothing outside the home folder (SWB-062).
+    /// </summary>
+    public static string[] Completions(string homeDirectory, string typed)
+    {
+        var endsInSlash = typed.EndsWith(Path.DirectorySeparatorChar) || typed.EndsWith(Path.AltDirectorySeparatorChar);
+        var parent = endsInSlash ? typed : Path.GetDirectoryName(typed);
+        var start = endsInSlash ? "" : Path.GetFileName(typed);
+        if (string.IsNullOrEmpty(parent) || InsideHome(homeDirectory, parent) is not { } real)
+        {
+            return [];
+        }
+
+        try
+        {
+            return [.. new DirectoryInfo(real).EnumerateDirectories()
+                .Select(folder => folder.Name)
+                .Where(name => name.StartsWith(start, StringComparison.OrdinalIgnoreCase) && (start.StartsWith('.') || !name.StartsWith('.')))
+                .Order(StringComparer.OrdinalIgnoreCase)
+                .Take(MaxCompletions)
+                .Select(name => Path.Combine(parent, name))];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return []; // Unreadable or gone meanwhile: nothing to offer.
+        }
+    }
+
     /// <summary>The path with every link resolved and no <c>.</c> or <c>..</c>, or null when a part is not an existing folder.</summary>
     private static string? RealPath(string path)
     {

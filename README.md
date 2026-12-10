@@ -108,7 +108,7 @@ never given a first message). Opening an agent marks its reply as read, in this 
 live beside the sidebar, where you can type into it, with a Details tab, and it stays connected while you look at
 another. Sessions running elsewhere, and those quiet for over a day under Earlier, are on the overview: their
 "Details" offer "Continue in terminal" to resume them in a terminal here. "New agent" starts Claude Code or Codex in a
-folder inside your home folder and shows its terminal. Leaving an agent keeps it running; "End agent", in its
+folder inside your home folder and shows its terminal; Tab completes the folder as in a shell. Leaving an agent keeps it running; "End agent", in its
 terminal, ends it after you confirm. Ctrl+C in
 the window running Switchboard stops the server. A second start while one is running fails because the port is taken, and opens nothing.
 Optional: `Switchboard__Port` and `Switchboard__StateDirectory` change the port and the token folder.
