@@ -5,86 +5,74 @@ import type { Sidebar, SidebarItem } from '../app/_overview/overview'
 
 afterEach(cleanup)
 
-const item = (id: string, state: SidebarItem['state'], open: boolean, terminalId: string | null = null): SidebarItem =>
-  ({ id, name: id, agent: 'Codex', label: 'last line', age: '1m ago', state, terminalId, open })
+const item = (id: string, state: SidebarItem['state'], label = 'last line'): SidebarItem =>
+  ({ id, name: id, agent: 'Codex', label, age: '3m ago', state, terminalId: `t-${id}` })
+const none: Sidebar = { needsYou: [], yourTurn: [], working: [], quiet: [] }
 
-function show(items: SidebarItem[], current: string | null = null) {
-  const sidebar: Sidebar = { working: [], needsYou: [], inSwitchboard: [], projects: [{ project: 'p', path: '/p', items }], earlier: [] }
-  render(<SessionSidebar sidebar={sidebar} current={current} onOverview={() => {}} onChoose={() => {}} />)
-  return (name: string) => screen.getByRole('button', { name: `Codex on ${name} in p` })
+function show(sidebar: Partial<Sidebar>, current: string | null = null) {
+  render(<SessionSidebar sidebar={{ ...none, ...sidebar }} current={current} onOverview={() => {}} onChoose={() => {}} />)
+  return (name: string) => screen.getByRole('button', { name: `Codex in ${name}` })
 }
 
-describe('the sidebar shows which agents work and which are idle (Simon, 2026-12-09)', () => {
-  test('each line says in words whether its agent is working or open but idle, not by colour alone', () => {
-    const row = show([item('busy', 'working', true), item('waiting', 'idle', true), item('done', 'finished', true)])
+const everyKind = () => ({
+  needsYou: [item('a', 'needsYou', 'git push')], yourTurn: [item('b', 'finished')], working: [item('c', 'working')], quiet: [item('d', 'finished')],
+})
 
-    expect(within(row('busy')).getByText('Working')).toBeDefined()
-    expect(within(row('waiting')).getByText('Idle · 1m ago')).toBeDefined()
-    expect(within(row('done')).getByText('Idle · 1m ago')).toBeDefined() // A finished turn waits for Simon's next prompt.
+// Simon, 2026-12-10: "really unclear which sessions I am actively working on", and whether an idle agent waits for him
+// to read its reply or for an answer. Sections say what each agent needs from him, most urgent first.
+describe('the sidebar groups the agents Switchboard runs by what they need from Simon', () => {
+  test('the sections come in order of urgency: needs you, your turn, working, quiet', () => {
+    show(everyKind())
+
+    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Needs you · 1', 'Your turn · 1', 'Working · 1', 'Quiet · 1'])
   })
 
-  test('a closed session is dimmed and says nothing about working', () => {
-    const row = show([item('old', 'idle', false)])
+  test('an empty section has no heading', () => {
+    show({ working: [item('c', 'working')] })
 
-    expect(row('old').dataset.open).toBe('false')
-    expect(within(row('old')).queryByText(/Idle/)).toBeNull()
-    expect(within(row('old')).queryByText('Working')).toBeNull()
+    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Working · 1'])
+  })
+
+  test('there are no project groups and no Earlier: history lives on the overview', () => {
+    show({ quiet: [item('d', 'finished')] })
+
+    expect(screen.queryByRole('heading', { name: 'Earlier' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Load older/ })).toBeNull()
+  })
+
+  test('each line says in words what its agent needs, also to a screen reader, not by colour alone (WCAG 1.4.1)', () => {
+    const row = show(everyKind())
+
+    expect(screen.getByRole('button', { name: 'Codex in a', description: 'Needs you · 3m ago' })).toBeDefined()
+    expect(within(row('a')).getByText('git push')).toBeDefined() // The question or request itself.
+    expect(screen.getByRole('button', { name: 'Codex in b', description: 'New reply · 3m ago' })).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Codex in c', description: 'Working' })).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Codex in d', description: 'Read · 3m ago' })).toBeDefined()
+  })
+
+  test('each section has its own look: amber, green, blue or plain', () => {
+    const row = show(everyKind())
+
+    expect(['a', 'b', 'c', 'd'].map((n) => row(n).dataset.need)).toEqual(['needsYou', 'yourTurn', 'working', 'quiet'])
+    expect(row('a').querySelector('[data-motion="pulse"]')).not.toBeNull()
+    expect(row('b').querySelector('[data-mark="new-reply"]')).not.toBeNull()
+    expect(row('c').querySelector('[data-motion="sweep"]')).not.toBeNull()
+    expect(row('d').querySelector('[data-mark], [data-motion]')).toBeNull()
   })
 
   test('the line open in the main panel is marked for the eye as well as for a screen reader', () => {
-    const row = show([item('a', 'idle', true, 't1'), item('b', 'idle', true, 't2')], 't1')
+    const row = show({ quiet: [item('a', 'finished'), item('b', 'finished')] }, 't-a')
 
     expect(row('a').getAttribute('aria-current')).toBe('page')
     expect(row('a').dataset.current).toBe('true')
     expect(row('b').dataset.current).toBeUndefined()
   })
 
-  test('a screen reader hears whether an open agent is working or idle too (Codex review of #118)', () => {
-    show([item('busy', 'working', true), item('waiting', 'idle', true), item('old', 'idle', false)])
-
-    expect(screen.getByRole('button', { name: 'Codex on busy in p', description: 'Working' })).toBeDefined()
-    expect(screen.getByRole('button', { name: 'Codex on waiting in p', description: 'Idle · 1m ago' })).toBeDefined()
-    expect(screen.getByRole('button', { name: 'Codex on old in p', description: '' })).toBeDefined()
-  })
-
-  test('working agents have their own section at the top, before Needs you (Simon, 2026-12-09)', () => {
-    const sidebar: Sidebar = {
-      working: [item('busy', 'working', true)],
-      needsYou: [item('asks', 'needsYou', true)],
-      inSwitchboard: [], projects: [{ project: 'p', path: '/p', items: [item('waiting', 'idle', true)] }], earlier: [],
-    }
-    render(<SessionSidebar sidebar={sidebar} current={null} onOverview={() => {}} onChoose={() => {}} />)
-
-    const headings = screen.getAllByRole('heading').map((h) => h.textContent)
-    expect(headings.slice(0, 2)).toEqual(['Working · 1', 'Needs you'])
-    const busy = screen.getByRole('button', { name: 'Codex in busy', description: 'Working' })
-    expect(busy.dataset.working).toBe('true')
-    expect(busy.querySelector('[data-motion="sweep"]')).not.toBeNull() // A light runs along the line while it works.
-  })
-
-  test('an idle line carries no finished tick, only the word Idle and how long it has been idle', () => {
-    const row = show([item('done', 'finished', true)])
-
-    expect(row('done').querySelector('svg:not([role="img"])')).toBeNull()
-    expect(within(row('done')).getByText('Idle · 1m ago')).toBeDefined()
-  })
-
-  // Simon, 2026-12-09 ("more professional looking, correctly centred"): in a long list the panel squeezed every line to
-  // fit, clipping its second line, and the agent tag wrapped onto two lines.
+  // Simon, 2026-12-09: in a long list the panel squeezed every line, and the agent tag wrapped onto two lines.
   test('no line is squeezed when the list is longer than the panel, and the agent tag never wraps', () => {
-    const items = Array.from({ length: 30 }, (_, i) => item(`s${i}`, i === 0 ? 'working' : 'idle', true))
-    const sidebar: Sidebar = { working: [items[0]], needsYou: [], inSwitchboard: [], projects: [{ project: 'p', path: '/p', items: items.slice(1) }], earlier: [] }
-    render(<SessionSidebar sidebar={sidebar} current={null} onOverview={() => {}} onChoose={() => {}} />)
+    show({ quiet: Array.from({ length: 30 }, (_, i) => item(`s${i}`, 'finished')) })
 
     for (const button of screen.getAllByRole('button')) expect(button.className).toContain('shrink-0')
     for (const tag of screen.getAllByText('Codex')) expect(tag.className).toMatch(/whitespace-nowrap/)
-  })
-
-  test('in the Working section the word Working is for screen readers only: the heading already says it', () => {
-    const sidebar: Sidebar = { working: [item('busy', 'working', true)], needsYou: [], inSwitchboard: [], projects: [], earlier: [] }
-    render(<SessionSidebar sidebar={sidebar} current={null} onOverview={() => {}} onChoose={() => {}} />)
-
-    expect(screen.getByRole('button', { name: 'Codex in busy', description: 'Working' })).toBeDefined()
-    expect(screen.getByText('Working').className).toContain('sr-only')
   })
 })

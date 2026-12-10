@@ -157,55 +157,58 @@ describe('buildOverview', () => {
   })
 })
 
-describe('buildSidebar', () => {
+describe('buildSidebar: only the agents Switchboard runs, by what they need from Simon (Simon, 2026-12-10)', () => {
   const terminal = (id: string, sessionId: string | null, projectDirectory = '/p/Weather') =>
     ({ id, agent: 'claudeCode' as const, projectDirectory, startedAt: '2026-12-04T11:00:00Z', sessionId })
+  const finished = { kind: 'finished' as const, detail: null }
+  const reply = { role: 'assistant' as const, text: 'All **green**.' }
 
-  test('each session appears once: needing Simon first, then those Switchboard runs, then by project', () => {
+  test('a session running elsewhere is not listed, whatever its state', () => {
     const overview = buildOverview([
-      session({ id: 'waiting', projectDirectory: '/p/Voxa', needsAttention: true, attention: { kind: 'permissionPrompt', detail: 'dotnet test' } }),
-      session({ id: 'live', projectDirectory: '/p/Weather', currentTool: { name: 'Bash', summary: 'sh scripts/test.sh' } }),
-      session({ id: 'other', projectDirectory: '/p/Weather', lastActivityAt: '2026-12-04T10:00:00Z' }),
-      session({ id: 'skills', projectDirectory: '/p/skills', lastActivityAt: '2026-12-04T09:00:00Z' }),
+      session({ id: 'outside', needsAttention: true, attention: { kind: 'permissionPrompt', detail: 'git push' } }),
+      session({ id: 'busy', currentTool: { name: 'Bash', summary: 'ls' } }),
     ], now)
 
-    const sidebar = buildSidebar(overview, [terminal('t1', 'live')])
+    const sidebar = buildSidebar(overview, [])
 
-    expect(sidebar.needsYou.map((i) => [i.id, i.name, i.terminalId])).toEqual([['waiting', 'Voxa', null]])
-    // Working now comes first, in its own section (Simon, 2026-12-09); Running here keeps the idle ones.
-    expect(sidebar.working.map((i) => [i.id, i.name, i.terminalId, i.state])).toEqual([['live', 'Weather', 't1', 'working']])
-    expect(sidebar.inSwitchboard).toEqual([])
-    expect(sidebar.projects.map((p) => [p.project, p.items.map((i) => [i.id, i.name])])).toEqual([
-      ['Weather', [['other', 'main']]],
-      ['skills', [['skills', 'main']]],
-    ])
+    expect([...sidebar.needsYou, ...sidebar.yourTurn, ...sidebar.working, ...sidebar.quiet]).toEqual([])
   })
 
-  test('a session Switchboard runs that needs Simon stays in Needs you, still opening its terminal', () => {
+  test('each agent is in one section: needs you, your turn, working or quiet', () => {
     const overview = buildOverview([
-      session({ id: 'live', needsAttention: true, attention: { kind: 'questionToSimon', detail: null } }),
+      session({ id: 'asks', projectDirectory: '/p/Voxa', needsAttention: true, attention: { kind: 'permissionPrompt', detail: 'git push' } }),
+      session({ id: 'replied', projectDirectory: '/p/Tempo', attention: finished, lastMessage: reply }),
+      session({ id: 'busy', projectDirectory: '/p/Weather', currentTool: { name: 'Bash', summary: 'sh scripts/test.sh' } }),
+      session({ id: 'read', projectDirectory: '/p/skills', attention: finished, lastMessage: reply }),
     ], now)
+    const seen = { read: Date.parse('2026-12-04T11:59:50Z') }
 
-    const sidebar = buildSidebar(overview, [terminal('t1', 'live')])
+    const sidebar = buildSidebar(overview, [terminal('t1', 'asks'), terminal('t2', 'replied'), terminal('t3', 'busy'), terminal('t4', 'read')], seen)
 
-    expect(sidebar.needsYou.map((i) => [i.id, i.terminalId])).toEqual([['live', 't1']])
-    expect(sidebar.inSwitchboard).toEqual([])
+    expect(sidebar.needsYou.map((i) => [i.terminalId, i.name, i.label])).toEqual([['t1', 'Voxa', 'git push']])
+    expect(sidebar.yourTurn.map((i) => [i.terminalId, i.name, i.label])).toEqual([['t2', 'Tempo', 'All green.']])
+    expect(sidebar.working.map((i) => [i.terminalId, i.name, i.label])).toEqual([['t3', 'Weather', 'Bash: sh scripts/test.sh']])
+    expect(sidebar.quiet.map((i) => [i.terminalId, i.name])).toEqual([['t4', 'skills']])
   })
 
-  test('a line shows the message as plain text, without markdown marks', () => {
-    const overview = buildOverview([
-      session({ id: 'done', attention: { kind: 'finished', detail: null }, lastMessage: { role: 'assistant', text: '## Done\n**Yes.** Run `dotnet test`, see [docs](https://x.example).' } }),
-    ], now)
+  test('a reply newer than what Simon last saw of that session is his turn again', () => {
+    const overview = buildOverview([session({ id: 's', attention: finished, lastMessage: reply, lastActivityAt: '2026-12-04T11:59:50Z' })], now)
 
-    expect(buildSidebar(overview, []).projects[0].items[0].label).toBe('Done Yes. Run dotnet test, see docs.')
+    const sidebar = buildSidebar(overview, [terminal('t1', 's')], { s: Date.parse('2026-12-04T11:50:00Z') })
+
+    expect(sidebar.yourTurn.map((i) => i.terminalId)).toEqual(['t1'])
   })
 
-  test('a terminal whose session is not read yet is listed as starting', () => {
+  test('an agent that stopped without a reply waits for nothing from Simon: quiet', () => {
+    const sidebar = buildSidebar(buildOverview([session({ id: 's' })], now), [terminal('t1', 's')])
+
+    expect(sidebar.quiet.map((i) => i.terminalId)).toEqual(['t1'])
+  })
+
+  test('a terminal whose session is not read yet is starting, so working', () => {
     const sidebar = buildSidebar(buildOverview([], now), [terminal('t1', null)])
 
-    expect(sidebar.working).toEqual([
-      { id: 't1', name: 'Weather', agent: 'Claude Code', label: 'Starting…', age: '', state: 'working', terminalId: 't1', open: true },
-    ])
+    expect(sidebar.working).toEqual([{ id: 't1', name: 'Weather', agent: 'Claude Code', label: 'Starting…', age: '', state: 'working', terminalId: 't1' }])
   })
 })
 
@@ -220,15 +223,6 @@ describe('earlier sessions (issue #72)', () => {
     expect(overview.groups.flatMap((g) => g.sessions.map((c) => c.id))).toEqual(['today'])
     expect(overview.earlier.map((c) => c.id)).toEqual(['two-days'])
     expect(overview.needsYou.map((c) => c.id)).toEqual(['old-but-waiting'])
-  })
-
-  test('the sidebar lists earlier sessions by project name, newest first', () => {
-    const overview = buildOverview([
-      session({ id: 'week', projectDirectory: '/p/Voxa', lastActivityAt: '2026-11-27T09:00:00Z' }),
-      session({ id: 'two-days', projectDirectory: '/p/Tempo', lastActivityAt: '2026-12-02T09:00:00Z' }),
-    ], now)
-
-    expect(buildSidebar(overview, []).earlier.map((i) => [i.id, i.name])).toEqual([['two-days', 'Tempo'], ['week', 'Voxa']])
   })
 })
 
@@ -268,19 +262,6 @@ describe('working or idle (Simon, 2026-12-09)', () => {
 
     expect(card.state).toBe('finished')
   })
-
-  test('a sidebar line is open when Switchboard runs it or it was active in the last 10 minutes', () => {
-    const overview = buildOverview([
-      session({ id: 'here', lastActivityAt: '2026-12-04T10:00:00Z' }),
-      session({ id: 'recent', lastActivityAt: '2026-12-04T11:55:00Z' }),
-      session({ id: 'closed', lastActivityAt: '2026-12-04T11:00:00Z' }),
-    ], now)
-
-    const sidebar = buildSidebar(overview, [{ id: 't1', agent: 'claudeCode', projectDirectory: '/p', startedAt: '2026-12-04T09:00:00Z', sessionId: 'here' }])
-    const all = [...sidebar.inSwitchboard, ...sidebar.projects.flatMap((p) => p.items)]
-
-    expect(Object.fromEntries(all.map((i) => [i.id, i.open]))).toEqual({ here: true, recent: true, closed: false })
-  })
 })
 
 test('a session waiting for permission still shows the tool it waits on', () => {
@@ -291,28 +272,3 @@ test('a session waiting for permission still shows the tool it waits on', () => 
   expect(card).toMatchObject({ state: 'needsYou', activity: 'Bash: gh pr create' })
 })
 
-test('an agent in a long silent tool call outside Switchboard is open and working (Codex review of #118)', () => {
-  const overview = buildOverview([
-    session({ id: 'build', lastActivityAt: '2026-12-04T11:30:00Z', currentTool: { name: 'Bash', summary: 'dotnet test' } }),
-  ], now)
-
-  const item = buildSidebar(overview, []).working[0]
-
-  expect(item).toMatchObject({ state: 'working', open: true })
-})
-
-test('every working agent is listed first, in Working, and nowhere else (Simon, 2026-12-09)', () => {
-  const overview = buildOverview([
-    session({ id: 'here', projectDirectory: '/p/Voxa', lastActivityAt: '2026-12-04T11:00:00Z' }),
-    session({ id: 'busy-here', projectDirectory: '/p/Voxa', currentTool: { name: 'Bash', summary: 'dotnet test' } }),
-    session({ id: 'busy-elsewhere', projectDirectory: '/p/skills', currentTool: { name: 'Read', summary: 'SKILL.md' } }),
-    session({ id: 'idle', projectDirectory: '/p/skills', lastActivityAt: '2026-12-04T11:00:00Z' }),
-  ], now)
-  const terminal = (id: string, sessionId: string) => ({ id, agent: 'codex' as const, projectDirectory: '/p/Voxa', startedAt: '2026-12-04T09:00:00Z', sessionId })
-
-  const sidebar = buildSidebar(overview, [terminal('t1', 'here'), terminal('t2', 'busy-here')])
-
-  expect(sidebar.working.map((i) => i.id).sort()).toEqual(['busy-elsewhere', 'busy-here'])
-  const elsewhere = [...sidebar.inSwitchboard, ...sidebar.projects.flatMap((p) => p.items), ...sidebar.earlier].map((i) => i.id)
-  expect(elsewhere).toEqual(['here', 'idle'])
-})

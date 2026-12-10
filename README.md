@@ -101,10 +101,12 @@ It installs the UI packages and builds the static UI in `frontend/out/` when the
 older than their sources, builds the server into `.artifacts/switchboard/`, and runs it in the
 foreground on `http://127.0.0.1:4820`. Once the server is listening and has written this start's
 token to `~/.switchboard/token`, Chrome opens the start-up link, which signs the page in. The
-sidebar lists the overview and every session: those that need you first, then those running here (in
-Switchboard's own terminals), then the rest by project. A session running here shows its terminal live beside the
-sidebar, where you can type into it, with a Details tab, and it stays connected while you look at another; any other
-session shows its details, with "Continue in terminal" to resume it in a terminal here. "New agent" starts Claude Code or Codex in a
+sidebar lists the overview, then only the agents running here (in Switchboard's own terminals), by what they
+need from you: Needs you (a question or an approval), Your turn (a reply you have not opened yet), Working, and Quiet
+(nothing waits for you). Opening an agent marks its reply as read, in this browser only. Each one shows its terminal
+live beside the sidebar, where you can type into it, with a Details tab, and it stays connected while you look at
+another. Sessions running elsewhere, and those quiet for over a day under Earlier, are on the overview: their
+"Details" offer "Continue in terminal" to resume them in a terminal here. "New agent" starts Claude Code or Codex in a
 folder inside your home folder and shows its terminal. Leaving an agent keeps it running; "End agent", in its
 terminal, ends it after you confirm. Ctrl+C in
 the window running Switchboard stops the server. A second start while one is running fails because the port is taken, and opens nothing.

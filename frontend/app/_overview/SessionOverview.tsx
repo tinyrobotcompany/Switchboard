@@ -9,6 +9,7 @@ import { EndAgent } from './EndAgent'
 import { NewAgent } from './NewAgent'
 import { loadOlderPage, olderRemaining as readOlderRemaining } from './older'
 import { SessionDetails } from './SessionDetails'
+import { useSeen } from './seen'
 import { SessionSidebar } from './SessionSidebar'
 import { loadTerminals, type OwnedTerminal } from './terminals'
 import type { SessionSnapshot } from './types'
@@ -170,7 +171,8 @@ export function OverviewView({
   // Folders Simon worked in recently: those of the sessions on screen, then those of the terminals.
   const recentProjects = [...new Set([...overview.groups.map((g) => g.path), ...terminals.map((t) => t.projectDirectory)])].filter(Boolean)
   const empty = overview.needsYou.length === 0 && overview.groups.length === 0
-  const sidebar = buildSidebar(overview, terminals)
+  const [seen, markSeen] = useSeen()
+  const sidebar = buildSidebar(overview, terminals, seen)
   // A session Switchboard runs opens its terminal (Simon's test of 2026-12-07, point 3); any other, its details.
   const terminalOf = new Map(terminals.flatMap((t) => (t.sessionId ? [[t.sessionId, t.id] as const] : [])))
   const action = (card: Card): CardAction => {
@@ -178,6 +180,13 @@ export function OverviewView({
     return terminal ? { label: 'Open terminal', run: () => onOpen(terminal) } : { label: 'Details', run: () => onDetails(card.id) }
   }
   const allCards = [...overview.needsYou, ...overview.groups.flatMap((g) => g.sessions), ...overview.earlier]
+  // The session on screen has been seen up to its latest activity: its reply is read (Simon, 2026-12-10).
+  const onScreen = selected !== null ? terminals.find((t) => t.id === selected)?.sessionId ?? null : details
+  const onScreenAt = onScreen === null ? 0 : allCards.find((c) => c.id === onScreen)?.lastActivityAt ?? 0
+  const running = terminals.flatMap((t) => (t.sessionId ? [t.sessionId] : [])).join('\n')
+  useEffect(() => {
+    if (onScreen !== null && onScreenAt > 0) markSeen(onScreen, onScreenAt, running.split('\n'))
+  }, [onScreen, onScreenAt, running, markSeen])
   const shownSession = details === null ? undefined : sessions.find((s) => s.id === details)
   const shownCard = details === null ? undefined : allCards.find((c) => c.id === details)
   // A terminal whose session is known can also show that session's details, while staying connected (Simon's test of
@@ -220,12 +229,10 @@ export function OverviewView({
       <div className="flex min-h-0 flex-1">
         <SessionSidebar
           sidebar={sidebar}
-          current={selected ?? details}
+          current={selected}
           onOverview={() => onOpen(null)}
-          onChoose={(item) => (item.terminalId ? onOpen(item.terminalId) : onDetails(item.id))}
-          olderRemaining={olderRemaining}
-          loadingOlder={loadingOlder}
-          onLoadOlder={onLoadOlder}
+          onChoose={(item) => onOpen(item.terminalId)}
+          needsYouCount={overview.needsYou.length}
         />
 
         <div className="min-w-0 flex-1 overflow-y-auto" hidden={selected !== null || details !== null}>
@@ -275,6 +282,22 @@ export function OverviewView({
                 </section>
               )
             })}
+
+            {(overview.earlier.length > 0 || olderRemaining > 0) && (
+              // Sessions quiet for over a day, newest first, and older ones on request (issue #72).
+              <section aria-labelledby="earlier" className="flex flex-col gap-3">
+                <h2 id="earlier" className="m-0 text-lg font-bold text-muted">Earlier</h2>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {overview.earlier.map((card) => <SessionCard key={card.id} card={card} action={action(card)} showProject />)}
+                </div>
+                {olderRemaining > 0 && (
+                  <button type="button" onClick={onLoadOlder} disabled={loadingOlder}
+                    className="self-start rounded-lg px-3 py-2 text-[13px] font-semibold text-accent hover:bg-raised disabled:opacity-50">
+                    {loadingOlder ? 'Loading…' : `Load older sessions (${olderRemaining} more)`}
+                  </button>
+                )}
+              </section>
+            )}
 
             {empty && status === 'live' && <p className="m-0 text-muted">No sessions in the last 24 hours.</p>}
           </main>
