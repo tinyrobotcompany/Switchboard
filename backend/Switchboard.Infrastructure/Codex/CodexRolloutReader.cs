@@ -35,12 +35,21 @@ public sealed partial class CodexRolloutReader
     private string? turnDirectory; // Where a command without a workdir runs.
     private GitLocation? location; // The repository the session is in.
     private LocationChanged? moved; // Set while a line is read, when its command moved the session.
+    private readonly CodexApprovals approvals;
+    private AttentionRaised? asks; // Set while a line is read, when its command waits for Simon's decision.
 
     public CodexRolloutReader(string sessionId, GitLocator? git = null)
+        : this(sessionId, git, approvals: null)
+    {
+    }
+
+    /// <summary>A reader that asks <paramref name="approvals"/> which commands wait for Simon (Simon's own rules when null).</summary>
+    public CodexRolloutReader(string sessionId, GitLocator? git, CodexApprovals? approvals)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         this.sessionId = sessionId;
         this.git = git ?? new GitLocator();
+        this.approvals = approvals ?? CodexApprovals.ForUser();
     }
 
     /// <summary>Reads one line of the rollout file.</summary>
@@ -62,10 +71,12 @@ public sealed partial class CodexRolloutReader
             var root = document.RootElement;
             var timestamp = TimestampOf(root);
             moved = null;
+            asks = null;
             var payload = PayloadOrReason(root);
-            return moved is { } location
-                ? [Event(line, timestamp, payload), Event(line, timestamp, location)]
-                : [Event(line, timestamp, payload)];
+            var events = new List<SessionEvent> { Event(line, timestamp, payload) };
+            if (moved is { } location) events.Add(Event(line, timestamp, location));
+            if (asks is { } request) events.Add(Event(line, timestamp, request)); // After the call, which clears attention.
+            return events;
         }
     }
 
@@ -156,6 +167,11 @@ public sealed partial class CodexRolloutReader
     private ToolCallStarted Command(JsonElement payload, string summary)
     {
         var started = ToolCallStarted(payload, summary);
+        if (approvals.Request(LineFields.Text(payload, "input", "The tool call") ?? LineFields.Text(payload, "arguments", "The tool call")) is { } request)
+        {
+            asks = new AttentionRaised(AttentionKind.PermissionPrompt, request);
+        }
+
         if (SafeCommandFolder(payload) is { } folder && git.Locate(folder) is { } repository
             && (location is null || repository.Repository == location.Repository)
             && (repository.WorkingTree != location?.WorkingTree || repository.Branch != location?.Branch))
