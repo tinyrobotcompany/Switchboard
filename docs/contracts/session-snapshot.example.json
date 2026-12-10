@@ -57,5 +57,6 @@
         "raw": "{\"line\":\"UnrecognisedLine\"}"
       }
     ]
-  }
+  },
+  "screenActivity": "Waiting for 1 dynamic workflow to finish"
 }

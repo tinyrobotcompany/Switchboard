@@ -33,6 +33,7 @@ A `SessionEvent` is an envelope around one payload:
 | `pullRequestOpened` (`number`, `url`) | Lists the PR once; URLs differing only in letter case or a trailing slash are the same PR. |
 | `ignoredLine` (`lineType`) | A known line type Switchboard does not use. Counted. |
 | `unrecognisedLine` (`reason`) | A line the reader could not interpret. Counted; the latest 50 are kept with their raw line. |
+| `screenRead` (`question`, `activity`) | What the screen of an agent Switchboard runs shows (ADR-0008), with no timestamp: it is not the agent's activity. A `question` (an approval dialog) is a `permissionPrompt` in `attention`, unless the log already says the session waits for something; `activity` ("Waiting for 1 dynamic workflow to finish") is `screenActivity` in the snapshot. Each is null when not shown. |
 
 Rules:
 

@@ -146,3 +146,9 @@ public sealed record UnrecognisedLine(string Reason) : EventPayload
 {
     public string Reason { get; } = Guard.Text(Reason, nameof(Reason));
 }
+
+/// <summary>
+/// What the agent's screen shows, read from it (ADR-0008): the approval it asks for, and what it shows it is doing
+/// ("Waiting for 1 dynamic workflow to finish"); each null when none is shown.
+/// </summary>
+public sealed record ScreenRead(string? Question, string? Activity) : EventPayload;

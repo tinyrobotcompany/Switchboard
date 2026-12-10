@@ -12,3 +12,4 @@ when Simon merges the pull request that adds it. Later changes supersede a recor
 | [0005](0005-approvals-stay-in-the-real-terminal.md) | Approvals stay in the real terminal | Accepted |
 | [0006](0006-dotnet-backend-and-nextjs-ui.md) | .NET 10 backend and a Next.js UI served as a static export | Accepted |
 | [0007](0007-mac-packages-built-and-checked-on-linux.md) | Mac packages built and checked on Linux, with no Mac in the release pipeline | Accepted |
+| [0008](0008-agent-state-read-from-its-screen.md) | What an agent is doing right now is read from its screen | Accepted |

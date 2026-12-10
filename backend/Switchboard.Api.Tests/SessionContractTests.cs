@@ -28,6 +28,7 @@ public sealed class SessionContractTests
         Ev(new IgnoredLine("file-history-snapshot"), 8),
         Ev(new UnrecognisedLine("unknown type new-thing"), 9),
         Ev(new AttentionRaised(AttentionKind.PermissionPrompt, "Bash: gh pr create"), 9),
+        new("session-1", null, null, "screen", new ScreenRead(null, "Waiting for 1 dynamic workflow to finish")),
     ];
 
     private static SessionEvent Ev(EventPayload payload, int second, string? agent = null) =>

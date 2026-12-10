@@ -41,7 +41,21 @@ public sealed class Session : Activity
     /// <see cref="Attention"/>, so it can be shown, but it does not need Simon (his decision of 2026-12-04).
     /// </summary>
     public bool NeedsAttention =>
-        Attention is { Kind: not AttentionKind.Finished } || agents.Any(a => a.Attention is { Kind: not AttentionKind.Finished });
+        Waiting is { Kind: not AttentionKind.Finished } || agents.Any(a => a.Attention is { Kind: not AttentionKind.Finished });
+
+    /// <summary>The approval the agent's screen shows (ADR-0008), or null.</summary>
+    public string? ScreenPrompt { get; private set; }
+
+    /// <summary>What the agent's screen shows it is doing (ADR-0008), background work included, or null.</summary>
+    public string? ScreenActivity { get; private set; }
+
+    /// <summary>
+    /// What the session waits for: what its log says it waits for, else an approval on its screen, else its log's last
+    /// word. Codex logs no approval, so its screen is the only sure sign of one (Simon, 2026-12-10).
+    /// </summary>
+    private Attention? Waiting => Attention is { Kind: not AttentionKind.Finished } || ScreenPrompt is null
+        ? Attention
+        : new Attention(AttentionKind.PermissionPrompt, ScreenPrompt);
 
     public void Apply(SessionEvent e)
     {
@@ -49,6 +63,13 @@ public sealed class Session : Activity
         if (e.SessionId != Id)
         {
             throw new ArgumentException($"Event for session {e.SessionId} applied to session {Id}.", nameof(e));
+        }
+
+        if (e.Payload is ScreenRead screen)
+        {
+            ScreenPrompt = screen.Question; // Read from the screen, not done by the agent: no activity.
+            ScreenActivity = screen.Activity;
+            return;
         }
 
         Touch(e.Timestamp);
@@ -146,7 +167,8 @@ public sealed class Session : Activity
 
     public SessionSnapshot ToSnapshot() => new(
         Id, Kind, Title, ProjectDirectory, WorktreePath, GitBranch, Model, StartedAt, LastActivityAt, Tokens,
-        TotalTokens, CurrentTool, LastMessage, Attention, NeedsAttention,
+        TotalTokens, CurrentTool, LastMessage, Waiting, NeedsAttention,
         [.. agents.Select(a => a.ToSnapshot())], [.. reports], [.. pullRequests],
-        new DiagnosticsSnapshot(Diagnostics.Ignored, Diagnostics.Unrecognised, Diagnostics.RecentUnrecognised));
+        new DiagnosticsSnapshot(Diagnostics.Ignored, Diagnostics.Unrecognised, Diagnostics.RecentUnrecognised),
+        ScreenActivity);
 }
