@@ -201,21 +201,21 @@ export interface Sidebar {
   /** It stopped (finished, interrupted or silent) and waits for his next message, read or not. */
   yourTurn: SidebarItem[]
   working: SidebarItem[]
-  /** Idle: nothing for over an hour, or never given a first message. */
-  quiet: SidebarItem[]
+  /** Idle: nothing for over ten minutes, or never given a first message (Simon, 2026-12-10). */
+  idle: SidebarItem[]
 }
 
 /** When Simon last looked at each session, by session id: the activity time it had then. */
 export type Seen = Record<string, number>
 
-/** How long a stopped agent waits as Your turn before it counts as idle (Simon, 2026-12-10). */
-const YourTurnMs = 60 * 60 * 1000
+/** How long a stopped agent waits as Your turn before it counts as idle (Simon, 2026-12-10: ten minutes). */
+const YourTurnMs = 10 * 60 * 1000
 
 const agentNames: Record<OwnedTerminal['agent'], string> = { claudeCode: 'Claude Code', codex: 'Codex' }
 
 export function buildSidebar(overview: Overview, terminals: OwnedTerminal[], seen: Seen, now: Date): Sidebar {
   const cards = new Map([...overview.needsYou, ...overview.groups.flatMap((g) => g.sessions), ...overview.earlier].map((c) => [c.id, c]))
-  const sidebar: Sidebar = { needsYou: [], yourTurn: [], working: [], quiet: [] }
+  const sidebar: Sidebar = { needsYou: [], yourTurn: [], working: [], idle: [] }
   for (const terminal of terminals) {
     const card = terminal.sessionId ? cards.get(terminal.sessionId) : undefined
     if (!card) {
@@ -229,7 +229,7 @@ export function buildSidebar(overview: Overview, terminals: OwnedTerminal[], see
     const stopped = card.state === 'finished' || (card.state === 'idle' && card.lastMessage !== '')
     const recent = card.lastActivityAt > 0 && now.getTime() - card.lastActivityAt <= YourTurnMs
     const section = card.state === 'needsYou' ? 'needsYou' : card.state === 'working' ? 'working'
-      : stopped && recent ? 'yourTurn' : 'quiet'
+      : stopped && recent ? 'yourTurn' : 'idle'
     const label = section === 'needsYou' ? card.attentionDetail ?? card.stateLabel
       : section === 'working' ? card.activity
         : reply || card.stateLabel

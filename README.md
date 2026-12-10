@@ -103,7 +103,7 @@ foreground on `http://127.0.0.1:4820`. Once the server is listening and has writ
 token to `~/.switchboard/token`, Chrome opens the start-up link, which signs the page in. The
 sidebar lists the overview, then only the agents running here (in Switchboard's own terminals), by what they
 need from you, read first from what each agent's screen shows (ADR-0008): Needs you (a question or an approval), Your turn (it stopped, finished or was interrupted, and waits
-for your next message; a dot marks a reply you have not opened yet), Working, and Quiet (nothing for over an hour, or
+for your next message; a dot marks a reply you have not opened yet), Working, and Idle (nothing for over ten minutes, or
 never given a first message). Opening an agent marks its reply as read, in this browser only. Each one shows its terminal
 live beside the sidebar, where you can type into it, with a Details tab, and it stays connected while you look at
 another. Sessions running elsewhere, and those quiet for over a day under Earlier, are on the overview: their

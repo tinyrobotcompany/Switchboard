@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { AgentBadge, StateMark } from './Cards'
 import type { Sidebar, SidebarItem } from './overview'
 
@@ -22,22 +23,42 @@ export function SessionSidebar({ sidebar, current, overviewShown = current === n
   // shrink-0: in a list longer than the panel, the column would otherwise squeeze each line and clip its second line.
   const row = 'relative flex w-full shrink-0 items-start gap-2 overflow-hidden rounded-lg px-2.5 text-left'
   const empty = sections.every(({ need }) => sidebar[need].length === 0)
+  // The line on screen is highlighted when chosen; a click anywhere else takes the highlight away, and the line shows its
+  // section's colour again, while its terminal stays on screen (Simon, 2026-12-10).
+  const [highlighted, setHighlighted] = useState(current)
+  const [shownFor, setShownFor] = useState(current)
+  if (current !== shownFor) {
+    setShownFor(current) // Another agent on screen is highlighted afresh: state that follows a prop, set during render.
+    setHighlighted(current)
+  }
+  useEffect(() => {
+    const away = (event: PointerEvent) => {
+      const line = event.target instanceof Element ? event.target.closest('[data-terminal]') : null
+      if (line?.getAttribute('data-terminal') !== current) setHighlighted(null)
+    }
+    document.addEventListener('pointerdown', away, true)
+    return () => document.removeEventListener('pointerdown', away, true)
+  }, [current])
 
   const line = (item: SidebarItem, need: Need) => {
-    const isCurrent = item.terminalId === current
+    const isCurrent = item.terminalId === current && highlighted === current
     const word = needWords(item)[need]
     const wordId = `need-${item.terminalId}`
     return (
       <button
         key={item.terminalId}
         type="button"
-        aria-current={isCurrent ? 'page' : undefined}
+        aria-current={item.terminalId === current ? 'page' : undefined}
+        data-terminal={item.terminalId}
         aria-label={`${item.agent} in ${item.name}`}
         aria-describedby={wordId}
         data-current={isCurrent ? 'true' : undefined}
         data-need={need}
-        onClick={() => onChoose(item)}
-        className={`${row} ${need === 'quiet' ? 'py-1.5' : 'py-2'} ${isCurrent ? 'bg-accent text-bg' : looks[need]}`}
+        onClick={() => {
+          setHighlighted(item.terminalId)
+          onChoose(item)
+        }}
+        className={`${row} ${need === 'idle' ? 'py-1.5' : 'py-2'} ${isCurrent ? 'bg-accent text-bg' : looks[need]}`}
       >
         <span className="flex h-5 w-[18px] shrink-0 items-center justify-center">
           {(need === 'needsYou' || need === 'working') && <StateMark state={item.state} />}
@@ -99,23 +120,23 @@ const sections: { need: Need; title: string; colour: string }[] = [
   { need: 'needsYou', title: 'Needs you', colour: 'text-attn' },
   { need: 'yourTurn', title: 'Your turn', colour: 'text-ok' },
   { need: 'working', title: 'Working', colour: 'text-working' },
-  { need: 'quiet', title: 'Quiet', colour: 'text-muted' },
+  { need: 'idle', title: 'Idle', colour: 'text-muted' },
 ]
 
-/** Amber waits for an answer, green for his next message (a dot if its reply is unread), blue works; a quiet line is plain. */
+/** Amber waits for an answer, green for his next message (a dot if its reply is unread), blue works; an idle line is plain. */
 const looks: Record<Need, string> = {
   needsYou: 'bg-attn-tint shadow-[inset_4px_0_0_var(--attn)] hover:bg-attn/20',
   yourTurn: 'bg-ok/10 shadow-[inset_4px_0_0_var(--ok)] hover:bg-ok/20',
   working: 'bg-working/15 shadow-[inset_4px_0_0_var(--working)] hover:bg-working/25',
-  quiet: 'hover:bg-raised',
+  idle: 'hover:bg-raised',
 }
-const names: Record<Need, string> = { needsYou: 'font-bold text-text', yourTurn: 'font-semibold text-text', working: 'font-semibold text-text', quiet: 'font-medium text-muted' }
-const wordColours: Record<Need, string> = { needsYou: 'font-semibold text-attn', yourTurn: 'font-semibold text-ok', working: '', quiet: '' }
+const names: Record<Need, string> = { needsYou: 'font-bold text-text', yourTurn: 'font-semibold text-text', working: 'font-semibold text-text', idle: 'font-medium text-muted' }
+const wordColours: Record<Need, string> = { needsYou: 'font-semibold text-attn', yourTurn: 'font-semibold text-ok', working: '', idle: '' }
 
 /** What each line needs from Simon, in words as well as colour (WCAG 1.4.1). */
 const needWords = (item: SidebarItem): Record<Need, string> => ({
   needsYou: `Needs you · ${item.age}`,
   yourTurn: `${item.unread ? 'New reply' : 'Your turn'} · ${item.age}`,
   working: 'Working',
-  quiet: `Quiet · ${item.age}`,
+  idle: `Idle · ${item.age}`,
 })
