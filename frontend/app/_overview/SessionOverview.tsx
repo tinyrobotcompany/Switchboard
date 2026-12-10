@@ -183,10 +183,9 @@ export function OverviewView({
   // The session on screen has been seen up to its latest activity: its reply is read (Simon, 2026-12-10).
   const onScreen = selected !== null ? terminals.find((t) => t.id === selected)?.sessionId ?? null : details
   const onScreenAt = onScreen === null ? 0 : allCards.find((c) => c.id === onScreen)?.lastActivityAt ?? 0
-  const running = terminals.flatMap((t) => (t.sessionId ? [t.sessionId] : [])).join('\n')
   useEffect(() => {
-    if (onScreen !== null && onScreenAt > 0) markSeen(onScreen, onScreenAt, running.split('\n'))
-  }, [onScreen, onScreenAt, running, markSeen])
+    if (onScreen !== null && onScreenAt > 0) markSeen(onScreen, onScreenAt)
+  }, [onScreen, onScreenAt, markSeen])
   const shownSession = details === null ? undefined : sessions.find((s) => s.id === details)
   const shownCard = details === null ? undefined : allCards.find((c) => c.id === details)
   // A terminal whose session is known can also show that session's details, while staying connected (Simon's test of
