@@ -65,3 +65,15 @@ async function reason(response: Response): Promise<string> {
   }
   return `Switchboard refused the request (${response.status}).`
 }
+
+/** The folders inside the home folder that complete what is typed, as Tab does in a shell (Simon, 2026-12-10). */
+export async function completeFolder(path: string): Promise<string[]> {
+  try {
+    const response = await fetch(`/api/folders?path=${encodeURIComponent(path)}`, { credentials: 'same-origin' })
+    if (!response.ok) return []
+    const body = (await response.json()) as { folders?: unknown }
+    return Array.isArray(body.folders) ? body.folders.filter((f): f is string => typeof f === 'string') : []
+  } catch {
+    return [] // Not reachable: nothing to complete.
+  }
+}

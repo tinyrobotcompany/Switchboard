@@ -36,6 +36,10 @@ Both need the session cookie and Switchboard's own `Origin` (ADR-0004).
   for a session Switchboard does not show, 400 when its folder is outside the home folder, and 500 for a failed start.
 - `DELETE /api/terminals/<id>` stops the agent and its terminal (PRD CTL-03): 204, or 404 for an id
   Switchboard did not start, or 500 with `{"error":"…"}`. The page asks Simon before sending it.
+- `GET /api/folders?path=<typed>` (session cookie required) answers `{"folders":[…]}`: the folders that complete
+  what is typed, as Tab does in a shell (Simon, 2026-12-10). They are those inside the folder typed so far whose name
+  starts with the last part typed, in any letter case, at most 100, sorted; hidden ones only when the last part starts
+  with a dot. Nothing outside the home folder, and nothing for a path that is not absolute: an empty list.
 - Every tmux call ends after 10 seconds, so a hung tmux gives an error instead of a request that never ends.
 
 ## Opening

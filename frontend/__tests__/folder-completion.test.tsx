@@ -1,0 +1,85 @@
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { OverviewView } from '../app/_overview/SessionOverview'
+import { buildOverview } from '../app/_overview/overview'
+
+// Simon, 2026-12-10: Tab in the project folder of New agent must complete the folder, as in a shell.
+function openDialog(folders: Record<string, string[]>) {
+  const fetchMock = vi.fn((url: string) => {
+    const typed = decodeURIComponent(new URL(url, 'http://127.0.0.1').searchParams.get('path') ?? '')
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ folders: folders[typed] ?? [] }) })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  render(<OverviewView overview={buildOverview([], new Date())} status="live" />)
+  fireEvent.click(screen.getByRole('button', { name: 'New agent' }))
+  const dialog = screen.getByRole('dialog', { name: 'New agent' })
+  const field = within(dialog).getByRole('textbox', { name: 'Project folder' }) as HTMLInputElement
+  field.focus()
+  const type = (text: string) => fireEvent.change(field, { target: { value: text } })
+  const tab = () => fireEvent.keyDown(field, { key: 'Tab' })
+  return { dialog, field, type, tab, fetchMock }
+}
+
+describe('Tab completes the project folder', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  test('one match completes the folder and adds a slash, to go on typing', async () => {
+    const { field, type, tab } = openDialog({ '/Users/simon/Projects/Wea': ['/Users/simon/Projects/Weather_Station'] })
+    type('/Users/simon/Projects/Wea')
+
+    tab()
+
+    await waitFor(() => expect(field.value).toBe('/Users/simon/Projects/Weather_Station/'))
+    expect(document.activeElement).toBe(field) // Still typing in the folder.
+  })
+
+  test('several matches complete their shared part and are listed to choose from', async () => {
+    const { dialog, field, type, tab } = openDialog({
+      '/Users/simon/Projects/s': ['/Users/simon/Projects/skills', '/Users/simon/Projects/skills-validation'],
+    })
+    type('/Users/simon/Projects/s')
+
+    tab()
+
+    await waitFor(() => expect(field.value).toBe('/Users/simon/Projects/skills'))
+    const matches = within(dialog).getByRole('list', { name: 'Matching folders' })
+    fireEvent.click(within(matches).getByRole('button', { name: '/Users/simon/Projects/skills-validation' }))
+    expect(field.value).toBe('/Users/simon/Projects/skills-validation/')
+  })
+
+  test('with nothing to complete, Tab moves on as usual and the field keeps what was typed', async () => {
+    const { dialog, field, type, tab } = openDialog({})
+    type('/Users/simon/Nothing')
+
+    tab()
+
+    await waitFor(() => expect(document.activeElement).not.toBe(field))
+    expect(field.value).toBe('/Users/simon/Nothing')
+    expect(within(dialog).queryByRole('list', { name: 'Matching folders' })).toBeNull()
+  })
+
+  test('an empty field, or Shift+Tab, never asks: focus moves as usual', () => {
+    const { field, fetchMock } = openDialog({})
+
+    expect(fireEvent.keyDown(field, { key: 'Tab' })).toBe(true) // Not prevented.
+    fireEvent.change(field, { target: { value: '/Users/simon/x' } })
+    expect(fireEvent.keyDown(field, { key: 'Tab', shiftKey: true })).toBe(true)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  test('a completed folder starts without its end slash', async () => {
+    const { dialog, field, type, tab, fetchMock } = openDialog({ '/Users/simon/Projects/Wea': ['/Users/simon/Projects/Weather_Station'] })
+    type('/Users/simon/Projects/Wea')
+    tab()
+    await waitFor(() => expect(field.value).toBe('/Users/simon/Projects/Weather_Station/'))
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Start' }))
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/terminals')).toBe(true))
+    const post = fetchMock.mock.calls.find(([url]) => url === '/api/terminals') as unknown as [string, RequestInit]
+    expect(JSON.parse(post[1].body as string)).toEqual({ agent: 'claudeCode', projectDirectory: '/Users/simon/Projects/Weather_Station' })
+  })
+})

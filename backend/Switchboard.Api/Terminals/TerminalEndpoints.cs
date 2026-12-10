@@ -35,6 +35,9 @@ public static class TerminalEndpoints
                     session, terminal.Id, error.Message));
             return TypedResults.Json(listed, SessionContract.JsonOptions);
         });
+        // Tab completion of the project folder in New agent (Simon, 2026-12-10).
+        app.MapGet("/api/folders", (string? path, IOptions<LocalServerOptions> options) =>
+            TypedResults.Json(new { folders = ProjectFolder.Completions(options.Value.HomeDirectory, path ?? "") }, SessionContract.JsonOptions));
         app.MapPost("/api/terminals", StartAsync);
         app.MapDelete("/api/terminals/{id}", StopAsync);
         app.Map("/api/terminals/{id}/socket", (HttpContext context, string id, ITerminalHost terminals) => TerminalSocket.RunAsync(context, id, terminals));
