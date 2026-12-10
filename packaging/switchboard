@@ -18,10 +18,23 @@ fi
 # Automatic update at start (Simon, 2026-12-09; ADR-0004): running switchboard is all a Homebrew user does. Before the
 # server starts, ask GitHub for the latest release (the same single request as the update notice: the installed version
 # as User-Agent, nothing else). Only when it is newer, fetch Homebrew's recipes and upgrade, then start the new release.
-# Offline, an unreadable answer or a failed upgrade starts the installed release. tmux is never replaced under running
-# agents: a tmux client and server of different versions may not talk to each other.
+# Offline, an unreadable answer or a failed upgrade starts the installed release. An outdated tmux never blocks an update
+# (Simon, 2026-12-09): Homebrew upgrades it too, and the running agents' tmux server keeps running. tmux's client/server
+# protocol (PROTOCOL_VERSION 8) has not changed from 3.3a to 3.8a, so the new tmux still reaches that server; if a
+# future one cannot, the start says so plainly.
 is_newer() { # is_newer <a> <b>: a is a later x.y.z than b.
   [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" = "$1" ]
+}
+# After any upgrade attempt (Homebrew upgrades an outdated tmux first, even when Switchboard's own upgrade then fails):
+# only a server still running but unreachable is reported; one that ended during the update is not. The recovery cannot
+# use the new tmux, which just failed to reach it: it names that server's own process, and only while it is still the
+# very server seen before the upgrade (same start time and command), never an id reused meanwhile.
+warn_if_agents_unreachable() {
+  if [ -n "$identity" ] && ! tmux -L switchboard list-sessions >/dev/null 2>&1 \
+    && [ "$(ps -o lstart=,command= -p "$server" 2>/dev/null || true)" = "$identity" ]; then
+    echo "The new tmux cannot reach the tmux server your agents run on. They keep running there, out of Switchboard's sight." >&2
+    echo "To end them: kill $server. Then continue each one from Switchboard's page: their logs remain." >&2
+  fi
 }
 auto_update() {
   installed="$(cat "$home/share/switchboard/VERSION")"
@@ -34,14 +47,19 @@ auto_update() {
     echo "Switchboard could not install $latest: Homebrew could not refresh its recipes. Starting $installed." >&2
     return 0
   fi
-  if brew outdated --quiet 2>/dev/null | grep -qx tmux && tmux -L switchboard list-sessions >/dev/null 2>&1; then
-    echo "Not updating: it would also upgrade tmux while agents run. Starting $installed; end your agents, then run switchboard again." >&2
-    return 0
-  fi
+  # The agents' tmux server, read while the installed tmux can still reach it: its process id.
+  # Its identity (start time and command) is kept too, to name it later only if it is still that very process.
+  # A server that ends just as it is read counts as none: reading it never stops the start.
+  server=""
+  if tmux -L switchboard list-sessions >/dev/null 2>&1; then server="$(tmux -L switchboard display -p '#{pid}' 2>/dev/null || true)"; fi
+  case "$server" in *[!0-9]* | "" | 0 | 1) server="" ;; esac
+  identity=""; [ -z "$server" ] || identity="$(ps -o lstart=,command= -p "$server" 2>/dev/null || true)"
   if ! brew upgrade switchboard >&2; then
+    warn_if_agents_unreachable
     echo "Switchboard could not install $latest. Starting $installed." >&2
     return 0
   fi
+  warn_if_agents_unreachable
   # GitHub has a release a few minutes before Homebrew's recipe does: Homebrew then installs nothing and still succeeds.
   now="$(cat "$(brew --prefix switchboard)/libexec/share/switchboard/VERSION" 2>/dev/null || true)"
   if [ "$now" != "$latest" ]; then
