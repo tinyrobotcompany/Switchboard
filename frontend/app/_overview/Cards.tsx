@@ -53,7 +53,8 @@ export function NeedsYouCard({ card, action }: { card: Card; action?: CardAction
   )
 }
 
-export function SessionCard({ card, action }: { card: Card; action?: CardAction }) {
+/** `showProject`: in a list mixing projects, such as Earlier, the card names its own. */
+export function SessionCard({ card, action, showProject = false }: { card: Card; action?: CardAction; showProject?: boolean }) {
   return (
     <article className="relative flex flex-col gap-2.5 overflow-hidden rounded-xl border border-line bg-surface px-[18px] py-4">
       {card.state === 'working' && (
@@ -62,6 +63,7 @@ export function SessionCard({ card, action }: { card: Card; action?: CardAction 
       )}
       <div className="flex flex-wrap items-center gap-2">
         <AgentBadge agent={card.agent} />
+        {showProject && <span className="font-semibold">{card.project}</span>}
         <span className="font-mono text-xs text-muted">{card.branch}</span>
       </div>
       <div className="flex items-center gap-2 font-semibold">

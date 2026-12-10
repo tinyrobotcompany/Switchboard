@@ -1,131 +1,122 @@
 import { AgentBadge, StateMark } from './Cards'
 import type { Sidebar, SidebarItem } from './overview'
 
+type Need = keyof Sidebar
+
 /**
- * The session sidebar (Simon's review, point 6): the overview, then every session: the agents working now first, then
- * those that need Simon, then those Switchboard runs, then the rest by project (Simon, 2026-12-09: "way more stronger"). A session Switchboard runs opens its live terminal; any other opens
- * its details. Each choice is one click away.
+ * The session sidebar: the overview, then the agents Switchboard runs, by what they need from Simon, most urgent first
+ * (Simon, 2026-12-10: "really unclear which sessions I am actively working on"). Agents running elsewhere stay on the
+ * overview. Each line opens its agent's terminal in one click.
  */
-export function SessionSidebar({ sidebar, current, onOverview, onChoose, olderRemaining = 0, loadingOlder = false, onLoadOlder = () => {} }: {
+export function SessionSidebar({ sidebar, current, overviewShown = current === null, onOverview, onChoose, needsYouCount = sidebar.needsYou.length }: {
   sidebar: Sidebar
-  /** The terminal or session shown, or null for the overview. */
+  /** The terminal shown, or null. */
   current: string | null
+  /** Whether the overview is on screen: not while a terminal or a session's details are (Codex review of #129). */
+  overviewShown?: boolean
   onOverview: () => void
   onChoose: (item: SidebarItem) => void
-  /** Sessions older than the server's start-up window not loaded yet (issue #72). */
-  olderRemaining?: number
-  loadingOlder?: boolean
-  onLoadOlder?: () => void
+  /** Every session waiting for Simon, those running elsewhere included: the overview shows them all. */
+  needsYouCount?: number
 }) {
-  const needsYou = sidebar.needsYou.length
-  // The line shown in the main panel is solid accent with dark text, which nothing else in the panel looks like; a
-  // working line is tinted blue with a light running along it; an idle line is plain (Simon, 2026-12-09).
   // shrink-0: in a list longer than the panel, the column would otherwise squeeze each line and clip its second line.
-  const row = 'relative flex w-full shrink-0 items-start gap-2 overflow-hidden rounded-lg px-2.5 py-2 text-left'
-  const look = (isCurrent: boolean, working: boolean) =>
-    isCurrent ? 'bg-accent text-bg' : working ? 'bg-working/15 shadow-[inset_4px_0_0_var(--working)] hover:bg-working/25' : 'hover:bg-raised'
-  const choose = (item: SidebarItem, label: string) => {
-    const isCurrent = current !== null && (item.terminalId ?? item.id) === current
-    const working = item.state === 'working'
-    const word = activityWord(item)
-    const wordId = `activity-${item.id}`
-    const quiet = isCurrent ? 'text-bg/80' : 'text-muted'
+  const row = 'relative flex w-full shrink-0 items-start gap-2 overflow-hidden rounded-lg px-2.5 text-left'
+  const empty = sections.every(({ need }) => sidebar[need].length === 0)
+
+  const line = (item: SidebarItem, need: Need) => {
+    const isCurrent = item.terminalId === current
+    const word = needWords(item)[need]
+    const wordId = `need-${item.terminalId}`
     return (
       <button
-        key={item.id}
+        key={item.terminalId}
         type="button"
         aria-current={isCurrent ? 'page' : undefined}
-        aria-label={label}
-        aria-describedby={word ? wordId : undefined}
+        aria-label={`${item.agent} in ${item.name}`}
+        aria-describedby={wordId}
         data-current={isCurrent ? 'true' : undefined}
-        data-open={item.open ? 'true' : 'false'}
-        data-working={working ? 'true' : undefined}
+        data-need={need}
         onClick={() => onChoose(item)}
-        className={`${row} ${look(isCurrent, working)}`}
+        className={`${row} ${need === 'quiet' ? 'py-1.5' : 'py-2'} ${isCurrent ? 'bg-accent text-bg' : looks[need]}`}
       >
-        {/* Only working and waiting have a mark: a tick on finished turns read as a second, different signal. */}
         <span className="flex h-5 w-[18px] shrink-0 items-center justify-center">
-          {(working || item.state === 'needsYou') && <StateMark state={item.state} />}
+          {(need === 'needsYou' || need === 'working') && <StateMark state={item.state} />}
+          {need === 'yourTurn' && <span data-mark="new-reply" aria-hidden="true" className="size-2.5 rounded-full bg-ok" />}
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex h-5 min-w-0 items-center gap-1.5">
-            <span className={`min-w-0 truncate leading-5 ${isCurrent ? 'font-bold' : item.open ? 'font-semibold text-text' : 'font-medium text-muted'}`}>{item.name}</span>
+            <span className={`min-w-0 truncate leading-5 ${isCurrent ? 'font-bold' : names[need]}`}>{item.name}</span>
             <AgentBadge agent={item.agent} compact />
-            {item.terminalId && (
-              <svg role="img" aria-label="Runs in Switchboard" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 ${isCurrent ? '' : 'text-accent'}`}>
-                <path d="M4 7l5 5-5 5" /><path d="M12 18h8" />
-              </svg>
-            )}
-            {word === 'Working' && (
-              // Its section's heading, the tint, the bar and the spinner already show it: the word is for screen readers.
-              <span id={wordId} className="sr-only">Working</span>
-            )}
           </span>
-          <span className={`flex min-w-0 gap-2 text-[12px] leading-4 ${quiet}`}>
+          <span className={`flex min-w-0 gap-2 text-[12px] leading-4 ${isCurrent ? 'text-bg/80' : 'text-muted'}`}>
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
-            {word === 'Idle'
-              ? <span id={wordId} className="shrink-0">Idle · {item.age}</span>
-              : <span className="shrink-0">{item.age}</span>}
+            {need === 'working'
+              // The heading, the tint, the spinner and the light already say it: the word is for screen readers.
+              ? <span id={wordId} className="sr-only">{word}</span>
+              : <span id={wordId} className={`shrink-0 ${isCurrent ? '' : wordColours[need]}`}>{word}</span>}
           </span>
         </span>
-        {working && (
+        {need === 'working' && (
           <span data-motion="sweep" aria-hidden="true"
             className="absolute inset-x-0 bottom-0 h-0.5 bg-[linear-gradient(90deg,transparent_35%,var(--working)_50%,transparent_65%)] bg-size-[250%_100%] motion-safe:animate-sweep motion-reduce:hidden" />
         )}
       </button>
     )
   }
-  const heading = (text: string, colour = 'text-muted') => (
-    <h2 className={`m-0 mt-4 mb-1 px-2.5 text-[11px] font-bold uppercase tracking-[0.07em] ${colour}`}>{text}</h2>
-  )
 
   return (
     <nav aria-label="Sessions" className="flex w-72 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-line bg-surface px-2.5 py-3 text-[13px]">
-      <button type="button" aria-current={current === null ? 'page' : undefined} onClick={onOverview}
-        className={`${row} ${look(current === null, false)} items-center font-semibold`}>
+      <button type="button" aria-current={overviewShown ? 'page' : undefined} onClick={onOverview}
+        className={`${row} py-2 ${overviewShown ? 'bg-accent text-bg' : 'hover:bg-raised'} items-center font-semibold`}>
         <span className="flex-1">Overview</span>
-        {needsYou > 0 && (
+        {needsYouCount > 0 && (
           <>
-            <span className="sr-only">, {needsYou} needs you</span>
-            <span className="rounded-md bg-attn-tint px-1.5 text-xs font-bold text-attn" aria-hidden="true">{needsYou}</span>
+            <span className="sr-only">, {needsYouCount} needs you</span>
+            <span className="rounded-md bg-attn-tint px-1.5 text-xs font-bold text-attn" aria-hidden="true">{needsYouCount}</span>
           </>
         )}
       </button>
 
-      {sidebar.working.length > 0 && heading(`Working · ${sidebar.working.length}`, 'text-working')}
-      {sidebar.working.map((item) => choose(item, `${item.agent} in ${item.name}`))}
-
-      {needsYou > 0 && heading('Needs you', 'text-attn')}
-      {sidebar.needsYou.map((item) => choose(item, `${item.agent} in ${item.name}`))}
-
-      {sidebar.inSwitchboard.length > 0 && heading('Running here')}
-      {sidebar.inSwitchboard.map((item) => choose(item, `${item.agent} in ${item.name}`))}
-
-      {sidebar.projects.map((group) => (
-        <div key={group.path} className="flex flex-col gap-0.5">
-          {heading(group.project)}
-          {group.items.map((item) => choose(item, `${item.agent} on ${item.name} in ${group.project}`))}
-        </div>
+      {sections.map(({ need, title, colour }) => sidebar[need].length > 0 && (
+        <section key={need} aria-label={title} className="flex flex-col gap-0.5">
+          <h2 className={`m-0 mt-4 mb-1 px-2.5 text-[11px] font-bold uppercase tracking-[0.07em] ${colour}`}>
+            {title} · {sidebar[need].length}
+          </h2>
+          {sidebar[need].map((item) => line(item, need))}
+        </section>
       ))}
 
-      {(sidebar.earlier.length > 0 || olderRemaining > 0) && heading('Earlier')}
-      {sidebar.earlier.map((item) => choose(item, `${item.agent} in ${item.name}`))}
-      {olderRemaining > 0 && (
-        <button type="button" onClick={onLoadOlder} disabled={loadingOlder}
-          className="mt-1 shrink-0 rounded-lg px-2.5 py-2 text-left text-[12px] font-semibold text-accent hover:bg-raised disabled:opacity-50">
-          {loadingOlder ? 'Loading…' : `Load older sessions (${olderRemaining} more)`}
-        </button>
+      {empty && (
+        <p className="m-0 mt-4 px-2.5 text-[12px] leading-5 text-muted">
+          No agent runs in Switchboard. Start one with New agent; the overview shows those running elsewhere.
+        </p>
       )}
     </nav>
   )
 }
 
-/**
- * Whether an open agent is working or idle, said in words rather than by colour alone (WCAG 1.4.1; Simon, 2026-12-09).
- * A session waiting for Simon has its own section and mark; a closed one says nothing.
- */
-function activityWord(item: SidebarItem): 'Working' | 'Idle' | null {
-  if (!item.open || item.state === 'needsYou') return null
-  return item.state === 'working' ? 'Working' : 'Idle'
-}
+const sections: { need: Need; title: string; colour: string }[] = [
+  { need: 'needsYou', title: 'Needs you', colour: 'text-attn' },
+  { need: 'yourTurn', title: 'Your turn', colour: 'text-ok' },
+  { need: 'working', title: 'Working', colour: 'text-working' },
+  { need: 'quiet', title: 'Quiet', colour: 'text-muted' },
+]
 
+/** Amber waits for an answer, green for him to read a reply, blue works; a quiet line is plain. */
+const looks: Record<Need, string> = {
+  needsYou: 'bg-attn-tint shadow-[inset_4px_0_0_var(--attn)] hover:bg-attn/20',
+  yourTurn: 'bg-ok/10 shadow-[inset_4px_0_0_var(--ok)] hover:bg-ok/20',
+  working: 'bg-working/15 shadow-[inset_4px_0_0_var(--working)] hover:bg-working/25',
+  quiet: 'hover:bg-raised',
+}
+const names: Record<Need, string> = { needsYou: 'font-bold text-text', yourTurn: 'font-bold text-text', working: 'font-semibold text-text', quiet: 'font-medium text-muted' }
+const wordColours: Record<Need, string> = { needsYou: 'font-semibold text-attn', yourTurn: 'font-semibold text-ok', working: '', quiet: '' }
+
+/** What each line needs from Simon, in words as well as colour (WCAG 1.4.1). */
+const needWords = (item: SidebarItem): Record<Need, string> => ({
+  needsYou: `Needs you · ${item.age}`,
+  yourTurn: `New reply · ${item.age}`,
+  working: 'Working',
+  // Seen, or stopped without a reply.
+  quiet: `${item.state === 'finished' ? 'Read' : 'Quiet'} · ${item.age}`,
+})

@@ -228,25 +228,49 @@ describe('the overview page', () => {
     expect(within(elsewhere).queryByRole('button', { name: 'Open terminal' })).toBeNull() // Runs outside Switchboard.
   })
 
-  test('the sidebar lists every session once: needing you, run by Switchboard, then by project', () => {
+  test('the sidebar lists only the agents Switchboard runs, by what they need from Simon (Simon, 2026-12-10)', () => {
     const terminals = [{ id: 't1', agent: 'claudeCode' as const, projectDirectory: '/p/Weather_Station', startedAt: '2026-12-04T11:00:00Z', sessionId: 'w' }]
     render(<OverviewView overview={buildOverview(sessions, now)} status="live" terminals={terminals} />)
 
     const sidebar = screen.getByRole('navigation', { name: 'Sessions' })
-    expect(within(sidebar).getByRole('heading', { name: 'Needs you' })).toBeDefined()
-    expect(within(sidebar).getByRole('button', { name: 'Codex in Voxa' })).toBeDefined()
-    expect(within(sidebar).getByRole('heading', { name: 'Working · 1' })).toBeDefined() // It works, so it is listed first.
+    expect(within(sidebar).getAllByRole('heading').map((h) => h.textContent)).toEqual(['Working · 1'])
     expect(within(sidebar).getByRole('button', { name: 'Claude Code in Weather_Station' })).toBeDefined()
+    expect(within(sidebar).queryByRole('button', { name: 'Codex in Voxa' })).toBeNull() // Runs elsewhere: on the overview.
+    expect(within(sidebar).getByRole('button', { name: 'Overview, 1 needs you' })).toBeDefined() // It still counts there.
   })
 
-  test('a session running elsewhere opens its details, from the sidebar or its card', () => {
+  test('a session running elsewhere opens its details from its card', () => {
     const onDetails = vi.fn()
     render(<OverviewView overview={buildOverview(sessions, now)} status="live" onDetails={onDetails} />)
 
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Sessions' })).getByRole('button', { name: 'Codex in Voxa' }))
     fireEvent.click(within(within(screen.getByRole('region', { name: 'Weather_Station' })).getByRole('article')).getByRole('button', { name: 'Details' }))
 
-    expect(onDetails.mock.calls).toEqual([['v'], ['w']])
+    expect(onDetails.mock.calls).toEqual([['w']])
+  })
+
+  test('while a session\'s details are shown, Overview is not marked as the page on screen (Codex review of #129)', () => {
+    render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="v" />)
+
+    expect(screen.getByRole('button', { name: 'Overview, 1 needs you' }).getAttribute('aria-current')).toBeNull()
+  })
+
+  test('a new reply is Your turn until Simon opens that agent, then Quiet, also after a reload', () => {
+    localStorage.clear()
+    const done = sessions.map((x) => (x.id === 'w' ? { ...x, currentTool: null, attention: { kind: 'finished' as const, detail: null } } : x))
+    const terminals = [{ id: 't1', agent: 'claudeCode' as const, projectDirectory: '/p/Weather_Station', startedAt: '2026-12-04T11:00:00Z', sessionId: 'w' }]
+    const view = (selected: string | null) => <OverviewView overview={buildOverview(done, now)} status="live" terminals={terminals} selected={selected} />
+    const headings = () => within(screen.getByRole('navigation', { name: 'Sessions' })).getAllByRole('heading').map((h) => h.textContent)
+
+    const { rerender, unmount } = render(view(null))
+    expect(headings()).toEqual(['Your turn · 1'])
+
+    rerender(view('t1'))
+    rerender(view(null))
+    expect(headings()).toEqual(['Quiet · 1'])
+
+    unmount()
+    render(view(null))
+    expect(headings()).toEqual(['Quiet · 1'])
   })
 
   test('the details of a session say what it waits for, and continue it in Switchboard', async () => {
@@ -403,17 +427,16 @@ describe('the overview page', () => {
     expect(onStarted).not.toHaveBeenCalled()
   })
 
-  test('sessions quiet for over a day are listed under Earlier, with a button for older ones', () => {
+  test('sessions quiet for over a day are on the overview under Earlier, with a button for older ones', () => {
     const old = sessions.map((x) => (x.id === 'w' ? { ...x, lastActivityAt: '2026-12-02T09:00:00Z', currentTool: null } : x))
     const onLoadOlder = vi.fn()
     render(<OverviewView overview={buildOverview(old, now)} status="live" olderRemaining={37} onLoadOlder={onLoadOlder} />)
 
-    const sidebar = screen.getByRole('navigation', { name: 'Sessions' })
-    expect(within(sidebar).getByRole('heading', { name: 'Earlier' })).toBeDefined()
-    expect(within(sidebar).getByRole('button', { name: 'Claude Code in Weather_Station' })).toBeDefined()
-    expect(screen.queryByRole('region', { name: 'Weather_Station' })).toBeNull() // Not in the overview of the last day.
+    const earlier = screen.getByRole('region', { name: 'Earlier' })
+    expect(within(earlier).getByText('Weather_Station')).toBeDefined()
+    expect(screen.queryByRole('region', { name: 'Weather_Station' })).toBeNull() // Not with the last day's projects.
 
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Load older sessions (37 more)' }))
+    fireEvent.click(within(earlier).getByRole('button', { name: 'Load older sessions (37 more)' }))
     expect(onLoadOlder).toHaveBeenCalledOnce()
   })
 

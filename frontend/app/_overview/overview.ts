@@ -167,74 +167,55 @@ function projectName(path: string): string {
 /** One line in the sidebar: a session, or a terminal whose session is not read yet. */
 export interface SidebarItem {
   id: string
-  /** The project, or in a project's own list the branch. */
+  /** The project it runs in. */
   name: string
   agent: string
+  /** What it asks, its last reply or what it is doing, by section. */
   label: string
   age: string
   state: CardState
-  /** The Switchboard terminal that runs it, which a click opens; null for a session running elsewhere. */
-  terminalId: string | null
-  /** Still open: Switchboard runs it, it is working, or it was active in the last 10 minutes (Simon, 2026-12-09). */
-  open: boolean
+  /** The Switchboard terminal that runs it, which a click opens. */
+  terminalId: string
 }
 
+/**
+ * The agents Switchboard runs, by what they need from Simon, most urgent first (Simon, 2026-12-10: "only the active
+ * agent sessions should be displayed here"; agents running elsewhere stay on the overview).
+ */
 export interface Sidebar {
-  /** Every agent working right now, first and only here (Simon, 2026-12-09). */
-  working: SidebarItem[]
+  /** A question or an approval waits for him. */
   needsYou: SidebarItem[]
-  inSwitchboard: SidebarItem[]
-  projects: { project: string; path: string; items: SidebarItem[] }[]
-  /** Sessions quiet for more than a day, newest first, by project name. */
-  earlier: SidebarItem[]
+  /** It finished its turn with a reply he has not looked at since. */
+  yourTurn: SidebarItem[]
+  working: SidebarItem[]
+  /** Nothing waits for him: he has seen its last reply, or it stopped without one. */
+  quiet: SidebarItem[]
 }
+
+/** When Simon last looked at each session, by session id: the activity time it had then. */
+export type Seen = Record<string, number>
 
 const agentNames: Record<OwnedTerminal['agent'], string> = { claudeCode: 'Claude Code', codex: 'Codex' }
 
-/**
- * The session sidebar (Simon's review, point 6): every session once, those that need Simon first, then those
- * Switchboard runs, then the rest by project as in the overview.
- */
-export function buildSidebar(overview: Overview, terminals: OwnedTerminal[]): Sidebar {
-  const terminalOf = new Map(terminals.flatMap((t) => (t.sessionId ? [[t.sessionId, t.id] as const] : [])))
-  const cards = new Map([...overview.groups.flatMap((g) => g.sessions), ...overview.earlier].map((c) => [c.id, c]))
-  const item = (card: Card, name: string): SidebarItem => ({
-    id: card.id,
-    name,
-    agent: card.agent,
-    label: card.state === 'working' ? card.activity : card.state === 'needsYou' ? card.stateLabel : plainText(card.lastMessage) || card.stateLabel,
-    age: card.age,
-    state: card.state,
-    terminalId: terminalOf.get(card.id) ?? null,
-    open: terminalOf.has(card.id) || card.recentlyActive || card.state === 'working', // Working is always open.
-  })
-  const needsYouIds = new Set(overview.needsYou.map((c) => c.id))
-  const inSwitchboard = terminals
-    .filter((t) => !(t.sessionId && needsYouIds.has(t.sessionId)))
-    .map((t): SidebarItem => {
-      const card = t.sessionId ? cards.get(t.sessionId) : undefined
-      return card
-        ? item(card, card.project)
-        : { id: t.id, name: projectName(t.projectDirectory), agent: agentNames[t.agent], label: 'Starting…', age: '', state: 'working', terminalId: t.id, open: true }
-    })
-  const shown = new Set(inSwitchboard.map((i) => i.id))
-  const projects = overview.groups
-    .map((g) => ({ project: g.project, path: g.path, items: g.sessions.filter((c) => !shown.has(c.id)).map((c) => item(c, c.branch)) }))
-  const earlier = overview.earlier.filter((c) => !shown.has(c.id)).map((c) => item(c, c.project))
-  // Working agents leave their section for Working, named by project wherever they came from.
-  const working = [
-    ...inSwitchboard.filter(isWorking),
-    ...overview.groups.flatMap((g) => g.sessions.filter((c) => !shown.has(c.id) && c.state === 'working').map((c) => item(c, c.project))),
-    ...earlier.filter(isWorking),
-  ]
-  const rest = (items: SidebarItem[]) => items.filter((i) => !isWorking(i))
-  return {
-    working,
-    needsYou: overview.needsYou.map((c) => item(c, c.project)),
-    inSwitchboard: rest(inSwitchboard),
-    projects: projects.map((g) => ({ ...g, items: rest(g.items) })).filter((g) => g.items.length > 0),
-    earlier: rest(earlier),
+export function buildSidebar(overview: Overview, terminals: OwnedTerminal[], seen: Seen = {}): Sidebar {
+  const cards = new Map([...overview.needsYou, ...overview.groups.flatMap((g) => g.sessions), ...overview.earlier].map((c) => [c.id, c]))
+  const sidebar: Sidebar = { needsYou: [], yourTurn: [], working: [], quiet: [] }
+  for (const terminal of terminals) {
+    const card = terminal.sessionId ? cards.get(terminal.sessionId) : undefined
+    if (!card) {
+      sidebar.working.push({ id: terminal.id, name: projectName(terminal.projectDirectory), agent: agentNames[terminal.agent], label: 'Starting…', age: '', state: 'working', terminalId: terminal.id })
+      continue
+    }
+    const reply = plainText(card.lastMessage)
+    // A turn that finished without any reply has nothing to read (Codex review of #129).
+    const unread = card.state === 'finished' && reply !== '' && card.lastActivityAt > (seen[card.id] ?? 0)
+    const section = card.state === 'needsYou' ? 'needsYou' : card.state === 'working' ? 'working' : unread ? 'yourTurn' : 'quiet'
+    const label = section === 'needsYou' ? card.attentionDetail ?? card.stateLabel
+      : section === 'working' ? card.activity
+        : reply || card.stateLabel
+    sidebar[section].push({ id: card.id, name: card.project, agent: card.agent, label, age: card.age, state: card.state, terminalId: terminal.id })
   }
+  return sidebar
 }
 
 /** A message's markdown as one plain line: no heading, emphasis, code or table marks, links as their text. */
@@ -250,5 +231,3 @@ export function plainText(markdown: string): string {
     .replace(/\s+/g, ' ')
     .trim()
 }
-
-const isWorking = (item: SidebarItem) => item.state === 'working'
