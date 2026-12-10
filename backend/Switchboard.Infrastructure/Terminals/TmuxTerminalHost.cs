@@ -24,7 +24,8 @@ public sealed class TmuxOptions
     public IReadOnlyDictionary<AgentKind, IReadOnlyList<string>> Commands { get; init; } = new Dictionary<AgentKind, IReadOnlyList<string>>
     {
         [AgentKind.ClaudeCode] = ["claude"],
-        [AgentKind.Codex] = ["codex"],
+        // Inline, not full screen: full screen, Codex left tmux no scrollback to scroll up through (Simon, 2026-12-10).
+        [AgentKind.Codex] = ["codex", "--no-alt-screen"],
     };
 
     /// <summary>
@@ -112,8 +113,12 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost
         var id = Guid.NewGuid().ToString("D");
         var target = $"={id}:";
         // One tmux call, so the session records its agent before an agent that ends at once could close it. The ";" arguments separate the tmux commands.
+        // The mouse wheel scrolls back through a long history (Simon, 2026-12-10); set before the session, as a pane
+        // takes the history limit it is created with.
         string[] arguments =
         [
+            "set-option", "-g", "history-limit", "50000", ";",
+            "set-option", "-g", "mouse", "on", ";",
             "new-session", "-d", "-s", id, "-c", start.ProjectDirectory,
             "-x", Number(start.Columns), "-y", Number(start.Rows), "--", .. command, ";",
             "set-option", "-g", ServerOption, "1", ";",
