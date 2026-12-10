@@ -254,23 +254,28 @@ describe('the overview page', () => {
     expect(screen.getByRole('button', { name: 'Overview, 1 needs you' }).getAttribute('aria-current')).toBeNull()
   })
 
-  test('a new reply is Your turn until Simon opens that agent, then Quiet, also after a reload', () => {
+  // Simon, 2026-12-10: an agent he stopped while watching went to Quiet. Opening it reads the reply; it is still his turn.
+  test('a stopped agent stays Your turn once Simon opens it; only its new-reply mark goes, also after a reload', () => {
     localStorage.clear()
     const done = sessions.map((x) => (x.id === 'w' ? { ...x, currentTool: null, attention: { kind: 'finished' as const, detail: null } } : x))
     const terminals = [{ id: 't1', agent: 'claudeCode' as const, projectDirectory: '/p/Weather_Station', startedAt: '2026-12-04T11:00:00Z', sessionId: 'w' }]
-    const view = (selected: string | null) => <OverviewView overview={buildOverview(done, now)} status="live" terminals={terminals} selected={selected} />
+    const view = (selected: string | null) => <OverviewView overview={buildOverview(done, now)} now={now} status="live" terminals={terminals} selected={selected} />
     const headings = () => within(screen.getByRole('navigation', { name: 'Sessions' })).getAllByRole('heading').map((h) => h.textContent)
+    const word = () => screen.getByRole('button', { name: 'Claude Code in Weather_Station' }).getAttribute('aria-describedby')
+    const said = () => document.getElementById(word() ?? '')?.textContent
 
     const { rerender, unmount } = render(view(null))
     expect(headings()).toEqual(['Your turn · 1'])
+    expect(said()).toMatch(/^New reply · /)
 
     rerender(view('t1'))
     rerender(view(null))
-    expect(headings()).toEqual(['Quiet · 1'])
+    expect(headings()).toEqual(['Your turn · 1'])
+    expect(said()).toMatch(/^Your turn · /)
 
     unmount()
     render(view(null))
-    expect(headings()).toEqual(['Quiet · 1'])
+    expect(said()).toMatch(/^Your turn · /)
   })
 
   test('the details of a session say what it waits for, and continue it in Switchboard', async () => {

@@ -320,9 +320,9 @@ public sealed class CodexRolloutReaderTests
     }
 
     [Fact]
-    public void Turn_aborted_raises_an_error_with_its_reason()
+    public void Turn_aborted_finishes_the_turn_with_its_reason()
     {
-        Assert.Equal(new AttentionRaised(AttentionKind.Error, "interrupted"), PayloadOf(EventMsg("""{"type":"turn_aborted","reason":"interrupted"}""")));
+        Assert.Equal(new AttentionRaised(AttentionKind.Finished, "interrupted"), PayloadOf(EventMsg("""{"type":"turn_aborted","reason":"interrupted"}""")));
     }
 
     [Fact]

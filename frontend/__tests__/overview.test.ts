@@ -169,7 +169,7 @@ describe('buildSidebar: only the agents Switchboard runs, by what they need from
       session({ id: 'busy', currentTool: { name: 'Bash', summary: 'ls' } }),
     ], now)
 
-    const sidebar = buildSidebar(overview, [])
+    const sidebar = buildSidebar(overview, [], {}, now)
 
     expect([...sidebar.needsYou, ...sidebar.yourTurn, ...sidebar.working, ...sidebar.quiet]).toEqual([])
   })
@@ -179,11 +179,10 @@ describe('buildSidebar: only the agents Switchboard runs, by what they need from
       session({ id: 'asks', projectDirectory: '/p/Voxa', needsAttention: true, attention: { kind: 'permissionPrompt', detail: 'git push' } }),
       session({ id: 'replied', projectDirectory: '/p/Tempo', attention: finished, lastMessage: reply }),
       session({ id: 'busy', projectDirectory: '/p/Weather', currentTool: { name: 'Bash', summary: 'sh scripts/test.sh' } }),
-      session({ id: 'read', projectDirectory: '/p/skills', attention: finished, lastMessage: reply }),
+      session({ id: 'idle', projectDirectory: '/p/skills', attention: finished, lastMessage: reply, lastActivityAt: '2026-12-04T10:00:00Z' }),
     ], now)
-    const seen = { read: Date.parse('2026-12-04T11:59:50Z') }
 
-    const sidebar = buildSidebar(overview, [terminal('t1', 'asks'), terminal('t2', 'replied'), terminal('t3', 'busy'), terminal('t4', 'read')], seen)
+    const sidebar = buildSidebar(overview, [terminal('t1', 'asks'), terminal('t2', 'replied'), terminal('t3', 'busy'), terminal('t4', 'idle')], {}, now)
 
     expect(sidebar.needsYou.map((i) => [i.terminalId, i.name, i.label])).toEqual([['t1', 'Voxa', 'git push']])
     expect(sidebar.yourTurn.map((i) => [i.terminalId, i.name, i.label])).toEqual([['t2', 'Tempo', 'All green.']])
@@ -191,30 +190,28 @@ describe('buildSidebar: only the agents Switchboard runs, by what they need from
     expect(sidebar.quiet.map((i) => [i.terminalId, i.name])).toEqual([['t4', 'skills']])
   })
 
-  test('a reply newer than what Simon last saw of that session is his turn again', () => {
-    const overview = buildOverview([session({ id: 's', attention: finished, lastMessage: reply, lastActivityAt: '2026-12-04T11:59:50Z' })], now)
+  // The states of an agent and where each goes (Simon, 2026-12-10): a session that just stopped waits for his next
+  // message, read or not; Quiet is only for idle ones.
+  const at = (iso: string) => Date.parse(iso)
+  test.each([
+    ['a finished turn with a reply he has not seen', { attention: finished, lastMessage: reply }, {}, 'yourTurn', true],
+    ['a finished turn with a reply he has already seen (it stays his turn)', { attention: finished, lastMessage: reply }, { s: at('2026-12-04T11:59:50Z') }, 'yourTurn', false],
+    ['a reply newer than what he last saw', { attention: finished, lastMessage: reply }, { s: at('2026-12-04T11:50:00Z') }, 'yourTurn', true],
+    ['a turn he interrupted, or that finished without a reply', { attention: { kind: 'finished' as const, detail: 'interrupted' }, lastMessage: null }, {}, 'yourTurn', false],
+    ['a turn silent for over two minutes without an end logged', { lastActivityAt: '2026-12-04T11:55:00Z', lastMessage: { role: 'user' as const, text: 'Go' } }, {}, 'yourTurn', false],
+    ['a stopped session still within the hour', { attention: finished, lastMessage: reply, lastActivityAt: '2026-12-04T11:00:00Z' }, {}, 'yourTurn', true],
+    ['a stopped session with nothing for over an hour', { attention: finished, lastMessage: reply, lastActivityAt: '2026-12-04T10:59:59Z' }, {}, 'quiet', false],
+    ['a session that never got a first message', { lastMessage: null }, {}, 'quiet', false],
+  ] as const)('%s: %s', (_, overrides, seen, section, unread) => {
+    const sidebar = buildSidebar(buildOverview([session({ id: 's', ...overrides })], now), [terminal('t1', 's')], seen, now)
 
-    const sidebar = buildSidebar(overview, [terminal('t1', 's')], { s: Date.parse('2026-12-04T11:50:00Z') })
-
-    expect(sidebar.yourTurn.map((i) => i.terminalId)).toEqual(['t1'])
-  })
-
-  test('a finished turn without any reply is quiet, not a new reply to read (Codex review of #129)', () => {
-    const sidebar = buildSidebar(buildOverview([session({ id: 's', attention: finished, lastMessage: null })], now), [terminal('t1', 's')])
-
-    expect(sidebar.quiet.map((i) => i.terminalId)).toEqual(['t1'])
-  })
-
-  test('an agent that stopped without a reply waits for nothing from Simon: quiet', () => {
-    const sidebar = buildSidebar(buildOverview([session({ id: 's' })], now), [terminal('t1', 's')])
-
-    expect(sidebar.quiet.map((i) => i.terminalId)).toEqual(['t1'])
+    expect(sidebar[section].map((i) => [i.terminalId, i.unread])).toEqual([['t1', unread]])
   })
 
   test('a terminal whose session is not read yet is starting, so working', () => {
-    const sidebar = buildSidebar(buildOverview([], now), [terminal('t1', null)])
+    const sidebar = buildSidebar(buildOverview([], now), [terminal('t1', null)], {}, now)
 
-    expect(sidebar.working).toEqual([{ id: 't1', name: 'Weather', agent: 'Claude Code', label: 'Starting…', age: '', state: 'working', terminalId: 't1' }])
+    expect(sidebar.working).toEqual([{ id: 't1', name: 'Weather', agent: 'Claude Code', label: 'Starting…', age: '', state: 'working', unread: false, terminalId: 't1' }])
   })
 })
 

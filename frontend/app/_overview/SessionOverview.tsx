@@ -121,6 +121,7 @@ export default function SessionOverview() {
   return (
     <OverviewView
       overview={overview}
+      now={now}
       sessions={[...sessions.values()]}
       status={status}
       terminals={terminals}
@@ -141,11 +142,13 @@ export default function SessionOverview() {
 }
 
 export function OverviewView({
-  overview, sessions = [], status, terminals = [], onTerminalsChanged = () => {}, opened = [], selected = null, details = null,
+  overview, now = new Date(), sessions = [], status, terminals = [], onTerminalsChanged = () => {}, opened = [], selected = null, details = null,
   onOpen = () => {}, onDetails = () => {}, onStarted = onOpen, onEnded = () => {}, olderRemaining = 0, loadingOlder = false,
   onLoadOlder = () => {}, update = null,
 }: {
   overview: OverviewData
+  /** The time the overview was built for: a stopped agent counts as idle after an hour. */
+  now?: Date
   /** The sessions as read, for the details of one. */
   sessions?: SessionSnapshot[]
   status: PageStatus
@@ -172,7 +175,7 @@ export function OverviewView({
   const recentProjects = [...new Set([...overview.groups.map((g) => g.path), ...terminals.map((t) => t.projectDirectory)])].filter(Boolean)
   const empty = overview.needsYou.length === 0 && overview.groups.length === 0
   const [seen, markSeen] = useSeen(terminals.flatMap((t) => (t.sessionId ? [t.sessionId] : [])))
-  const sidebar = buildSidebar(overview, terminals, seen)
+  const sidebar = buildSidebar(overview, terminals, seen, now)
   // A session Switchboard runs opens its terminal (Simon's test of 2026-12-07, point 3); any other, its details.
   const terminalOf = new Map(terminals.flatMap((t) => (t.sessionId ? [[t.sessionId, t.id] as const] : [])))
   const action = (card: Card): CardAction => {

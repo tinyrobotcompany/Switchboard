@@ -41,11 +41,11 @@ export function SessionSidebar({ sidebar, current, overviewShown = current === n
       >
         <span className="flex h-5 w-[18px] shrink-0 items-center justify-center">
           {(need === 'needsYou' || need === 'working') && <StateMark state={item.state} />}
-          {need === 'yourTurn' && <span data-mark="new-reply" aria-hidden="true" className="size-2.5 rounded-full bg-ok" />}
+          {need === 'yourTurn' && item.unread && <span data-mark="new-reply" aria-hidden="true" className="size-2.5 rounded-full bg-ok" />}
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex h-5 min-w-0 items-center gap-1.5">
-            <span className={`min-w-0 truncate leading-5 ${isCurrent ? 'font-bold' : names[need]}`}>{item.name}</span>
+            <span className={`min-w-0 truncate leading-5 ${isCurrent || item.unread ? 'font-bold text-text' : names[need]}`}>{item.name}</span>
             <AgentBadge agent={item.agent} compact />
           </span>
           <span className={`flex min-w-0 gap-2 text-[12px] leading-4 ${isCurrent ? 'text-bg/80' : 'text-muted'}`}>
@@ -102,21 +102,20 @@ const sections: { need: Need; title: string; colour: string }[] = [
   { need: 'quiet', title: 'Quiet', colour: 'text-muted' },
 ]
 
-/** Amber waits for an answer, green for him to read a reply, blue works; a quiet line is plain. */
+/** Amber waits for an answer, green for his next message (a dot if its reply is unread), blue works; a quiet line is plain. */
 const looks: Record<Need, string> = {
   needsYou: 'bg-attn-tint shadow-[inset_4px_0_0_var(--attn)] hover:bg-attn/20',
   yourTurn: 'bg-ok/10 shadow-[inset_4px_0_0_var(--ok)] hover:bg-ok/20',
   working: 'bg-working/15 shadow-[inset_4px_0_0_var(--working)] hover:bg-working/25',
   quiet: 'hover:bg-raised',
 }
-const names: Record<Need, string> = { needsYou: 'font-bold text-text', yourTurn: 'font-bold text-text', working: 'font-semibold text-text', quiet: 'font-medium text-muted' }
+const names: Record<Need, string> = { needsYou: 'font-bold text-text', yourTurn: 'font-semibold text-text', working: 'font-semibold text-text', quiet: 'font-medium text-muted' }
 const wordColours: Record<Need, string> = { needsYou: 'font-semibold text-attn', yourTurn: 'font-semibold text-ok', working: '', quiet: '' }
 
 /** What each line needs from Simon, in words as well as colour (WCAG 1.4.1). */
 const needWords = (item: SidebarItem): Record<Need, string> => ({
   needsYou: `Needs you · ${item.age}`,
-  yourTurn: `New reply · ${item.age}`,
+  yourTurn: `${item.unread ? 'New reply' : 'Your turn'} · ${item.age}`,
   working: 'Working',
-  // Seen, or stopped without a reply.
-  quiet: `${item.state === 'finished' ? 'Read' : 'Quiet'} · ${item.age}`,
+  quiet: `Quiet · ${item.age}`,
 })

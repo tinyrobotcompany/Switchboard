@@ -5,8 +5,8 @@ import type { Sidebar, SidebarItem } from '../app/_overview/overview'
 
 afterEach(cleanup)
 
-const item = (id: string, state: SidebarItem['state'], label = 'last line'): SidebarItem =>
-  ({ id, name: id, agent: 'Codex', label, age: '3m ago', state, terminalId: `t-${id}` })
+const item = (id: string, state: SidebarItem['state'], label = 'last line', unread = false): SidebarItem =>
+  ({ id, name: id, agent: 'Codex', label, age: '3m ago', state, unread, terminalId: `t-${id}` })
 const none: Sidebar = { needsYou: [], yourTurn: [], working: [], quiet: [] }
 
 function show(sidebar: Partial<Sidebar>, current: string | null = null) {
@@ -15,7 +15,7 @@ function show(sidebar: Partial<Sidebar>, current: string | null = null) {
 }
 
 const everyKind = () => ({
-  needsYou: [item('a', 'needsYou', 'git push')], yourTurn: [item('b', 'finished')], working: [item('c', 'working')], quiet: [item('d', 'finished')],
+  needsYou: [item('a', 'needsYou', 'git push')], yourTurn: [item('b', 'finished', 'Done.', true), item('e', 'finished')], working: [item('c', 'working')], quiet: [item('d', 'finished')],
 })
 
 // Simon, 2026-12-10: "really unclear which sessions I am actively working on", and whether an idle agent waits for him
@@ -24,7 +24,7 @@ describe('the sidebar groups the agents Switchboard runs by what they need from 
   test('the sections come in order of urgency: needs you, your turn, working, quiet', () => {
     show(everyKind())
 
-    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Needs you · 1', 'Your turn · 1', 'Working · 1', 'Quiet · 1'])
+    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Needs you · 1', 'Your turn · 2', 'Working · 1', 'Quiet · 1'])
   })
 
   test('an empty section has no heading', () => {
@@ -47,7 +47,9 @@ describe('the sidebar groups the agents Switchboard runs by what they need from 
     expect(within(row('a')).getByText('git push')).toBeDefined() // The question or request itself.
     expect(screen.getByRole('button', { name: 'Codex in b', description: 'New reply · 3m ago' })).toBeDefined()
     expect(screen.getByRole('button', { name: 'Codex in c', description: 'Working' })).toBeDefined()
-    expect(screen.getByRole('button', { name: 'Codex in d', description: 'Read · 3m ago' })).toBeDefined()
+    // A reply already read still waits for his next message (Simon, 2026-12-10).
+    expect(screen.getByRole('button', { name: 'Codex in e', description: 'Your turn · 3m ago' })).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Codex in d', description: 'Quiet · 3m ago' })).toBeDefined()
   })
 
   test('each section has its own look: amber, green, blue or plain', () => {
@@ -56,6 +58,8 @@ describe('the sidebar groups the agents Switchboard runs by what they need from 
     expect(['a', 'b', 'c', 'd'].map((n) => row(n).dataset.need)).toEqual(['needsYou', 'yourTurn', 'working', 'quiet'])
     expect(row('a').querySelector('[data-motion="pulse"]')).not.toBeNull()
     expect(row('b').querySelector('[data-mark="new-reply"]')).not.toBeNull()
+    expect(row('e').dataset.need).toBe('yourTurn')
+    expect(row('e').querySelector('[data-mark="new-reply"]')).toBeNull() // Read: no new-reply dot.
     expect(row('c').querySelector('[data-motion="sweep"]')).not.toBeNull()
     expect(row('d').querySelector('[data-mark], [data-motion]')).toBeNull()
   })

@@ -91,11 +91,12 @@ public sealed class ClaudeTranscriptReaderTests
     [Theory]
     [InlineData("\"[Request interrupted by user]\"")]
     [InlineData("[{\"type\":\"text\",\"text\":\"[Request interrupted by user for tool use]\"}]")]
-    public void An_interrupted_turn_is_an_error(string content)
+    public void An_interrupted_turn_is_finished_not_an_error(string content)
     {
         var payload = Assert.IsType<AttentionRaised>(Payloads(User(content)).Single());
 
-        Assert.Equal(AttentionKind.Error, payload.Kind);
+        // Simon stopped it himself: it waits for his next message, nothing went wrong (Simon, 2026-12-10).
+        Assert.Equal(AttentionKind.Finished, payload.Kind);
         Assert.StartsWith("Request interrupted by user", payload.Detail);
     }
 
