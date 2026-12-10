@@ -80,8 +80,8 @@ public sealed class FolderCompletionTests : IDisposable
     {
         using var client = app.CreateLocalClient();
         var typed = Uri.EscapeDataString(Path.Combine(projects, "Wea"));
+        // As the page sends it: a same-origin GET carries no Origin header, and needs none (Codex review of #136).
         using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/folders?path={typed}");
-        request.Headers.Add("Origin", SwitchboardFactory.LocalOrigin);
         SwitchboardFactory.WithCookie(request, await app.SignInAsync(client));
 
         using var response = await client.SendAsync(request);

@@ -82,4 +82,24 @@ describe('Tab completes the project folder', () => {
     const post = fetchMock.mock.calls.find(([url]) => url === '/api/terminals') as unknown as [string, RequestInit]
     expect(JSON.parse(post[1].body as string)).toEqual({ agent: 'claudeCode', projectDirectory: '/Users/simon/Projects/Weather_Station' })
   })
+
+  test('typing on before the completion arrives keeps what was typed (Codex review of #136)', async () => {
+    let answer: (folders: string[]) => void = () => {}
+    vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => {
+      answer = (folders) => resolve({ ok: true, status: 200, json: () => Promise.resolve({ folders }) })
+    })))
+    render(<OverviewView overview={buildOverview([], new Date())} status="live" />)
+    fireEvent.click(screen.getByRole('button', { name: 'New agent' }))
+    const field = screen.getByRole('textbox', { name: 'Project folder' }) as HTMLInputElement
+    field.focus()
+    fireEvent.change(field, { target: { value: '/Users/simon/Projects/Wea' } })
+    fireEvent.keyDown(field, { key: 'Tab' })
+
+    fireEvent.change(field, { target: { value: '/Users/simon/Projects/Voxa' } })
+    answer(['/Users/simon/Projects/Weather_Station'])
+
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(field.value).toBe('/Users/simon/Projects/Voxa')
+    expect(document.activeElement).toBe(field)
+  })
 })

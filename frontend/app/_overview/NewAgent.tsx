@@ -34,7 +34,9 @@ function NewAgentDialog({ recentProjects, onClose, onStarted }: { recentProjects
     if (event.key !== 'Tab' || event.shiftKey || folder === '') return
     event.preventDefault()
     const field = event.currentTarget
-    const found = await completeFolder(folder)
+    const typed = folder
+    const found = await completeFolder(typed)
+    if (field.value !== typed) return // Typed on meanwhile: an answer for older text changes nothing (Codex review of #136).
     if (found.length === 0) {
       setMatches([])
       moveOn(field)
