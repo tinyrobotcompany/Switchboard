@@ -102,4 +102,39 @@ describe('Tab completes the project folder', () => {
     expect(field.value).toBe('/Users/simon/Projects/Voxa')
     expect(document.activeElement).toBe(field)
   })
+
+  // Codex review of #136: a request that never answers must not keep Tab from moving on.
+  function openWithStalledServer() {
+    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+    })))
+    render(<OverviewView overview={buildOverview([], new Date())} status="live" />)
+    fireEvent.click(screen.getByRole('button', { name: 'New agent' }))
+    const field = screen.getByRole('textbox', { name: 'Project folder' }) as HTMLInputElement
+    field.focus()
+    fireEvent.change(field, { target: { value: '/Users/simon/Projects/Wea' } })
+    return field
+  }
+
+  test('a server that does not answer within two seconds lets Tab move on', async () => {
+    vi.useFakeTimers()
+    try {
+      const field = openWithStalledServer()
+      fireEvent.keyDown(field, { key: 'Tab' })
+
+      await vi.advanceTimersByTimeAsync(2000)
+
+      expect(document.activeElement).not.toBe(field)
+      expect(field.value).toBe('/Users/simon/Projects/Wea')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('a second Tab while the first still waits moves on at once', () => {
+    const field = openWithStalledServer()
+    expect(fireEvent.keyDown(field, { key: 'Tab' })).toBe(false) // The first asks for a completion.
+
+    expect(fireEvent.keyDown(field, { key: 'Tab' })).toBe(true) // Not held back: the browser moves focus.
+  })
 })

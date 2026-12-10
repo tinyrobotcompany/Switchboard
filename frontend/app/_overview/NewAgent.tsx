@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type KeyboardEvent } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import { completeFolder, startTerminal, type AgentKind } from './terminals'
 
 const agents: { kind: AgentKind; name: string }[] = [
@@ -28,15 +28,21 @@ function NewAgentDialog({ recentProjects, onClose, onStarted }: { recentProjects
   const [error, setError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
   const [matches, setMatches] = useState<string[]>([])
+  const asking = useRef(false)
 
   /** Tab completes the folder as a shell does; with nothing to complete it moves on as usual (Simon, 2026-12-10). */
   async function complete(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key !== 'Tab' || event.shiftKey || folder === '') return
+    // A second Tab while the first still waits moves on as usual, so Tab is never held (Codex review of #136).
+    if (event.key !== 'Tab' || event.shiftKey || folder === '' || asking.current) return
     event.preventDefault()
     const field = event.currentTarget
     const typed = folder
-    const found = await completeFolder(typed)
-    if (field.value !== typed) return // Typed on meanwhile: an answer for older text changes nothing (Codex review of #136).
+    asking.current = true
+    const found = await completeFolder(typed).finally(() => {
+      asking.current = false
+    })
+    // Typed on, or moved on, meanwhile: an answer for older text changes nothing (Codex review of #136).
+    if (field.value !== typed || document.activeElement !== field) return
     if (found.length === 0) {
       setMatches([])
       moveOn(field)

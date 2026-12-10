@@ -68,12 +68,19 @@ async function reason(response: Response): Promise<string> {
 
 /** The folders inside the home folder that complete what is typed, as Tab does in a shell (Simon, 2026-12-10). */
 export async function completeFolder(path: string): Promise<string[]> {
+  // An answer later than this is no use to Tab, which must move on rather than wait (Codex review of #136).
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), CompletionTimeoutMs)
   try {
-    const response = await fetch(`/api/folders?path=${encodeURIComponent(path)}`, { credentials: 'same-origin' })
+    const response = await fetch(`/api/folders?path=${encodeURIComponent(path)}`, { credentials: 'same-origin', signal: controller.signal })
     if (!response.ok) return []
     const body = (await response.json()) as { folders?: unknown }
     return Array.isArray(body.folders) ? body.folders.filter((f): f is string => typeof f === 'string') : []
   } catch {
-    return [] // Not reachable: nothing to complete.
+    return [] // Not reachable, or too slow: nothing to complete.
+  } finally {
+    clearTimeout(timeout)
   }
 }
+
+const CompletionTimeoutMs = 2000
