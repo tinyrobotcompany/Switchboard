@@ -65,7 +65,7 @@ describe('the overview page', () => {
 
     expect(sources[0].url).toBe('/api/events')
     expect(screen.getByText('Live')).toBeDefined()
-    expect(screen.getByRole('region', { name: 'Needs you · 1' })).toBeDefined()
+    expect(screen.getByRole('region', { name: 'Needs you (1)' })).toBeDefined()
     expect(within(screen.getByRole('main')).getByText('fix/display-race')).toBeDefined()
     vi.useRealTimers()
   })
@@ -85,7 +85,7 @@ describe('the overview page', () => {
   test('needs-you sessions are highlighted first, the others are cards grouped by project', () => {
     render(<OverviewView overview={buildOverview(sessions, now)} status="live" />)
 
-    const needsYou = screen.getByRole('region', { name: 'Needs you · 1' })
+    const needsYou = screen.getByRole('region', { name: 'Needs you (1)' })
     expect(within(needsYou).getByText('Permission requested')).toBeDefined()
     expect(within(needsYou).getByText('dotnet test backend/Voxa.sln')).toBeDefined()
     expect(within(needsYou).getByText('Codex')).toBeDefined()
@@ -115,7 +115,7 @@ describe('the overview page', () => {
     render(<Page />)
 
     const sidebar = screen.getByRole('navigation', { name: 'Sessions' })
-    await within(sidebar).findByRole('heading', { name: 'Working · 1' }) // Starting counts as working (Simon, 2026-12-09).
+    await within(sidebar).findByRole('heading', { name: 'Working (1)' }) // Starting counts as working (Simon, 2026-12-09).
     expect(within(sidebar).getByRole('button', { name: 'Overview' }).getAttribute('aria-current')).toBe('page')
     expect(within(sidebar).getByRole('button', { name: 'Codex in Voxa' })).toBeDefined()
   })
@@ -224,7 +224,7 @@ describe('the overview page', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Open terminal' }))
 
     expect(onOpen).toHaveBeenCalledWith('t1')
-    const elsewhere = within(screen.getByRole('region', { name: 'Needs you · 1' })).getByRole('article')
+    const elsewhere = within(screen.getByRole('region', { name: 'Needs you (1)' })).getByRole('article')
     expect(within(elsewhere).queryByRole('button', { name: 'Open terminal' })).toBeNull() // Runs outside Switchboard.
   })
 
@@ -233,7 +233,7 @@ describe('the overview page', () => {
     render(<OverviewView overview={buildOverview(sessions, now)} status="live" terminals={terminals} />)
 
     const sidebar = screen.getByRole('navigation', { name: 'Sessions' })
-    expect(within(sidebar).getAllByRole('heading').map((h) => h.textContent)).toEqual(['Working · 1'])
+    expect(within(sidebar).getAllByRole('heading').map((h) => h.textContent)).toEqual(['Working (1)'])
     expect(within(sidebar).getByRole('button', { name: 'Claude Code in Weather_Station' })).toBeDefined()
     expect(within(sidebar).queryByRole('button', { name: 'Codex in Voxa' })).toBeNull() // Runs elsewhere: on the overview.
     expect(within(sidebar).getByRole('button', { name: 'Overview, 1 needs you' })).toBeDefined() // It still counts there.
@@ -265,12 +265,12 @@ describe('the overview page', () => {
     const said = () => document.getElementById(word() ?? '')?.textContent
 
     const { rerender, unmount } = render(view(null))
-    expect(headings()).toEqual(['Your turn · 1'])
+    expect(headings()).toEqual(['Your turn (1)'])
     expect(said()).toMatch(/^New reply · /)
 
     rerender(view('t1'))
     rerender(view(null))
-    expect(headings()).toEqual(['Your turn · 1'])
+    expect(headings()).toEqual(['Your turn (1)'])
     expect(said()).toMatch(/^Your turn · /)
 
     unmount()

@@ -24,13 +24,13 @@ describe('the sidebar groups the agents Switchboard runs by what they need from 
   test('the sections come in order of urgency: needs you, your turn, working, quiet', () => {
     show(everyKind())
 
-    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Needs you · 1', 'Your turn · 2', 'Working · 1', 'Quiet · 1'])
+    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Needs you (1)', 'Your turn (2)', 'Working (1)', 'Quiet (1)'])
   })
 
   test('an empty section has no heading', () => {
     show({ working: [item('c', 'working')] })
 
-    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Working · 1'])
+    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Working (1)'])
   })
 
   test('there are no project groups and no Earlier: history lives on the overview', () => {
