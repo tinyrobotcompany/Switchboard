@@ -248,6 +248,12 @@ describe('the overview page', () => {
     expect(onDetails.mock.calls).toEqual([['w']])
   })
 
+  test('while a session\'s details are shown, Overview is not marked as the page on screen (Codex review of #129)', () => {
+    render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="v" />)
+
+    expect(screen.getByRole('button', { name: 'Overview, 1 needs you' }).getAttribute('aria-current')).toBeNull()
+  })
+
   test('a new reply is Your turn until Simon opens that agent, then Quiet, also after a reload', () => {
     localStorage.clear()
     const done = sessions.map((x) => (x.id === 'w' ? { ...x, currentTool: null, attention: { kind: 'finished' as const, detail: null } } : x))

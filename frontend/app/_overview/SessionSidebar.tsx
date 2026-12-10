@@ -8,10 +8,12 @@ type Need = keyof Sidebar
  * (Simon, 2026-12-10: "really unclear which sessions I am actively working on"). Agents running elsewhere stay on the
  * overview. Each line opens its agent's terminal in one click.
  */
-export function SessionSidebar({ sidebar, current, onOverview, onChoose, needsYouCount = sidebar.needsYou.length }: {
+export function SessionSidebar({ sidebar, current, overviewShown = current === null, onOverview, onChoose, needsYouCount = sidebar.needsYou.length }: {
   sidebar: Sidebar
-  /** The terminal shown, or null for the overview. */
+  /** The terminal shown, or null. */
   current: string | null
+  /** Whether the overview is on screen: not while a terminal or a session's details are (Codex review of #129). */
+  overviewShown?: boolean
   onOverview: () => void
   onChoose: (item: SidebarItem) => void
   /** Every session waiting for Simon, those running elsewhere included: the overview shows them all. */
@@ -64,8 +66,8 @@ export function SessionSidebar({ sidebar, current, onOverview, onChoose, needsYo
 
   return (
     <nav aria-label="Sessions" className="flex w-72 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-line bg-surface px-2.5 py-3 text-[13px]">
-      <button type="button" aria-current={current === null ? 'page' : undefined} onClick={onOverview}
-        className={`${row} py-2 ${current === null ? 'bg-accent text-bg' : 'hover:bg-raised'} items-center font-semibold`}>
+      <button type="button" aria-current={overviewShown ? 'page' : undefined} onClick={onOverview}
+        className={`${row} py-2 ${overviewShown ? 'bg-accent text-bg' : 'hover:bg-raised'} items-center font-semibold`}>
         <span className="flex-1">Overview</span>
         {needsYouCount > 0 && (
           <>

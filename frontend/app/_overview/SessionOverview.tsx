@@ -230,6 +230,7 @@ export function OverviewView({
         <SessionSidebar
           sidebar={sidebar}
           current={selected}
+          overviewShown={selected === null && details === null}
           onOverview={() => onOpen(null)}
           onChoose={(item) => onOpen(item.terminalId)}
           needsYouCount={overview.needsYou.length}
