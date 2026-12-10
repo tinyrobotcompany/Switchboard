@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, test } from 'vitest'
 import { SessionSidebar } from '../app/_overview/SessionSidebar'
 import type { Sidebar, SidebarItem } from '../app/_overview/overview'
@@ -70,6 +70,23 @@ describe('the sidebar groups the agents Switchboard runs by what they need from 
     expect(row('a').getAttribute('aria-current')).toBe('page')
     expect(row('a').dataset.current).toBe('true')
     expect(row('b').dataset.current).toBeUndefined()
+  })
+
+  // Simon, 2026-12-10: "I should be able to click anywhere and deselect the agent that was previously selected". Its
+  // terminal stays on screen; only the highlight goes, so the line shows its section's colour again.
+  test('a click anywhere else removes the highlight; the agent stays the one on screen', () => {
+    const row = show({ yourTurn: [item('a', 'finished')], idle: [item('b', 'finished')] }, 't-a')
+    expect(row('a').dataset.current).toBe('true')
+
+    fireEvent.pointerDown(document.body)
+
+    expect(row('a').dataset.current).toBeUndefined()
+    expect(row('a').getAttribute('aria-current')).toBe('page')
+    expect(row('a').className).toContain('bg-ok/10') // Its section's green again.
+
+    fireEvent.pointerDown(row('a'))
+    fireEvent.click(row('a'))
+    expect(row('a').dataset.current).toBe('true')
   })
 
   // Simon, 2026-12-09: in a long list the panel squeezed every line, and the agent tag wrapped onto two lines.
