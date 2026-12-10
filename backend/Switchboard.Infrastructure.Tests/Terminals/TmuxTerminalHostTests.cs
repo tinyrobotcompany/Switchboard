@@ -49,6 +49,22 @@ public sealed class TmuxTerminalHostTests : IDisposable
         Assert.Equal("120x40", Tmux("-L", socket, "display-message", "-p", "-t", $"={started.Id}:", "#{window_width}x#{window_height}").Output.Trim());
     }
 
+    // Simon, 2026-12-10: a Codex terminal could not be scrolled up. Full screen, Codex left tmux no scrollback.
+    [Fact]
+    public void Codex_runs_inline_so_its_output_stays_in_the_scrollback()
+    {
+        Assert.Equal(["codex", "--no-alt-screen"], new TmuxOptions().Commands[AgentKind.Codex]);
+    }
+
+    [Fact]
+    public async Task The_mouse_wheel_scrolls_back_through_a_long_history()
+    {
+        var started = await Host().StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None);
+
+        Assert.Equal("on", Tmux("-L", socket, "show-options", "-gv", "mouse").Output.Trim());
+        Assert.Equal("50000", Tmux("-L", socket, "display-message", "-p", "-t", $"={started.Id}:", "#{history_limit}").Output.Trim());
+    }
+
     [Theory]
     [InlineData(AgentKind.ClaudeCode, "--resume")]
     [InlineData(AgentKind.Codex, "resume")]
