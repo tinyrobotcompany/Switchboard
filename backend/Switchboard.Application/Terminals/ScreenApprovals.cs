@@ -36,7 +36,8 @@ public sealed class ScreenApprovals(ITerminalHost host, ITerminalScreens screens
                 continue; // Not readable now, for example ending: the next check decides.
             }
 
-            Report(session, new ScreenRead(AgentScreen.Question(screen), AgentScreen.Activity(screen)));
+            var dialog = AgentScreen.Dialog(screen);
+            Report(session, new ScreenRead(dialog?.Question, AgentScreen.Activity(screen), dialog?.Approval ?? true));
         }
 
         foreach (var ended in shown.Keys.Where(session => !running.Contains(session)).ToList())
