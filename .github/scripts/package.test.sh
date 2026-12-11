@@ -50,7 +50,8 @@ unpacked="$(scratch)"; tar -xzf "$archive" -C "$unpacked"
 [ -x "$unpacked/bin/switchboard" ] || fail "the start command is not executable"
 [ "$(cat "$unpacked/share/switchboard/VERSION")" = "1.2.3" ] || fail "VERSION is not the version given"
 # The Homebrew recipe installs the archive into libexec and wraps libexec/<path>: that path must be in the archive.
-recipe="$(node "$ROOT/.github/scripts/homebrew-formula.mjs" 1.2.3 "$(printf 'a%.0s' $(seq 64))" "$(printf 'b%.0s' $(seq 64))")"
+sha() { printf "$1%.0s" $(seq 64); }
+recipe="$(node "$ROOT/.github/scripts/homebrew-formula.mjs" 1.2.3 "$(sha a)" "$(sha b)" "$(sha c)" "$(sha d)")"
 wrapped="$(sed -n 's#.*write_exec_script libexec/"\([^"]*\)".*#\1#p' <<<"$recipe")"
 [ -n "$wrapped" ] && [ -x "$unpacked/$wrapped" ] || fail "the recipe's start command ($wrapped) is not in the archive"
 for folder in $(sed -n 's#.*libexec.install \(.*\)#\1#p' <<<"$recipe" | tr -d '",'); do
