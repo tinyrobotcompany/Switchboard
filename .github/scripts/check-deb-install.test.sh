@@ -27,7 +27,8 @@ echo "switchboard started (no auto-update=${SWITCHBOARD_NO_AUTO_UPDATE:-}, updat
 echo "server log line"; echo "http://127.0.0.1:4820/#token=secret-token"
 exec sleep 30
 SH
-  printf '#!/bin/sh\necho "curl $*" >> "$CALLS"\n[ "${HEALTHY:-1}" = 1 ] && echo "{\\"status\\":\\"ok\\"}"\n' > "$dir/bin/curl"
+  # The health probe goes through bash's own /dev/tcp, so nothing but the .deb is installed: this stand-in answers it.
+  printf '#!/bin/sh\necho "bash $*" >> "$CALLS"\n[ "${HEALTHY:-1}" = 1 ] && printf "HTTP/1.1 200 OK\\r\\n\\r\\n{\\"status\\":\\"ok\\"}"\n' > "$dir/bin/bash"
   chmod +x "$dir/bin/"*
   echo "$dir"
 }
@@ -38,10 +39,13 @@ check() { # check <dir> [VAR=value ...]: runs the check with the stand-ins; retu
 }
 
 good="$(system)"; check "$good" || { cat "$good/output" >&2; fail "a working package failed the check"; }
-grep -q "apt-get install .*/dist/switchboard_1.2.3_amd64.deb" "$good/calls" || fail "the .deb was not installed with apt"
+grep -qx "apt-get install -y -qq --no-install-recommends /dist/switchboard_1.2.3_amd64.deb" "$good/calls" \
+  || { cat "$good/calls" >&2; fail "the .deb was not installed with apt, alone"; }
+# Codex review of #145: anything installed beside the .deb could supply a dependency the package forgot to declare.
+[ "$(grep -c "apt-get install" "$good/calls")" = 1 ] || fail "something besides the .deb was installed"
 grep -qx "dpkg --verify switchboard" "$good/calls" || fail "the installed files were not verified"
 grep -q "switchboard started (no auto-update=1, update check=false)" "$good/calls" || fail "switchboard was not started, or started with updates on"
-grep -q "curl .*http://127.0.0.1:4820/api/health" "$good/calls" || fail "/api/health was not asked"
+grep -q "bash -c .*/dev/tcp/127.0.0.1/4820.*GET /api/health" "$good/calls" || { cat "$good/calls" >&2; fail "/api/health was not asked"; }
 grep -q "apt-get remove .*switchboard" "$good/calls" || fail "the package was not removed afterwards"
 echo "ok - it installs, verifies, starts, asks /api/health and removes the package"
 
