@@ -73,11 +73,11 @@ public sealed class TmuxTerminalConnectionTests : IDisposable
     // Simon, 2026-12-11: after the page was reloaded, a dropped image's path reached Claude Code as typed keys instead of
     // a paste, so it was not attached. The agent had turned on bracketed paste before the page opened the terminal, and
     // the screen on attach did not say so, so the page pasted without the brackets.
-    [Theory]
-    [InlineData("printf '\\033[?2004h'; echo ready\r", "\u001b[?2004h")]
-    [InlineData("echo ready\r", "\u001b[?2004l")]
-    public async Task The_screen_on_attach_carries_whether_the_agent_takes_pastes_in_brackets(string command, string mode)
+    [Fact]
+    public async Task The_screen_on_attach_carries_that_the_agent_takes_pastes_in_brackets()
     {
+        const string command = "printf '\\033[?2004h'; echo ready\r";
+        const string mode = "\u001b[?2004h";
         var shell = await StartShellAsync();
         await using (var first = (await host.AttachAsync(shell.Id, CancellationToken.None))!)
         {
@@ -219,6 +219,23 @@ public sealed class TmuxTerminalConnectionTests : IDisposable
         await output.WaitForAsync("AFTER");
         Assert.Equal("AFTER", output.Text);
         Assert.EndsWith("screen line\u001b[?2004h\u001b[0m\u001b[1;4H", Encoding.UTF8.GetString(terminal.Screen.Span), StringComparison.Ordinal);
+    }
+
+    // tmux 3.5 and later say whether the agent takes pastes in brackets; tmux 3.4 (Ubuntu 24.04, the oldest Switchboard
+    // supports) answers nothing for that flag. Both agents Switchboard runs always take pastes in brackets, so an
+    // unknown answer means yes.
+    [Theory]
+    [InlineData("3 0 1", "\u001b[?2004h")]
+    [InlineData("3 0 0", "\u001b[?2004l")]
+    [InlineData("3 0 ", "\u001b[?2004h")]
+    public async Task Without_an_answer_from_tmux_the_agent_is_taken_to_take_pastes_in_brackets(string reply, string mode)
+    {
+        var shell = await StartShellAsync();
+        var scripted = ScriptedTmux("%begin 1 1 1", "screen line", "%end 1 1 1", "%begin 1 2 1", reply, "%end 1 2 1");
+
+        await using var terminal = (await scripted.AttachAsync(shell.Id, CancellationToken.None))!;
+
+        Assert.EndsWith($"screen line{mode}\u001b[0m\u001b[1;4H", Encoding.UTF8.GetString(terminal.Screen.Span), StringComparison.Ordinal);
     }
 
     [Fact]

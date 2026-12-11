@@ -27,7 +27,8 @@ public static class DroppedImages
         app.MapPost("/api/drops", DropAsync);
     }
 
-    private static async Task<IResult> DropAsync(HttpContext context, IOptions<LocalServerOptions> options, CancellationToken cancellationToken)
+    private static async Task<IResult> DropAsync(
+        HttpContext context, IOptions<LocalServerOptions> options, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -53,7 +54,7 @@ public static class DroppedImages
         var folder = Path.Combine(Path.GetFullPath(options.Value.StateDirectory), "drops");
         Directory.CreateDirectory(folder, OwnerOnlyDirectory);
         File.SetUnixFileMode(folder, OwnerOnlyDirectory);
-        RemoveOld(folder);
+        RemoveOld(folder, loggers.CreateLogger(typeof(DroppedImages)));
 
         // A random name: never guessable, never the same twice, and nothing of the original name reaches the terminal.
         var path = Path.Combine(folder, $"{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16))}{extension}");
@@ -99,24 +100,25 @@ public static class DroppedImages
         : image.Length >= 12 && image.StartsWith("RIFF"u8) && image[8..12].SequenceEqual("WEBP"u8) ? ".webp"
         : null;
 
-    /// <summary>Removes images kept for longer than a day. One that cannot be removed now is tried again next time.</summary>
-    private static void RemoveOld(string folder)
+    /// <summary>
+    /// Removes what was kept for longer than a day. Anything that cannot be removed now is logged, so a folder that grows
+    /// is noticed, and tried again at the next drop.
+    /// </summary>
+    private static void RemoveOld(string folder, ILogger logger)
     {
         var oldest = DateTime.UtcNow - KeptFor;
-        foreach (var file in Directory.EnumerateFiles(folder))
+        foreach (var entry in Directory.EnumerateFileSystemEntries(folder))
         {
             try
             {
-                if (File.GetLastWriteTimeUtc(file) < oldest)
+                if (File.GetLastWriteTimeUtc(entry) < oldest)
                 {
-                    File.Delete(file);
+                    File.Delete(entry);
                 }
             }
-            catch (IOException)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-            }
-            catch (UnauthorizedAccessException)
-            {
+                logger.LogWarning("A dropped image older than a day could not be removed, {Path}: {Reason}", entry, error.Message);
             }
         }
     }

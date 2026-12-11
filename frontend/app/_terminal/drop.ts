@@ -13,7 +13,7 @@ export function typedPath(path: string): string {
 }
 
 /**
- * Sends each image, then pastes the paths of those Switchboard kept, each followed by a space. Returns what went
+ * Sends each file, then pastes the paths of those Switchboard kept, each followed by a space. Returns what went
  * wrong, to show Simon, or null when every image was given to the agent.
  */
 export async function dropImages(
@@ -21,12 +21,11 @@ export async function dropImages(
   send: (file: File) => Promise<Response>,
   paste: (text: string) => void,
 ): Promise<string | null> {
-  const images = files.filter((file) => file.type.startsWith('image/'))
-  if (images.length === 0) return 'Only images can be dropped on an agent.'
-
+  // Every file is sent: Switchboard judges it by its bytes, as the type the browser gives can be empty or generic
+  // depending on where the file was dragged from (Codex review of #143).
   const paths: string[] = []
   let problem: string | null = null
-  for (const image of images) {
+  for (const image of files) {
     try {
       const answer = await send(image)
       const body: { path?: unknown; error?: unknown } = await answer.json().catch(() => ({}))

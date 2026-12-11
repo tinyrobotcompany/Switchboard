@@ -116,6 +116,26 @@ public sealed class DroppedImageTests : IDisposable
         Assert.True(File.Exists(recentPath));
     }
 
+    // Codex review of #143: a day-old entry that cannot be removed must leave a trace, or the folder grows unnoticed.
+    [Fact]
+    public async Task An_old_entry_that_cannot_be_removed_is_logged_and_the_drop_still_succeeds()
+    {
+        using (await DropAsync(Png))
+        {
+        }
+
+        var stuck = Directory.CreateDirectory(Path.Combine(Drops, "stuck"));
+        File.WriteAllText(Path.Combine(stuck.FullName, "inside"), "x");
+        Directory.SetLastWriteTimeUtc(stuck.FullName, DateTime.UtcNow.AddHours(-25));
+
+        using var response = await DropAsync(Png);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.True(Directory.Exists(stuck.FullName));
+        Assert.Contains(factory.Logs.Entries, entry => entry.StartsWith("Warning", StringComparison.Ordinal)
+            && entry.Contains("could not be removed", StringComparison.Ordinal) && entry.Contains(stuck.FullName, StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task Dropping_needs_the_session_cookie_and_Switchboards_origin()
     {

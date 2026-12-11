@@ -123,8 +123,9 @@ internal sealed class TmuxTerminalConnection : ITerminalConnection
         var x = int.Parse(position[0], CultureInfo.InvariantCulture) + 1;
         var y = int.Parse(position[1], CultureInfo.InvariantCulture) + 1;
         // Whether the agent takes pastes in brackets: the page's terminal learns it only from output, so one opened
-        // after the agent turned it on must be told, or a paste (a dropped image's path) arrives as typed keys.
-        var pastes = position is [_, _, "1", ..] ? "\u001b[?2004h" : "\u001b[?2004l";
+        // after the agent turned it on must be told, or a paste (a dropped image's path) arrives as typed keys. tmux 3.4
+        // (Ubuntu 24.04) cannot say and answers nothing: both agents Switchboard runs always take pastes in brackets.
+        var pastes = position is [_, _, "0", ..] ? "\u001b[?2004l" : "\u001b[?2004h";
         drawn.AddRange(Encoding.ASCII.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{pastes}\u001b[0m\u001b[{y};{x}H")));
         Screen = drawn.ToArray();
     }

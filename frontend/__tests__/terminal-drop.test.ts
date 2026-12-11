@@ -32,18 +32,26 @@ describe('dropping images on an agent', () => {
     expect(pasted).toEqual(['/drops/1.png /drops/2.png '])
   })
 
-  test('only images are sent; without any, the page says what can be dropped', async () => {
+  // Codex review of #143: the browser's type for a dropped file can be empty or generic, depending on where it comes
+  // from, so Switchboard judges each file by its bytes and the page sends them all.
+  test.each(['', 'application/octet-stream', 'text/plain'])('a file the browser types as "%s" is still sent, for Switchboard to judge', async (type) => {
     const sent: File[] = []
     const pasted: string[] = []
+    const file = new File([new Uint8Array([0x89, 0x50])], 'photo.png', { type })
 
-    const problem = await dropImages(
-      [new File(['x'], 'notes.txt', { type: 'text/plain' })],
-      async (file) => { sent.push(file); return answer(201, { path: '/drops/1.png' }) },
-      (text) => pasted.push(text),
-    )
+    const problem = await dropImages([file], async (each) => { sent.push(each); return answer(201, { path: '/drops/1.png' }) }, (text) => pasted.push(text))
 
-    expect(problem).toBe('Only images can be dropped on an agent.')
-    expect(sent).toEqual([])
+    expect(problem).toBeNull()
+    expect(sent).toEqual([file])
+    expect(pasted).toEqual(['/drops/1.png '])
+  })
+
+  test('a drop without any file sends nothing and pastes nothing', async () => {
+    const pasted: string[] = []
+
+    const problem = await dropImages([], async () => answer(201, { path: '/drops/1.png' }), (text) => pasted.push(text))
+
+    expect(problem).toBeNull()
     expect(pasted).toEqual([])
   })
 
