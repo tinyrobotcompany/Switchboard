@@ -59,12 +59,34 @@ public sealed class FolderCompletionTests : IDisposable
         Assert.Equal([Path.Combine(projects, ".hidden")], Complete(Path.Combine(projects, ".h")));
     }
 
+    // Simon, 2026-12-11: "/Users/simon" + Tab must complete to "/Users/simonholmes/". Above the home folder, Tab
+    // completes each step towards it, and only that: no other user's folder, no other folder beside it.
+    [Fact]
+    public void Above_the_home_folder_Tab_completes_the_way_to_it_and_nothing_beside_it()
+    {
+        var home = Path.TrimEndingDirectorySeparator(factory.HomeDirectory);
+        var above = Path.GetDirectoryName(home)!;
+        Directory.CreateDirectory(Path.Combine(above, "homework"));
+        Directory.CreateDirectory(Path.Combine(above, "hoard"));
+
+        Assert.Equal([home], Complete(home[..^2]));
+        Assert.Equal([home], Complete(home));
+        Assert.Equal([home], Complete(above + "/"));
+    }
+
+    [Fact]
+    public void From_the_root_Tab_completes_the_first_step_towards_the_home_folder()
+    {
+        var first = Path.TrimEndingDirectorySeparator(factory.HomeDirectory).Split('/', StringSplitOptions.RemoveEmptyEntries)[0];
+
+        Assert.Equal(["/" + first], Complete("/" + first[..1]));
+    }
+
     [Theory]
-    [InlineData("/")]
-    [InlineData("/Us")]
+    [InlineData("/zz")]
     [InlineData("Projects/We")]
     [InlineData("")]
-    public void Nothing_outside_the_home_folder_or_not_an_absolute_path_is_offered(string typed)
+    public void Nothing_off_the_way_to_the_home_folder_or_not_an_absolute_path_is_offered(string typed)
     {
         Assert.Empty(Complete(typed));
     }
