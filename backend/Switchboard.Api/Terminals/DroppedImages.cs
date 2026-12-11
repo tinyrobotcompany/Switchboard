@@ -58,14 +58,23 @@ public static class DroppedImages
 
         // A random name: never guessable, never the same twice, and nothing of the original name reaches the terminal.
         var path = Path.Combine(folder, $"{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16))}{extension}");
-        await using (var file = new FileStream(path, new FileStreamOptions
+        try
         {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.Write,
-            UnixCreateMode = OwnerOnlyFile,
-        }))
+            await using var file = new FileStream(path, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                UnixCreateMode = OwnerOnlyFile,
+            });
+
+            // The image is already read whole, so its write is never cut short by the request ending.
+            await file.WriteAsync(image, CancellationToken.None);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            await file.WriteAsync(image, cancellationToken);
+            // A part-written image is never left behind for the agent (Codex review of #143).
+            File.Delete(path);
+            return Error(StatusCodes.Status500InternalServerError, $"The image could not be kept: {error.Message}");
         }
 
         return TypedResults.Json(new { path }, SessionContract.JsonOptions, statusCode: StatusCodes.Status201Created);
