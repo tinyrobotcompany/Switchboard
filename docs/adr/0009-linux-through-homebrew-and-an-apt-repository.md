@@ -2,7 +2,8 @@
 
 ## Status
 
-Proposed. Accepted when Simon merges the pull request that adds this record.
+Accepted (Simon, 2026-12-11): Homebrew on Linux and a signed apt repository; apt updates are told, not run; the apt
+repository's history is replaced at each release and keeps the 3 newest versions.
 
 ## Context
 
