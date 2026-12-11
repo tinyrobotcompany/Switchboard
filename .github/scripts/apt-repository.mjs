@@ -88,9 +88,25 @@ function debsIn(dir) {
 
 const hash = (algorithm, content) => createHash(algorithm).update(content).digest('hex');
 
+/**
+ * A release brings one version, for every architecture: the containers that check the site run on amd64 only, so a
+ * missing arm64 .deb would otherwise leave arm64 users on an older version of a signed, published site (Codex review
+ * of #146).
+ */
+function checkRelease(release) {
+  const versions = new Set([...release.values()].map((deb) => deb.version));
+  if (versions.size === 0) throw new Error('the release brings no .deb files');
+  if (versions.size > 1) throw new Error(`a release brings one version, not ${[...versions].sort().join(', ')}`);
+  const [version] = versions;
+  const missing = ARCHITECTURES.filter((arch) => ![...release.values()].some((deb) => deb.arch === arch));
+  if (missing.length > 0) throw new Error(`the release of ${version} has no .deb for ${missing.join(', ')}`);
+}
+
 /** Writes the site into out and returns the versions kept, newest first. A new .deb replaces a published one of its name. */
 export function buildSite({ previous, incoming, out, keep = KEEP, date = new Date() }) {
-  const debs = new Map([...debsIn(previous), ...debsIn(incoming)]);
+  const release = debsIn(incoming);
+  checkRelease(release);
+  const debs = new Map([...debsIn(previous), ...release]);
   const kept = [...new Set([...debs.values()].map((deb) => deb.version))].sort(newestFirst).slice(0, keep);
 
   mkdirSync(join(out, POOL), { recursive: true });

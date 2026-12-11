@@ -102,6 +102,22 @@ nothing until they run it):
 
 PRD SEC-04 still holds: no session content leaves the machine, and nothing is sent that counts as telemetry.
 
+## Decision of 2026-12-11 (Simon): images dropped on an agent
+
+Simon drags images (from Photos or Finder) onto an agent's terminal, as he does in a native terminal. A native
+terminal types the dropped file's path; a web page is only given the file's contents, never where it lives (a browser
+rule that keeps a page from learning the disk's layout). So Switchboard gets one new inbound endpoint that writes files:
+
+- **What:** `POST /api/drops`, the image as the raw body. It answers with the path of the kept copy, which the page
+  pastes into the terminal; the agent reads it from there.
+- **Who:** the same checks as every state-changing request: session cookie and Switchboard's own Origin (rules 3, 4).
+- **Only images:** PNG, JPEG, GIF or WebP, judged by the file's first bytes, never by its name or the type the page
+  gives. At most 20 MB, read with a limit, so a larger body is never kept.
+- **Where:** `<state directory>/drops`, the folder 0700 and each file 0600, under a random name: nothing of the
+  original name reaches the terminal or the disk. Kept for a day, removed at the next drop.
+- **Rejected:** pasting the file's own path (the browser never gives it); a native helper app (ADR-0001's costs);
+  uploading into the project folder (it would mix Simon's images into his repositories).
+
 ## Alternatives considered
 
 - **No auth (localhost is trusted):** exploitable from any web page via DNS rebinding. Rejected.
@@ -132,4 +148,5 @@ SWB-040 (server, token and checks), SWB-041 (SSE), SWB-042 (static serving and C
 
 ## Review trigger
 
-Any need for remote access, a second user or a new inbound endpoint.
+Any need for remote access, a second user or a new inbound endpoint (the image drop of 2026-12-11 was reviewed under
+this rule).

@@ -132,12 +132,35 @@ test('it keeps the newest versions only, comparing versions as numbers, and drop
 test('a release run again replaces its own .deb files rather than listing a version twice', () => {
   const dir = scratch();
   try {
-    const previous = folder(dir, 'previous', [deb(dir, '1.2.3', 'amd64')]);
-    const incoming = folder(dir, 'incoming', [deb(dir, '1.2.3', 'amd64')]);
+    const previous = folder(dir, 'previous', [deb(dir, '1.2.3', 'amd64'), deb(dir, '1.2.3', 'arm64')]);
+    const incoming = folder(dir, 'incoming', [deb(dir, '1.2.3', 'amd64'), deb(dir, '1.2.3', 'arm64')]);
     const site = join(dir, 'site');
     assert.deepEqual(buildSite({ previous, incoming, out: site, keep: 3, date: DATE }), ['1.2.3']);
     const packages = readFileSync(join(site, 'dists/stable/main/binary-amd64/Packages'), 'utf8');
     assert.equal([...packages.matchAll(/^Version: /gm)].length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Codex review of #146: the containers that check the site run on amd64 only, so a release must bring both
+// architectures, or arm64 users would be left on an older version by a signed, published site.
+test('a release without both architectures, or with more than one version, is refused before anything is written', () => {
+  const dir = scratch();
+  try {
+    const previous = folder(dir, 'previous', [deb(dir, '1.2.2', 'amd64'), deb(dir, '1.2.2', 'arm64')]);
+    const cases = [
+      [[deb(dir, '1.2.3', 'amd64')], /arm64/],
+      [[deb(dir, '1.2.3', 'arm64')], /amd64/],
+      [[], /no \.deb/],
+      [[deb(dir, '1.2.3', 'amd64'), deb(dir, '1.2.3', 'arm64'), deb(dir, '1.2.4', 'amd64')], /one version/],
+    ];
+    cases.forEach(([debs, message], i) => {
+      const incoming = folder(dir, `incoming-${i}`, debs);
+      const site = join(dir, `site-${i}`);
+      assert.throws(() => buildSite({ previous, incoming, out: site, keep: 3, date: DATE }), message);
+      assert.equal(existsSync(site), false, 'nothing is written for a refused release');
+    });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -164,7 +187,7 @@ test('a .deb that is not a switchboard package, or whose name does not match its
 test('run as a command, it builds the site; without its values, it says how to call it', () => {
   const dir = scratch();
   try {
-    const incoming = folder(dir, 'incoming', [deb(dir, '1.2.3', 'amd64')]);
+    const incoming = folder(dir, 'incoming', [deb(dir, '1.2.3', 'amd64'), deb(dir, '1.2.3', 'arm64')]);
     const result = spawnSync(process.execPath, [SCRIPT, join(dir, 'none'), incoming, join(dir, 'site')], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /1\.2\.3/);
@@ -181,7 +204,7 @@ test('run as a command, it builds the site; without its values, it says how to c
 test('the site has a page with the commands that add the repository, trusting its key for it only', () => {
   const dir = scratch();
   try {
-    const incoming = folder(dir, 'incoming', [deb(dir, '1.2.3', 'amd64')]);
+    const incoming = folder(dir, 'incoming', [deb(dir, '1.2.3', 'amd64'), deb(dir, '1.2.3', 'arm64')]);
     const site = join(dir, 'site');
     buildSite({ previous: join(dir, 'none'), incoming, out: site, keep: 3, date: DATE });
     const page = readFileSync(join(site, 'index.html'), 'utf8');

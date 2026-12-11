@@ -55,7 +55,9 @@ public sealed class Session : Activity
     /// </summary>
     private Attention? Waiting => Attention is { Kind: not AttentionKind.Finished } || ScreenPrompt is null
         ? Attention
-        : new Attention(AttentionKind.PermissionPrompt, ScreenPrompt);
+        : new Attention(screenPromptIsApproval ? AttentionKind.PermissionPrompt : AttentionKind.QuestionToSimon, ScreenPrompt);
+
+    private bool screenPromptIsApproval = true;
 
     public void Apply(SessionEvent e)
     {
@@ -68,6 +70,7 @@ public sealed class Session : Activity
         if (e.Payload is ScreenRead screen)
         {
             ScreenPrompt = screen.Question; // Read from the screen, not done by the agent: no activity.
+            screenPromptIsApproval = screen.Approval;
             ScreenActivity = screen.Activity;
             return;
         }
