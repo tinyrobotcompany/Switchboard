@@ -58,6 +58,11 @@ Simon chose **A and C** on 2026-12-11. C is the most native for Debian and Ubunt
 
 - **Hosting:** a new public repository, `tinyrobotcompany/apt`, served free by GitHub Pages. Simon decided on
   2026-12-11 to keep package history out of Switchboard's own repository.
+- **History:** each release adds about 86 MB of `.deb` files, and git keeps every file ever committed. So each
+  release replaces that repository's `main` branch with one fresh commit holding only the current site (Simon,
+  2026-12-11). This is a force-push by the release, with `APT_REPO_TOKEN`, to that repository and branch only.
+- **Versions kept:** the 3 newest, about 260 MB (Simon, 2026-12-11). GitHub Pages limits a site to 1 GB. Every
+  version stays attached to its GitHub Release.
 - **Scope:** Debian and Ubuntu only (Simon, 2026-12-11), on `amd64` and `arm64`. A Fedora/RHEL dnf repository can follow
   later on the same pattern, if there is demand.
 - **Package:** `switchboard_<version>_<arch>.deb`, installed under `/usr/lib/switchboard`, with `/usr/bin/switchboard`
@@ -101,7 +106,7 @@ Simon chose **A and C** on 2026-12-11. C is the most native for Debian and Ubunt
 - Each release takes a few more minutes: two more packages and two container installs per architecture.
 - **New things to look after:**
   - the signing key: an expiry date, rotation, and revocation if it leaks;
-  - the token `APT_REPO_TOKEN`;
+  - the token `APT_REPO_TOKEN`, which may force-push to `tinyrobotcompany/apt`'s `main`;
   - `tinyrobotcompany/apt` and its GitHub Pages site.
   
   No paid service is added.
@@ -109,8 +114,8 @@ Simon chose **A and C** on 2026-12-11. C is the most native for Debian and Ubunt
   - The secret is scoped to one step.
   - Users trust the key only for this repository (`signed-by`).
   - The key is replaced through a release that ships the new public key, and the old one is revoked.
-- **Risk: the repository grows** with every release. Only the last 10 versions are kept in it. Every version stays
-  attached to its GitHub Release.
+- **Risk: the site outgrows GitHub Pages** (1 GB). With 3 versions kept and no history, it stays near 260 MB.
+- **Accepted: apt users can only go back 2 versions through apt.** Older ones are on their GitHub Releases.
 - **Not covered:**
   - Fedora/RHEL and other distributions;
   - Debian 12 and Ubuntu before 24.04;
