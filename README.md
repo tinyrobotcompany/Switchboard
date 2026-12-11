@@ -56,8 +56,17 @@ then run `switchboard/bin/switchboard`, with tmux installed. The sections below 
 
 ## Install (Linux)
 
-Homebrew and a signed apt repository for Ubuntu 24.04+ and Debian 13+ are on their way
-([ADR-0009](docs/adr/0009-linux-through-homebrew-and-an-apt-repository.md)). Until then, each release attaches a
+With [Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux), exactly as on the Mac: it installs tmux too, and
+`switchboard` installs each new release when it starts.
+
+```sh
+brew install tinyrobotcompany/tap/switchboard
+switchboard
+```
+
+Homebrew supports x64 Linux fully. arm64 Linux is a Tier 2 platform for Homebrew: the recipe has an arm64 package, but
+Homebrew itself may fail to install tmux there. A signed apt repository for Ubuntu 24.04+ and Debian 13+ is on its way
+([ADR-0009](docs/adr/0009-linux-through-homebrew-and-an-apt-repository.md)). Without Homebrew, each release attaches a
 package per architecture (`switchboard-<version>-linux-x64.tar.gz`, `-linux-arm64`), with its own .NET and web page:
 
 ```sh
@@ -230,7 +239,9 @@ CI also builds and checks the Apple silicon package on every PR (artifact `mac-p
 
 `.github/scripts/check-linux-package.mjs` checks each Linux package: every file, the version and a 64-bit server for the
 right architecture. The x64 server must also start in a clean container (`node:26-slim`, pinned by digest), with no ICU
-or .NET, and answer `/api/health`; CI does the same on every PR. The server is built with invariant globalization, so it
+or .NET, and answer `/api/health`; CI does the same on every PR. After the packages are attached, and before the tap
+changes, the new recipe is installed with Homebrew on Linux (x64, `homebrew/brew` pinned by digest): `brew install`,
+`brew test`, then `switchboard` must start and answer `/api/health`. The server is built with invariant globalization, so it
 never needs the system's ICU (`libicu`).
 
 ## Deployment

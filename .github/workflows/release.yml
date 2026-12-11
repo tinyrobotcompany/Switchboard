@@ -91,6 +91,8 @@ jobs:
             echo "version=$version"
             echo "arm64=$(shasum -a 256 "$RUNNER_TEMP/dist/switchboard-$version-macos-arm64.tar.gz" | cut -d' ' -f1)"
             echo "x64=$(shasum -a 256 "$RUNNER_TEMP/dist/switchboard-$version-macos-x64.tar.gz" | cut -d' ' -f1)"
+            echo "linux_arm64=$(shasum -a 256 "$RUNNER_TEMP/dist/switchboard-$version-linux-arm64.tar.gz" | cut -d' ' -f1)"
+            echo "linux_x64=$(shasum -a 256 "$RUNNER_TEMP/dist/switchboard-$version-linux-x64.tar.gz" | cut -d' ' -f1)"
           } > "$RUNNER_TEMP/packages.env"
       - name: Check both packages before publishing anything
         # Every file the recipe installs, the version, a valid Apple signature on the Apple silicon server (page by page,
@@ -101,7 +103,7 @@ jobs:
           . "$RUNNER_TEMP/packages.env"
           node .github/scripts/check-mac-package.mjs "$RUNNER_TEMP/dist/switchboard-$version-macos-arm64.tar.gz" "$version" arm64
           node .github/scripts/check-mac-package.mjs "$RUNNER_TEMP/dist/switchboard-$version-macos-x64.tar.gz" "$version" x64
-          node .github/scripts/homebrew-formula.mjs "$version" "$arm64" "$x64" > "$RUNNER_TEMP/switchboard.rb"
+          node .github/scripts/homebrew-formula.mjs "$version" "$arm64" "$x64" "$linux_arm64" "$linux_x64" > "$RUNNER_TEMP/switchboard.rb"
           ruby -c "$RUNNER_TEMP/switchboard.rb" # The recipe Homebrew will read parses.
       - name: Check both Linux packages before publishing anything
         # ADR-0009: every file, the version and a server for the right architecture. The x64 server must also start in a
@@ -118,6 +120,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release.outputs.tag }}
         run: gh release upload "$TAG" "$RUNNER_TEMP"/dist/*.tar.gz --clobber
+      - name: Install the recipe with Homebrew on Linux before updating the tap
+        # ADR-0009: the recipe written in the check step, with the packages just attached, must install with Homebrew on
+        # Linux (x64), pass its own test, start and answer /api/health. A failure stops the release before the tap
+        # changes. The image's Homebrew is updated first: an outdated one cannot pour today's bottles.
+        run: |
+          docker run --rm -v "$RUNNER_TEMP/switchboard.rb:/check/switchboard.rb:ro" \
+            homebrew/brew@sha256:b0072bfdebf5934ae24b93b44a1928a88057399b3283ffa0177bb86084fdedfd bash -euc '
+              export HOMEBREW_NO_ANALYTICS=1
+              brew update --quiet
+              brew tap-new --no-git local/check
+              cp /check/switchboard.rb "$(brew --repository local/check)/Formula/switchboard.rb"
+              brew install local/check/switchboard
+              brew test local/check/switchboard
+              SWITCHBOARD_NO_AUTO_UPDATE=1 Switchboard__UpdateCheck=false switchboard > /tmp/switchboard.log 2>&1 &
+              for attempt in $(seq 1 100); do
+                if curl -fs http://127.0.0.1:4820/api/health; then exit 0; fi
+                sleep 0.3
+              done
+              grep -v "token=" /tmp/switchboard.log; exit 1'
       # Checks out the Homebrew tap, with a token that may only write to it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -128,7 +149,7 @@ jobs:
         run: |
           . "$RUNNER_TEMP/packages.env"
           mkdir -p tap/Formula
-          node .github/scripts/homebrew-formula.mjs "$version" "$arm64" "$x64" > tap/Formula/switchboard.rb
+          node .github/scripts/homebrew-formula.mjs "$version" "$arm64" "$x64" "$linux_arm64" "$linux_x64" > tap/Formula/switchboard.rb
           cd tap
           if git diff --quiet && [ -z "$(git status --porcelain)" ]; then echo "Recipe already at $version."; exit 0; fi
           git config user.name "github-actions[bot]"
