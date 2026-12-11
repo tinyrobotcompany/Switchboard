@@ -57,7 +57,8 @@ jobs:
 
   packages:
     name: Packages
-    # Each release gets a ready-to-run package per Mac chip and an updated Homebrew recipe (Simon, 2026-12-08).
+    # Each release gets a ready-to-run package per Mac chip and an updated Homebrew recipe (Simon, 2026-12-08), and a
+    # package per Linux architecture (ADR-0009).
     # Re-running replaces the packages and leaves an unchanged recipe alone, so a retry is safe.
     needs: release
     if: needs.release.outputs.tag != ''
@@ -84,6 +85,8 @@ jobs:
           version="${TAG#v}"
           sh scripts/package.sh osx-arm64 "$version" "$RUNNER_TEMP/dist"
           sh scripts/package.sh osx-x64 "$version" "$RUNNER_TEMP/dist"
+          sh scripts/package.sh linux-x64 "$version" "$RUNNER_TEMP/dist"
+          sh scripts/package.sh linux-arm64 "$version" "$RUNNER_TEMP/dist"
           {
             echo "version=$version"
             echo "arm64=$(shasum -a 256 "$RUNNER_TEMP/dist/switchboard-$version-macos-arm64.tar.gz" | cut -d' ' -f1)"
@@ -100,6 +103,16 @@ jobs:
           node .github/scripts/check-mac-package.mjs "$RUNNER_TEMP/dist/switchboard-$version-macos-x64.tar.gz" "$version" x64
           node .github/scripts/homebrew-formula.mjs "$version" "$arm64" "$x64" > "$RUNNER_TEMP/switchboard.rb"
           ruby -c "$RUNNER_TEMP/switchboard.rb" # The recipe Homebrew will read parses.
+      - name: Check both Linux packages before publishing anything
+        # ADR-0009: every file, the version and a server for the right architecture. The x64 server must also start in a
+        # clean container, without ICU or .NET, and answer /api/health. The arm64 one starts on an arm64 runner once the
+        # apt repository is published (ADR-0009, step 4); until then it is only attached to the release.
+        run: |
+          . "$RUNNER_TEMP/packages.env"
+          node .github/scripts/check-linux-package.mjs "$RUNNER_TEMP/dist/switchboard-$version-linux-arm64.tar.gz" "$version" arm64
+          docker run --rm -v "$PWD:/repo" -v "$RUNNER_TEMP/dist:/dist:ro" -w /repo \
+            node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 \
+            node .github/scripts/check-linux-package.mjs "/dist/switchboard-$version-linux-x64.tar.gz" "$version" x64 --start
       - name: Attach the packages to the release
         env:
           GH_TOKEN: ${{ github.token }}

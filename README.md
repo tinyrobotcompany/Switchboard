@@ -54,6 +54,22 @@ packages (`switchboard-<version>-macos-arm64.tar.gz` for Apple silicon, `-macos-
 `bin/`, `libexec/` and `share/`: `mkdir switchboard && tar -xzf switchboard-<version>-macos-arm64.tar.gz -C switchboard`,
 then run `switchboard/bin/switchboard`, with tmux installed. The sections below are for working on Switchboard itself.
 
+## Install (Linux)
+
+Homebrew and a signed apt repository for Ubuntu 24.04+ and Debian 13+ are on their way
+([ADR-0009](docs/adr/0009-linux-through-homebrew-and-an-apt-repository.md)). Until then, each release attaches a
+package per architecture (`switchboard-<version>-linux-x64.tar.gz`, `-linux-arm64`), with its own .NET and web page:
+
+```sh
+sudo apt install tmux                       # tmux 3.4 or later
+mkdir switchboard && tar -xzf switchboard-<version>-linux-x64.tar.gz -C switchboard
+switchboard/bin/switchboard                 # starts it and opens it in Chrome
+```
+
+It opens `google-chrome-stable` (or `google-chrome`). Without Chrome it opens the default browser with `xdg-open` and
+says Chrome is needed, as on the Mac. An unpacked package is never updated automatically: the page says when a newer
+release is out.
+
 ### Updates
 
 Running `switchboard` is all you do: there is no upgrade command to type. Each time you run it, it asks GitHub for the
@@ -206,11 +222,16 @@ computes the next version from the changesets added since the last reachable `v*
 A retry after tagging but before publication reuses the same tag and notes. A checkout that isn't the
 validated commit, or a version tag already on another commit, fails the release.
 
-Its `Packages` job then builds both Mac packages **on Linux** (`ubuntu-24.04`), with no Mac runner: the .NET SDK signs
+Its `Packages` job then builds both Mac packages and both Linux packages **on Linux** (`ubuntu-24.04`), with no Mac runner: the .NET SDK signs
 the Apple silicon server itself. Before anything is published, `.github/scripts/check-mac-package.mjs` checks each
 package: every file the Homebrew recipe installs, the version, and the Apple silicon server's signature, recomputed page
 by page. Only then are the packages attached to the release and the recipe updated in `tinyrobotcompany/homebrew-tap`.
 CI also builds and checks the Apple silicon package on every PR (artifact `mac-package-arm64`, kept 3 days).
+
+`.github/scripts/check-linux-package.mjs` checks each Linux package: every file, the version and a 64-bit server for the
+right architecture. The x64 server must also start in a clean container (`node:26-slim`, pinned by digest), with no ICU
+or .NET, and answer `/api/health`; CI does the same on every PR. The server is built with invariant globalization, so it
+never needs the system's ICU (`libicu`).
 
 ## Deployment
 

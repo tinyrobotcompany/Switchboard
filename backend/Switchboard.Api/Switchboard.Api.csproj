@@ -1,4 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <!-- The server never loads ICU, so the package runs on a Linux system without libicu (ADR-0009): .NET otherwise
+         stops at start there. Every number and date it parses or writes already uses the invariant culture. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Switchboard.Infrastructure/Switchboard.Infrastructure.csproj" />
   </ItemGroup>
