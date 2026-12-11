@@ -67,18 +67,22 @@ switchboard
 Homebrew supports x64 Linux fully. arm64 Linux is a Tier 2 platform for Homebrew: the recipe has an arm64 package, but
 Homebrew itself may fail to install tmux there.
 
-On Ubuntu 24.04+ and Debian 13+, each release also attaches a Debian package per architecture
-(`switchboard_<version>_amd64.deb`, `_arm64.deb`). apt installs tmux 3.4+ with it, under `/usr/lib/switchboard`, with
-the `switchboard` command in `/usr/bin`:
+On Ubuntu 24.04+ and Debian 13+ (amd64 and arm64), install from Switchboard's signed apt repository. Its key is
+trusted for this repository only (`signed-by`), never system-wide:
 
 ```sh
-sudo apt install ./switchboard_<version>_amd64.deb
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://tinyrobotcompany.github.io/apt/switchboard-archive-keyring.gpg | sudo tee /etc/apt/keyrings/switchboard.gpg > /dev/null
+echo "deb [signed-by=/etc/apt/keyrings/switchboard.gpg] https://tinyrobotcompany.github.io/apt stable main" | sudo tee /etc/apt/sources.list.d/switchboard.list
+sudo apt update && sudo apt install switchboard
 switchboard
 ```
 
-A signed apt repository, so that `sudo apt upgrade` installs new releases, is on its way
-([ADR-0009](docs/adr/0009-linux-through-homebrew-and-an-apt-repository.md)). Debian 12 is refused: its tmux (3.3a) is
-older than the 3.4 the tests run against. Without Homebrew or apt, each release attaches a package per architecture (`switchboard-<version>-linux-x64.tar.gz`, `-linux-arm64`), with its own .NET and web page:
+apt installs tmux 3.4+ with it, under `/usr/lib/switchboard`, with the `switchboard` command in `/usr/bin`. New releases
+come with `sudo apt update && sudo apt upgrade`. The repository keeps the 3 newest versions. Each release also attaches
+its `.deb` files (`switchboard_<version>_amd64.deb`, `_arm64.deb`): `sudo apt install ./switchboard_<version>_amd64.deb`.
+Debian 12 is refused: its tmux (3.3a) is older than the 3.4 the tests run against
+([ADR-0009](docs/adr/0009-linux-through-homebrew-and-an-apt-repository.md)). Without Homebrew or apt, each release attaches a package per architecture (`switchboard-<version>-linux-x64.tar.gz`, `-linux-arm64`), with its own .NET and web page:
 
 ```sh
 sudo apt install tmux                       # tmux 3.4 or later
@@ -258,7 +262,23 @@ changes, the new recipe is installed with Homebrew on Linux (x64, `homebrew/brew
 clean Ubuntu 24.04 and Debian 13 containers (pinned by digest): `apt install`, `dpkg --verify`, the version, a start
 that answers `/api/health`, and a removal that leaves nothing behind. The amd64 package is checked in the `Packages` job,
 the arm64 one on GitHub's arm64 runner (job `Debian package (arm64)`), and only then are both attached to the release.
-CI builds and installs the amd64 `.deb` on Ubuntu on every PR. The server is built with invariant globalization, so it
+CI builds and installs the amd64 `.deb` on Ubuntu on every PR.
+
+The `apt repository` job then publishes them to `tinyrobotcompany/apt`, served by GitHub Pages at
+`https://tinyrobotcompany.github.io/apt`:
+
+1. `.github/scripts/apt-repository.mjs` builds the site: the `.deb` files of the 3 newest versions, a `Packages` index
+   per architecture, `dists/stable/Release` and a page with the install commands.
+2. `.github/scripts/sign-apt-repository.sh` signs `Release` (`InRelease`, `Release.gpg`) with `APT_SIGNING_KEY` and
+   publishes the public key as `switchboard-archive-keyring.gpg`.
+3. `.github/scripts/check-apt-repository.sh` runs in clean Ubuntu 24.04 and Debian 13 containers: apt must verify the
+   signature through that keyring and install the new version.
+4. Only then does the job replace `tinyrobotcompany/apt`'s `main` with one fresh commit (a force-push with
+   `APT_REPO_TOKEN`, Simon 2026-12-11), so its history never holds every past release.
+
+Secrets: `APT_SIGNING_KEY` (the armored Ed25519 signing key, expires 2028-12-10) and `APT_REPO_TOKEN` (contents
+read/write on `tinyrobotcompany/apt` only). To replace the key, put the new one in `APT_SIGNING_KEY`: the next release
+publishes its public half, and users fetch it again with the `curl` line above. The server is built with invariant globalization, so it
 never needs the system's ICU (`libicu`).
 
 ## Deployment
