@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { OverviewView } from '../app/_overview/SessionOverview'
 import { buildOverview } from '../app/_overview/overview'
 
@@ -14,7 +14,6 @@ function openDialog(folders: Record<string, string[]>) {
   fireEvent.click(screen.getByRole('button', { name: 'New agent' }))
   const dialog = screen.getByRole('dialog', { name: 'New agent' })
   const field = within(dialog).getByRole('textbox', { name: 'Project folder' }) as HTMLInputElement
-  field.focus()
   const type = (text: string) => fireEvent.change(field, { target: { value: text } })
   const tab = () => fireEvent.keyDown(field, { key: 'Tab' })
   return { dialog, field, type, tab, fetchMock }
@@ -50,24 +49,45 @@ describe('Tab completes the project folder', () => {
     expect(field.value).toBe('/Users/simon/Projects/skills-validation/')
   })
 
-  test('with nothing to complete, Tab moves on as usual and the field keeps what was typed', async () => {
+  test('the pop-up opens with the folder field active, ready to type in', () => {
+    const { field } = openDialog({})
+
+    expect(document.activeElement).toBe(field)
+  })
+
+  // Simon, 2026-12-11: Tab must never jump out of the folder field to the list below it.
+  test('with nothing to complete, Tab stays in the field, keeps the text and says so', async () => {
     const { dialog, field, type, tab } = openDialog({})
     type('/Users/simon/Nothing')
 
-    tab()
+    expect(tab()).toBe(false) // The browser does not move focus.
 
-    await waitFor(() => expect(document.activeElement).not.toBe(field))
+    expect(await within(dialog).findByText('No folder matches.')).toBeDefined()
+    expect(document.activeElement).toBe(field)
     expect(field.value).toBe('/Users/simon/Nothing')
-    expect(within(dialog).queryByRole('list', { name: 'Matching folders' })).toBeNull()
   })
 
-  test('an empty field, or Shift+Tab, never asks: focus moves as usual', () => {
+  test('an empty field stays put on Tab without asking; Shift+Tab still goes back as usual', () => {
     const { field, fetchMock } = openDialog({})
 
-    expect(fireEvent.keyDown(field, { key: 'Tab' })).toBe(true) // Not prevented.
+    expect(fireEvent.keyDown(field, { key: 'Tab' })).toBe(false)
+    expect(document.activeElement).toBe(field)
     fireEvent.change(field, { target: { value: '/Users/simon/x' } })
     expect(fireEvent.keyDown(field, { key: 'Tab', shiftKey: true })).toBe(true)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  test('when Switchboard refuses the request, Tab stays and says why', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401, json: () => Promise.resolve({}) }))
+    render(<OverviewView overview={buildOverview([], new Date())} status="live" />)
+    fireEvent.click(screen.getByRole('button', { name: 'New agent' }))
+    const field = screen.getByRole('textbox', { name: 'Project folder' }) as HTMLInputElement
+    fireEvent.change(field, { target: { value: '/Users/simon/Projects/Wea' } })
+
+    fireEvent.keyDown(field, { key: 'Tab' })
+
+    expect(await screen.findByText('Could not read the folders. If Switchboard restarted, use the tab it opened.')).toBeDefined()
+    expect(document.activeElement).toBe(field)
   })
 
   test('a completed folder starts without its end slash', async () => {
@@ -103,38 +123,40 @@ describe('Tab completes the project folder', () => {
     expect(document.activeElement).toBe(field)
   })
 
-  // Codex review of #136: a request that never answers must not keep Tab from moving on.
+  // A request that never answers must not leave Tab doing nothing without a word (Codex review of #136).
   function openWithStalledServer() {
-    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
       init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
-    })))
+    }))
+    vi.stubGlobal('fetch', fetchMock)
     render(<OverviewView overview={buildOverview([], new Date())} status="live" />)
     fireEvent.click(screen.getByRole('button', { name: 'New agent' }))
     const field = screen.getByRole('textbox', { name: 'Project folder' }) as HTMLInputElement
-    field.focus()
     fireEvent.change(field, { target: { value: '/Users/simon/Projects/Wea' } })
-    return field
+    return { field, fetchMock }
   }
 
-  test('a server that does not answer within two seconds lets Tab move on', async () => {
+  test('a server that does not answer within two seconds: Tab stays and says it could not read the folders', async () => {
     vi.useFakeTimers()
     try {
-      const field = openWithStalledServer()
+      const { field } = openWithStalledServer()
       fireEvent.keyDown(field, { key: 'Tab' })
 
-      await vi.advanceTimersByTimeAsync(2000)
+      await act(() => vi.advanceTimersByTimeAsync(2000))
 
-      expect(document.activeElement).not.toBe(field)
+      expect(screen.getByText('Could not read the folders. If Switchboard restarted, use the tab it opened.')).toBeDefined()
+      expect(document.activeElement).toBe(field)
       expect(field.value).toBe('/Users/simon/Projects/Wea')
     } finally {
       vi.useRealTimers()
     }
   })
 
-  test('a second Tab while the first still waits moves on at once', () => {
-    const field = openWithStalledServer()
-    expect(fireEvent.keyDown(field, { key: 'Tab' })).toBe(false) // The first asks for a completion.
+  test('a second Tab while the first still waits stays in the field and asks nothing more', () => {
+    const { field, fetchMock } = openWithStalledServer()
+    fireEvent.keyDown(field, { key: 'Tab' })
 
-    expect(fireEvent.keyDown(field, { key: 'Tab' })).toBe(true) // Not held back: the browser moves focus.
+    expect(fireEvent.keyDown(field, { key: 'Tab' })).toBe(false)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })
