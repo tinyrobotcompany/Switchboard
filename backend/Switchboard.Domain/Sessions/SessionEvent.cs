@@ -149,6 +149,7 @@ public sealed record UnrecognisedLine(string Reason) : EventPayload
 
 /// <summary>
 /// What the agent's screen shows, read from it (ADR-0008): the approval it asks for, and what it shows it is doing
-/// ("Waiting for 1 dynamic workflow to finish"); each null when none is shown.
+/// ("Waiting for 1 dynamic workflow to finish"); each null when none is shown. Approval is false when the question is
+/// one the agent asks Simon rather than an approval.
 /// </summary>
-public sealed record ScreenRead(string? Question, string? Activity) : EventPayload;
+public sealed record ScreenRead(string? Question, string? Activity, bool Approval = true) : EventPayload;

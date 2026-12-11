@@ -145,6 +145,33 @@ public sealed class ClaudeTranscriptReaderTests
         Assert.Contains(new ToolCallStarted("t1", name, summary), payloads);
     }
 
+    // Simon's screenshot of 2026-12-11 10:57: Claude Code waited for his answer to its question, but the session was listed
+    // as Working ("AskUserQuestion:"), because the question was read as a tool still running.
+    [Fact]
+    public void A_question_to_Simon_waits_for_him_with_its_first_question()
+    {
+        const string input = "{\"questions\":[" +
+            "{\"question\":\"How should it be published?\",\"header\":\"apt hosting\",\"options\":[]}," +
+            "{\"question\":\"How many versions should it keep?\",\"header\":\"Versions\",\"options\":[]}]}";
+
+        var payloads = Payloads(Assistant("m1", $"[{{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"AskUserQuestion\",\"input\":{input}}}]"));
+
+        Assert.Contains(new ToolCallStarted("t1", "AskUserQuestion", ""), payloads);
+        Assert.Equal(new AttentionRaised(AttentionKind.QuestionToSimon, "How should it be published? (and 1 more question)"), payloads[^1]);
+    }
+
+    [Theory]
+    [InlineData("{\"questions\":[{\"question\":\"Merge now?\"}]}", "Merge now?")]
+    [InlineData("{\"questions\":[]}", null)]
+    [InlineData("{}", null)]
+    [InlineData("{\"questions\":[{\"question\":42}]}", null)]
+    public void A_question_without_readable_text_still_waits_for_Simon(string input, string? detail)
+    {
+        var payloads = Payloads(Assistant("m1", $"[{{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"AskUserQuestion\",\"input\":{input}}}]"));
+
+        Assert.Equal(new AttentionRaised(AttentionKind.QuestionToSimon, detail), payloads[^1]);
+    }
+
     [Fact]
     public void A_tool_summary_is_at_most_200_characters()
     {
