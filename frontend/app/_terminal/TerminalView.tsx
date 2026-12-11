@@ -73,6 +73,7 @@ export default function TerminalView({ id, title, visible, onEnded, actions }: {
         terminal.focus()
       }
       stop = () => {
+        paste.current = () => {}
         window.removeEventListener('resize', refit)
         close()
         terminal.dispose()
@@ -114,6 +115,11 @@ export default function TerminalView({ id, title, visible, onEnded, actions }: {
     if (!carriesFiles(event)) return
     event.preventDefault()
     setDragging(false)
+    if (status !== 'live') {
+      // Its path would go nowhere: say so rather than keep an image the agent never gets (Codex review of #143).
+      setDropProblem('The terminal is not connected, so the image was not given to the agent. Reload the page and drop it again.')
+      return
+    }
     setDropProblem(null)
     void dropImages(Array.from(event.dataTransfer.files), sendImage, (text) => paste.current(text)).then(setDropProblem)
   }

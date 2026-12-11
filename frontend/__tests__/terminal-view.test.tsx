@@ -343,7 +343,8 @@ describe('the terminal view drawing', () => {
       return new Response(JSON.stringify({ path: '/Users/simon/.switchboard/drops/a1.png' }), { status: 201 })
     })
     render(<View />)
-    await waitFor(() => expect(xterm.terminals).toHaveLength(1))
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
+    goLive()
     const area = screen.getByTestId('terminal-drop-area')
     const photo = new File([new Uint8Array([0x89, 0x50])], 'IMG_0042.png', { type: 'image/png' })
     const transfer = { types: ['Files'], files: [photo], dropEffect: 'none' }
@@ -384,7 +385,8 @@ describe('the terminal view drawing', () => {
   test('a refused drop says why in the header', async () => {
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: 'Only PNG, JPEG, GIF and WebP images can be dropped on an agent.' }), { status: 415 }))
     render(<View />)
-    await waitFor(() => expect(xterm.terminals).toHaveLength(1))
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
+    goLive()
 
     fireEvent.drop(screen.getByTestId('terminal-drop-area'), {
       dataTransfer: { types: ['Files'], files: [new File(['x'], 'a.heic', { type: 'image/heic' })] },
@@ -393,4 +395,32 @@ describe('the terminal view drawing', () => {
     expect(await screen.findByText('Only PNG, JPEG, GIF and WebP images can be dropped on an agent.')).toBeDefined()
     expect(xterm.terminals[0].pasted).toEqual([])
   })
+
+  // Codex review of #143, and Simon's first drop from Photos (2026-12-11): an image dropped while the terminal is not
+  // connected was kept, but its path went nowhere and nothing said so.
+  test.each([
+    ['still connecting', () => {}],
+    ['closed', () => act(() => FakeSocket.instances[0].onclose?.({ code: 1006, reason: '' }))],
+  ])('an image dropped while the terminal is %s is not sent, and the header says why', async (_, after) => {
+    const sent: unknown[] = []
+    vi.stubGlobal('fetch', async (...call: unknown[]) => { sent.push(call); return new Response('{}', { status: 201 }) })
+    render(<View />)
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
+    if (_ === 'closed') goLive()
+    after()
+
+    fireEvent.drop(screen.getByTestId('terminal-drop-area'), {
+      dataTransfer: { types: ['Files'], files: [new File(['x'], 'a.png', { type: 'image/png' })] },
+    })
+
+    expect(await screen.findByText('The terminal is not connected, so the image was not given to the agent. Reload the page and drop it again.')).toBeDefined()
+    expect(sent).toEqual([])
+  })
 })
+
+function goLive() {
+  act(() => {
+    FakeSocket.instances[0].readyState = FakeSocket.OPEN
+    FakeSocket.instances[0].onopen?.()
+  })
+}
