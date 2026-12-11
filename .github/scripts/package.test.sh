@@ -195,7 +195,14 @@ linux="$(linux_app google-chrome)"
 printf '#!/bin/sh\necho "dpkg-query: no path found matching pattern $2" >&2; exit 1\n' > "$linux/tools/dpkg-query"; chmod +x "$linux/tools/dpkg-query"
 linux_start "$linux" || { cat "$linux/output" >&2; fail "the start command failed for an unpacked archive on Linux"; }
 grep -q "Installer=" "$linux/calls" && fail "an install apt does not know was said to be from apt"
-grep -q "Installer=" "$app/calls" && fail "a Mac install was said to be from apt"
+# A Mac of its own (Codex review of #147), whose dpkg-query even claims the start command: only Linux asks apt.
+mac="$(installed)"
+printf '#!/bin/sh\necho "switchboard: $2"\n' > "$mac/tools/dpkg-query"; chmod +x "$mac/tools/dpkg-query"
+CALLS="$mac/calls" PATH="$mac/tools:/usr/bin:/bin" Switchboard__Port=4998 Switchboard__StateDirectory="$mac/state" \
+  "$mac/switchboard/bin/switchboard" > "$mac/output" 2>&1 || { cat "$mac/output" >&2; fail "the start command failed on a Mac"; }
+sleep 1
+grep -q "^server in libexec" "$mac/calls" || { cat "$mac/calls" >&2; fail "the Mac server did not start"; }
+grep -q "Installer=" "$mac/calls" && fail "a Mac install was said to be from apt"
 echo "ok - an install apt does not know, or a Mac, names no installer"
 
 # --- Automatic update at start (Simon, 2026-12-09) --------------------------------------------------------------------
