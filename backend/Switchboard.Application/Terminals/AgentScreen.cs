@@ -23,12 +23,14 @@ public static partial class AgentScreen
     public static string? Activity(string screen)
     {
         ArgumentNullException.ThrowIfNull(screen);
-        var lines = screen.Replace("\r", "", StringComparison.Ordinal).Split('\n').Select(line => line.Trim()).ToList();
+        var raw = screen.Replace("\r", "", StringComparison.Ordinal).Split('\n');
+        var lines = raw.Select(line => line.Trim()).ToList();
         var input = lines.FindLastIndex(line => line.StartsWith('❯') || line.StartsWith('›'));
         for (var i = input - 1; i >= Math.Max(0, input - 4); i--)
         {
             var line = lines[i];
-            if (line.Length == 0 || Border().IsMatch(line) || line.StartsWith("└ Tip", StringComparison.Ordinal))
+            if (line.Length == 0 || Border().IsMatch(line) || line.StartsWith("└ Tip", StringComparison.Ordinal)
+                || RightAligned(raw[i]))
             {
                 continue;
             }
@@ -39,11 +41,71 @@ public static partial class AgentScreen
         return null;
     }
 
-    /// <summary>The question the dialog asks, or null when the screen shows none.</summary>
-    public static string? Question(string screen)
+    /// <summary>
+    /// A notice Claude Code draws on the right, such as "✔ Update installed · restart to apply": it can sit between the
+    /// working line and the input box (Simon's screenshot of 2026-12-11), and says nothing about the agent's work.
+    /// </summary>
+    private static bool RightAligned(string line) => line.Length - line.TrimStart().Length >= RightAlignedIndent;
+
+    /// <summary>How far in a line must start to be a notice drawn on the right rather than the agent's own line.</summary>
+    private const int RightAlignedIndent = 20;
+
+    /// <summary>The approval or question the agent's screen waits on, or null when it shows neither.</summary>
+    public static ScreenDialog? Dialog(string screen)
     {
         ArgumentNullException.ThrowIfNull(screen);
         var lines = screen.Replace("\r", "", StringComparison.Ordinal).Split('\n').Select(Unboxed).ToList();
+        return Approval(lines) is { } approval ? new ScreenDialog(approval, Approval: true)
+            : AskedOfSimon(lines) is { } question ? new ScreenDialog(question, Approval: false)
+            : null;
+    }
+
+    /// <summary>The question the approval dialog asks, or null when the screen shows none.</summary>
+    public static string? Question(string screen) => Dialog(screen) is { Approval: true } dialog ? dialog.Question : null;
+
+    /// <summary>
+    /// Claude Code's question to Simon (AskUserQuestion): under the input box's border, a tab bar ("Ask · Colour"), the
+    /// question and its numbered answers, then only the hint. Its log holds no line for the question until it is answered
+    /// (Claude Code 2.1.341, 2026-12-11), so the screen is the only sign that it waits. The answers' text changes as Simon
+    /// types one of his own, and while he types a message instead, the input box comes back below the hint "Send or clear
+    /// your message to answer": so only the frame is read, not the answers.
+    /// </summary>
+    private static string? AskedOfSimon(List<string> lines)
+    {
+        var bar = lines.FindLastIndex(line => AskTabs().IsMatch(line));
+        if (bar < 1 || !Border().IsMatch(lines[bar - 1].Trim()))
+        {
+            return null;
+        }
+
+        var first = lines.FindIndex(bar, line => Choice().Match(line) is { Success: true } choice && choice.Groups["number"].Value == "1");
+        if (first < 0)
+        {
+            return null;
+        }
+
+        for (var i = first; i < lines.Count; i++)
+        {
+            var line = lines[i];
+            if (Hint().IsMatch(line) || line.Contains("to answer", StringComparison.Ordinal))
+            {
+                // The dialog's end: below it only the input box with Simon's message may follow.
+                var below = lines.Skip(i + 1).FirstOrDefault(rest => !string.IsNullOrWhiteSpace(rest)
+                    && (Border().IsMatch(rest.Trim()) || !Hint().IsMatch(rest)));
+                return below is null || Border().IsMatch(below.Trim()) ? QuestionAbove(lines, first) : null;
+            }
+
+            if (!string.IsNullOrWhiteSpace(line) && !char.IsWhiteSpace(line[0]))
+            {
+                return null; // The agent wrote more after the question: it was answered.
+            }
+        }
+
+        return null; // No hint: not the question dialog.
+    }
+
+    private static string? Approval(List<string> lines)
+    {
         var first = lines.FindLastIndex(line => Choice().Match(line) is { Success: true } choice
             && choice.Groups["number"].Value == "1" && Agrees().IsMatch(choice.Groups["text"].Value));
         if (first < 0 || !DialogEndsTheScreen(lines, first, out var selected) || !selected)
@@ -125,6 +187,10 @@ public static partial class AgentScreen
     [GeneratedRegex(@"^\s*(?<mark>[›❯>]\s*)?(?<number>\d+)\.\s+(?<text>\S.*)$")]
     private static partial Regex Choice();
 
+    /// <summary>The tab bar of Claude Code's question: "Ask · Colour", or "Ask  apt hosting   Versions   Submit".</summary>
+    [GeneratedRegex(@"^\s*Ask(\s+·\s+|\s{2,})\S")]
+    private static partial Regex AskTabs();
+
     /// <summary>A line of the input box's border.</summary>
     [GeneratedRegex(@"^[─━]+$")]
     private static partial Regex Border();
@@ -136,8 +202,11 @@ public static partial class AgentScreen
     [GeneratedRegex(@"^(Yes|Allow|Approve)\b")]
     private static partial Regex Agrees();
 
-    /// <summary>A dialog's hint or its bottom border; "esc to interrupt" is an agent at work, not a dialog.</summary>
-    [GeneratedRegex(@"(enter to (submit|confirm|select)|esc to cancel|^\s*[╰└─]+[─╯┘]*\s*$)", RegexOptions.IgnoreCase)]
+    /// <summary>
+    /// A dialog's hint, such as "esc to cancel" or "ctrl+g to edit script in $EDITOR" (a key, then "to" and what it
+    /// does), or its bottom border; "esc to interrupt" is an agent at work, not a dialog.
+    /// </summary>
+    [GeneratedRegex(@"(enter to (submit|confirm|select)|esc to cancel|^\s*(esc|enter|tab|space|(ctrl|shift|alt)\+\S+(\s\S)?)\s+to\s+(?!interrupt)\w|^\s*[╰└─]+[─╯┘]*\s*$)", RegexOptions.IgnoreCase)]
     private static partial Regex Hint();
 
     [GeneratedRegex(@"^Reason:\s*")]

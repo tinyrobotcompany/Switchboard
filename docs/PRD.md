@@ -111,7 +111,7 @@ IDs are referenced by backlog issues and tests.
 | Scale | 20 concurrent sessions and 50 sub-agents without visible lag. Switchboard's own CPU use stays below 5% when idle. |
 | Start-up | Ready in under 3 seconds with a year of session history on disk. Only recent sessions (log file changed in the last 24 hours, Simon 2026-12-02) are loaded at first, and older ones on demand (#72). |
 | Resilience | Restarting Switchboard never stops agents: tmux sessions keep running and are re-adopted. A malformed log line affects only that line. |
-| Platform | macOS (Apple Silicon), .NET 10 runtime, tmux 3.8+, current Safari and Chrome. Node.js 26+ only to build the UI and run repository tooling (ADR-0006). |
+| Platform | macOS (Apple Silicon and Intel), Ubuntu 24.04+ and Debian 13+ (x64 and arm64, ADR-0009). .NET 10 runtime carried by the package, tmux 3.4+, current Chrome. Node.js 26+ only to build the UI and run repository tooling (ADR-0006). |
 | Quality | Unit line coverage ≥ 80% (enforced by `scripts/test.sh`). Tests use sanitised fixtures captured from real sessions, never live agents. |
 | Privacy | Fixtures in the repository contain no secrets, personal data or customer content. |
 

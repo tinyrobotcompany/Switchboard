@@ -30,6 +30,17 @@ public sealed class ScreenPromptTests
     }
 
     [Fact]
+    public void A_question_on_screen_is_a_question_for_Simon()
+    {
+        var session = Working();
+
+        session.Apply(Ev(new ScreenRead("Which colour do you prefer?", null, Approval: false), null));
+
+        Assert.True(session.NeedsAttention);
+        Assert.Equal(new Attention(AttentionKind.QuestionToSimon, "Which colour do you prefer?"), session.ToSnapshot().Attention);
+    }
+
+    [Fact]
     public void Once_the_dialog_is_gone_the_session_is_as_its_log_says()
     {
         var session = Working();

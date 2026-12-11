@@ -8,10 +8,18 @@ deb="${1:-}"
 [ -n "$deb" ] || { echo "usage: sh .github/scripts/check-deb-install.sh <switchboard_<version>_<arch>.deb>" >&2; exit 2; }
 lib="${SWITCHBOARD_LIB:-/usr/lib/switchboard}"
 attempts="${SWITCHBOARD_HEALTH_ATTEMPTS:-100}"
+
+# Asks /api/health through bash's own /dev/tcp (bash is part of every Debian and Ubuntu base system), so no HTTP tool
+# has to be installed for it. The Host header is the one Switchboard accepts (ADR-0004).
+healthy_now() {
+  bash -c 'exec 3<>/dev/tcp/127.0.0.1/4820 && printf "GET /api/health HTTP/1.0\r\nHost: 127.0.0.1:4820\r\n\r\n" >&3 && cat <&3' \
+    2>/dev/null | grep -q '"status":"ok"'
+}
 export DEBIAN_FRONTEND=noninteractive
 
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends "$deb" curl
+# The .deb alone: anything installed beside it could supply a dependency it forgot to declare (Codex review of #145).
+apt-get install -y -qq --no-install-recommends "$deb"
 dpkg --verify switchboard # Prints, and fails on, any installed file that differs from the package.
 expected="$(dpkg-deb -f "$deb" Version)"
 installed="$(switchboard --version)"
@@ -23,7 +31,7 @@ server=$!
 healthy=""
 i=0
 while [ "$i" -lt "$attempts" ]; do
-  if curl -fs http://127.0.0.1:4820/api/health > /dev/null; then healthy=1; break; fi
+  if healthy_now; then healthy=1; break; fi
   sleep 0.3
   i=$((i + 1))
 done
