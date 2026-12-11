@@ -124,3 +124,41 @@ describe('connect', () => {
     expect(source.close).toHaveBeenCalled()
   })
 })
+
+// Simon, 2026-12-11: after Switchboard restarts (an update, say), a tab left open is signed out, as each start makes a
+// new session secret. It kept showing "Reconnecting…" and every request quietly failed, so Tab completion did nothing.
+describe("connect, when Switchboard has restarted", () => {
+  function stream() {
+    const source = { addEventListener: vi.fn(), close: vi.fn(), onopen: null as null | (() => void), onerror: null as null | (() => void) }
+    const onStatus = vi.fn()
+    connect(vi.fn(function () { return source }) as unknown as typeof EventSource, vi.fn(), onStatus)
+    return { source, onStatus }
+  }
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  test("a lost connection whose session is refused says so and stops reconnecting", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ status: 401 })
+    vi.stubGlobal("fetch", fetchMock)
+    const { source, onStatus } = stream()
+
+    source.onerror?.()
+
+    await vi.waitFor(() => expect(onStatus).toHaveBeenLastCalledWith("restarted"))
+    expect(onStatus.mock.calls).toEqual([["reconnecting"], ["restarted"]])
+    expect(source.close).toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledWith("/api/session", { credentials: "same-origin", cache: "no-store" })
+  })
+
+  test("while the session is still valid, or the server is not answering yet, it keeps reconnecting", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ status: 204 }).mockRejectedValueOnce(new TypeError("down")))
+    const { source, onStatus } = stream()
+
+    source.onerror?.()
+    source.onerror?.()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    expect(onStatus.mock.calls).toEqual([["reconnecting"], ["reconnecting"]])
+    expect(source.close).not.toHaveBeenCalled()
+  })
+})
