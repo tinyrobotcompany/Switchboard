@@ -39,7 +39,8 @@ Both need the session cookie and Switchboard's own `Origin` (ADR-0004).
 - `GET /api/folders?path=<typed>` (session cookie required; like every GET, no Origin needed) answers `{"folders":[…]}`: the folders that complete
   what is typed, as Tab does in a shell (Simon, 2026-12-10). They are those inside the folder typed so far whose name
   starts with the last part typed, in any letter case, at most 100, sorted; hidden ones only when the last part starts
-  with a dot. Nothing outside the home folder, and nothing for a path that is not absolute: an empty list.
+  with a dot. Above the home folder, only the next step towards it (`/Users/simon` → `/Users/simonholmes`), never a
+  folder beside it. Nothing for a path that is not absolute: an empty list.
 - Every tmux call ends after 10 seconds, so a hung tmux gives an error instead of a request that never ends.
 
 ## Opening

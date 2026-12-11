@@ -37,9 +37,14 @@ public static class ProjectFolder
         var endsInSlash = typed.EndsWith(Path.DirectorySeparatorChar) || typed.EndsWith(Path.AltDirectorySeparatorChar);
         var parent = endsInSlash ? typed : Path.GetDirectoryName(typed);
         var start = endsInSlash ? "" : Path.GetFileName(typed);
-        if (string.IsNullOrEmpty(parent) || InsideHome(homeDirectory, parent) is not { } real)
+        if (string.IsNullOrEmpty(parent) || !Path.IsPathFullyQualified(parent))
         {
             return [];
+        }
+
+        if (InsideHome(homeDirectory, parent) is not { } real)
+        {
+            return TowardsHome(homeDirectory, parent, start);
         }
 
         try
@@ -55,6 +60,27 @@ public static class ProjectFolder
         {
             return []; // Unreadable or gone meanwhile: nothing to offer.
         }
+    }
+
+    /// <summary>
+    /// Above the home folder, the one step towards it whose name starts with <paramref name="start"/>, so
+    /// <c>/Users/simon</c> completes to <c>/Users/simonholmes</c> (Simon, 2026-12-11). Nothing beside it is offered,
+    /// so no other folder above the home folder is listed. The path is tried as configured and with its links resolved.
+    /// </summary>
+    private static string[] TowardsHome(string homeDirectory, string parent, string start)
+    {
+        var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        var above = Path.TrimEndingDirectorySeparator(Path.GetFullPath(parent));
+        var prefix = above.EndsWith(Path.DirectorySeparatorChar) ? above : above + Path.DirectorySeparatorChar;
+        return [.. new[] { Path.GetFullPath(homeDirectory), RealPath(homeDirectory) }
+            .OfType<string>()
+            .Select(Path.TrimEndingDirectorySeparator)
+            .Where(home => home.StartsWith(prefix, comparison))
+            .Select(home => home[prefix.Length..].Split(Path.DirectorySeparatorChar)[0])
+            .Where(step => step.StartsWith(start, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .Select(step => Path.Combine(parent, step))];
     }
 
     /// <summary>The path with every link resolved and no <c>.</c> or <c>..</c>, or null when a part is not an existing folder.</summary>
