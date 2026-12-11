@@ -65,9 +65,20 @@ switchboard
 ```
 
 Homebrew supports x64 Linux fully. arm64 Linux is a Tier 2 platform for Homebrew: the recipe has an arm64 package, but
-Homebrew itself may fail to install tmux there. A signed apt repository for Ubuntu 24.04+ and Debian 13+ is on its way
-([ADR-0009](docs/adr/0009-linux-through-homebrew-and-an-apt-repository.md)). Without Homebrew, each release attaches a
-package per architecture (`switchboard-<version>-linux-x64.tar.gz`, `-linux-arm64`), with its own .NET and web page:
+Homebrew itself may fail to install tmux there.
+
+On Ubuntu 24.04+ and Debian 13+, each release also attaches a Debian package per architecture
+(`switchboard_<version>_amd64.deb`, `_arm64.deb`). apt installs tmux 3.4+ with it, under `/usr/lib/switchboard`, with
+the `switchboard` command in `/usr/bin`:
+
+```sh
+sudo apt install ./switchboard_<version>_amd64.deb
+switchboard
+```
+
+A signed apt repository, so that `sudo apt upgrade` installs new releases, is on its way
+([ADR-0009](docs/adr/0009-linux-through-homebrew-and-an-apt-repository.md)). Debian 12 is refused: its tmux (3.3a) is
+older than the 3.4 the tests run against. Without Homebrew or apt, each release attaches a package per architecture (`switchboard-<version>-linux-x64.tar.gz`, `-linux-arm64`), with its own .NET and web page:
 
 ```sh
 sudo apt install tmux                       # tmux 3.4 or later
@@ -241,7 +252,13 @@ CI also builds and checks the Apple silicon package on every PR (artifact `mac-p
 right architecture. The x64 server must also start in a clean container (`node:26-slim`, pinned by digest), with no ICU
 or .NET, and answer `/api/health`; CI does the same on every PR. After the packages are attached, and before the tap
 changes, the new recipe is installed with Homebrew on Linux (x64, `homebrew/brew` pinned by digest): `brew install`,
-`brew test`, then `switchboard` must start and answer `/api/health`. The server is built with invariant globalization, so it
+`brew test`, then `switchboard` must start and answer `/api/health`.
+
+`.github/scripts/build-deb.mjs` turns each Linux package into a `.deb`. `.github/scripts/check-deb-install.sh` then runs in
+clean Ubuntu 24.04 and Debian 13 containers (pinned by digest): `apt install`, `dpkg --verify`, the version, a start
+that answers `/api/health`, and a removal that leaves nothing behind. The amd64 package is checked in the `Packages` job,
+the arm64 one on GitHub's arm64 runner (job `Debian package (arm64)`), and only then are both attached to the release.
+CI builds and installs the amd64 `.deb` on Ubuntu on every PR. The server is built with invariant globalization, so it
 never needs the system's ICU (`libicu`).
 
 ## Deployment
