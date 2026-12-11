@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import TerminalView from '../app/_terminal/TerminalView'
 
 /** The terminal as the page shows it: chosen in the sidebar, so it is visible. */
@@ -8,7 +8,7 @@ function View({ visible = true, onEnded = () => {} }: { visible?: boolean; onEnd
 }
 
 const xterm = vi.hoisted(() => ({
-  terminals: [] as { options: Record<string, unknown>; openedIn: HTMLElement | null; disposed: boolean; focused: boolean; addons: unknown[] }[],
+  terminals: [] as { options: Record<string, unknown>; openedIn: HTMLElement | null; disposed: boolean; focused: boolean; addons: unknown[]; pasted: string[] }[],
   fits: 0,
   webgl: [] as { disposed: boolean; lost?: () => void }[],
   webglFails: false,
@@ -24,6 +24,7 @@ vi.mock('@xterm/xterm', () => ({
     disposed = false
     focused = false
     addons: unknown[] = []
+    pasted: string[] = []
     constructor(public options: Record<string, unknown>) { xterm.terminals.push(this) }
     loadAddon(addon: unknown) {
       if (xterm.webglActivationFails && xterm.webgl.includes(addon as never)) throw new Error('WebGL could not start')
@@ -32,6 +33,7 @@ vi.mock('@xterm/xterm', () => ({
     open(element: HTMLElement) { this.openedIn = element }
     focus() { this.focused = true }
     write() {}
+    paste(text: string) { this.pasted.push(text) }
     onData() { return { dispose() {} } }
     onBinary() { return { dispose() {} } }
     onResize() { return { dispose() {} } }
@@ -332,5 +334,63 @@ describe('the terminal view drawing', () => {
       vi.doUnmock('@xterm/addon-webgl')
       vi.resetModules()
     }
+  })
+
+  test('an image dragged over the terminal says it can be dropped, and dropped, its path is pasted into the agent', async () => {
+    const sent: { url: string; init: RequestInit }[] = []
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      sent.push({ url, init })
+      return new Response(JSON.stringify({ path: '/Users/simon/.switchboard/drops/a1.png' }), { status: 201 })
+    })
+    render(<View />)
+    await waitFor(() => expect(xterm.terminals).toHaveLength(1))
+    const area = screen.getByTestId('terminal-drop-area')
+    const photo = new File([new Uint8Array([0x89, 0x50])], 'IMG_0042.png', { type: 'image/png' })
+    const transfer = { types: ['Files'], files: [photo], dropEffect: 'none' }
+
+    fireEvent.dragOver(area, { dataTransfer: transfer })
+    expect(screen.getByText('Drop to give the image to the agent')).toBeDefined()
+    fireEvent.drop(area, { dataTransfer: transfer })
+
+    await waitFor(() => expect(xterm.terminals[0].pasted).toEqual(['/Users/simon/.switchboard/drops/a1.png ']))
+    expect(sent).toHaveLength(1)
+    expect(sent[0].url).toBe('/api/drops')
+    expect(sent[0].init.method).toBe('POST')
+    expect(sent[0].init.body).toBe(photo)
+    expect(screen.queryByText('Drop to give the image to the agent')).toBeNull()
+    expect(xterm.terminals[0].focused).toBe(true)
+  })
+
+  test('dragging something that is not a file, such as text, is left to the browser', async () => {
+    render(<View />)
+    await waitFor(() => expect(xterm.terminals).toHaveLength(1))
+
+    fireEvent.dragOver(screen.getByTestId('terminal-drop-area'), { dataTransfer: { types: ['text/plain'], files: [] } })
+
+    expect(screen.queryByText('Drop to give the image to the agent')).toBeNull()
+  })
+
+  test('dragging away hides the hint', async () => {
+    render(<View />)
+    await waitFor(() => expect(xterm.terminals).toHaveLength(1))
+    const area = screen.getByTestId('terminal-drop-area')
+
+    fireEvent.dragOver(area, { dataTransfer: { types: ['Files'], files: [] } })
+    fireEvent.dragLeave(area, { relatedTarget: null })
+
+    expect(screen.queryByText('Drop to give the image to the agent')).toBeNull()
+  })
+
+  test('a refused drop says why in the header', async () => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: 'Only PNG, JPEG, GIF and WebP images can be dropped on an agent.' }), { status: 415 }))
+    render(<View />)
+    await waitFor(() => expect(xterm.terminals).toHaveLength(1))
+
+    fireEvent.drop(screen.getByTestId('terminal-drop-area'), {
+      dataTransfer: { types: ['Files'], files: [new File(['x'], 'a.heic', { type: 'image/heic' })] },
+    })
+
+    expect(await screen.findByText('Only PNG, JPEG, GIF and WebP images can be dropped on an agent.')).toBeDefined()
+    expect(xterm.terminals[0].pasted).toEqual([])
   })
 })
