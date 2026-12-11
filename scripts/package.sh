@@ -1,16 +1,19 @@
 #!/bin/sh
-# Builds a release package for one Mac chip: the server published self-contained (no .NET needed), the static web
-# page, and the start command, as switchboard-<version>-macos-<arm64|x64>.tar.gz (Homebrew route, Simon 2026-12-08).
-#   sh scripts/package.sh <osx-arm64|osx-x64> <version> <out-dir>
+# Builds a release package for one Mac chip or Linux architecture: the server published self-contained (no .NET
+# needed), the static web page, and the start command, as switchboard-<version>-<macos|linux>-<arm64|x64>.tar.gz
+# (Homebrew route, Simon 2026-12-08; Linux, ADR-0009).
+#   sh scripts/package.sh <osx-arm64|osx-x64|linux-x64|linux-arm64> <version> <out-dir>
 set -eu
 
 rid="${1:-}"; version="${2:-}"; out="${3:-}"
 case "$rid" in
   osx-arm64) suffix=macos-arm64 ;;
   osx-x64) suffix=macos-x64 ;;
-  *) echo "usage: sh scripts/package.sh <osx-arm64|osx-x64> <version> <out-dir>" >&2; exit 2 ;;
+  linux-x64) suffix=linux-x64 ;;
+  linux-arm64) suffix=linux-arm64 ;;
+  *) echo "usage: sh scripts/package.sh <osx-arm64|osx-x64|linux-x64|linux-arm64> <version> <out-dir>" >&2; exit 2 ;;
 esac
-[ -n "$version" ] && [ -n "$out" ] || { echo "usage: sh scripts/package.sh <osx-arm64|osx-x64> <version> <out-dir>" >&2; exit 2; }
+[ -n "$version" ] && [ -n "$out" ] || { echo "usage: sh scripts/package.sh <osx-arm64|osx-x64|linux-x64|linux-arm64> <version> <out-dir>" >&2; exit 2; }
 # The version names the archive, so only a release version (1.2.3, or 1.2.3-rc.1) is accepted: no spaces, slashes or
 # line breaks can reach a path.
 newline='

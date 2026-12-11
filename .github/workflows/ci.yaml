@@ -42,6 +42,14 @@ jobs:
         run: |
           sh scripts/package.sh osx-arm64 0.0.0-ci "$RUNNER_TEMP/dist"
           node .github/scripts/check-mac-package.mjs "$RUNNER_TEMP/dist/switchboard-0.0.0-ci-macos-arm64.tar.gz" 0.0.0-ci arm64
+      - name: Linux package built and started in a clean container
+        # ADR-0009: the server must start on a Linux system with nothing but the package, so it starts in a container
+        # without ICU or .NET (the runner has both) and must answer /api/health.
+        run: |
+          sh scripts/package.sh linux-x64 0.0.0-ci "$RUNNER_TEMP/dist"
+          docker run --rm -v "$PWD:/repo" -v "$RUNNER_TEMP/dist:/dist:ro" -w /repo \
+            node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 \
+            node .github/scripts/check-linux-package.mjs /dist/switchboard-0.0.0-ci-linux-x64.tar.gz 0.0.0-ci x64 --start
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mac-package-arm64

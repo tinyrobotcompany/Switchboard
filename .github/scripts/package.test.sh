@@ -64,6 +64,19 @@ for version in "1.2/../../x" "1.2.3 extra" "" "-1"; do
 done
 echo "ok - package.sh builds a self-contained archive per Mac chip and refuses other platforms and odd versions"
 
+# Linux (ADR-0009): the same layout, self-contained for each Linux architecture.
+for arch in x64 arm64; do
+  CALLS="$repo/calls" PATH="$repo/bin:$PATH" sh "$repo/scripts/package.sh" "linux-$arch" 1.2.3 "$dist" > "$repo/output" 2>&1 \
+    || { cat "$repo/output" >&2; fail "package.sh failed for linux-$arch"; }
+  linux="$dist/switchboard-1.2.3-linux-$arch.tar.gz"
+  [ -f "$linux" ] || fail "no archive named switchboard-1.2.3-linux-$arch.tar.gz"
+  [ "$(tar -tzf "$linux" | cut -d/ -f1 | grep -v '^\.$' | sort -u | tr '\n' ' ')" = "bin libexec share " ] \
+    || fail "the linux-$arch archive root is not exactly bin/, libexec/ and share/"
+  grep -q "dotnet publish Switchboard.Api/Switchboard.Api.csproj -c Release -r linux-$arch --self-contained .*-p:RestoreLockedMode=true" "$repo/calls" \
+    || fail "the server was not published self-contained for linux-$arch with the locked dependencies"
+done
+echo "ok - package.sh builds a self-contained archive per Linux architecture"
+
 # --- packaging/switchboard ------------------------------------------------------------------------------------------
 installed() {
   local dir; dir="$(scratch)"
@@ -82,6 +95,8 @@ if [ "$1" = "-Ra" ]; then [ "$2" = "Google Chrome" ] && [ -z "${NO_CHROME:-}" ];
 echo "open $*" >> "$CALLS"
 SH
   printf '#!/bin/sh\nexit 0\n' > "$dir/tools/tmux"
+  # The system it runs on: a Mac unless OS_NAME says otherwise, whatever machine runs these tests.
+  printf '#!/bin/sh\necho "${OS_NAME:-Darwin}"\n' > "$dir/tools/uname"
   chmod +x "$dir/switchboard/bin/switchboard" "$dir/switchboard/libexec/switchboard-server" "$dir/tools/"*
   echo "$dir"
 }
@@ -120,6 +135,49 @@ if CALLS="$bare/calls" PATH="$bare/tools" Switchboard__StateDirectory="$bare/sta
 grep -q "tmux is required" "$bare/output" || fail "a missing tmux is not explained"
 [ ! -f "$bare/calls" ] || fail "the server ran without tmux"
 echo "ok - without tmux it says what to install and starts nothing"
+
+# --- On Linux (ADR-0009) ----------------------------------------------------------------------------------------------
+# Only the tools the start command needs and the stand-ins given, so a browser installed on the machine (GitHub's Ubuntu
+# runners have Chrome) is never found. linux_app <browser stand-in>...: each one records how it was called.
+linux_app() {
+  local dir; dir="$(installed)"; rm "$dir/tools/open"
+  for tool in cat dirname sleep basename; do ln -s "$(command -v "$tool")" "$dir/tools/$tool"; done
+  for browser in "$@"; do printf '#!/bin/sh\necho "%s $*" >> "$CALLS"\n' "$browser" > "$dir/tools/$browser"; chmod +x "$dir/tools/$browser"; done
+  echo "$dir"
+}
+linux_start() { # linux_start <dir>: runs the start command as on Linux.
+  OS_NAME=Linux CALLS="$1/calls" PATH="$1/tools" Switchboard__Port=4998 Switchboard__StateDirectory="$1/state" \
+    "$1/switchboard/bin/switchboard" > "$1/output" 2>&1 && status=0 || status=$?
+  sleep 1; return "$status"
+}
+for chrome in google-chrome-stable google-chrome; do
+  linux="$(linux_app "$chrome" xdg-open)"; linux_start "$linux" || { cat "$linux/output" >&2; fail "the start command failed on Linux"; }
+  grep -qx "$chrome http://127.0.0.1:4998/#token=fresh-token" "$linux/calls" \
+    || { cat "$linux/calls" >&2; fail "on Linux, Chrome ($chrome) was not opened with the new token"; }
+  grep -q "^xdg-open" "$linux/calls" && fail "on Linux with Chrome, the default browser was opened too"
+  grep -q "Google Chrome" "$linux/output" && fail "on Linux with Chrome, it said Chrome is needed"
+done
+echo "ok - on Linux it opens Chrome with the new token"
+
+linux="$(linux_app xdg-open)"; linux_start "$linux" || { cat "$linux/output" >&2; fail "the start command failed on Linux without Chrome"; }
+grep -qx "xdg-open http://127.0.0.1:4998/#token=fresh-token" "$linux/calls" \
+  || { cat "$linux/calls" >&2; fail "on Linux without Chrome, the default browser was not opened"; }
+grep -q "Google Chrome" "$linux/output" || fail "on Linux without Chrome, it did not say Chrome is needed"
+grep -q "^server in libexec" "$linux/calls" || fail "on Linux without Chrome, the server did not start"
+echo "ok - on Linux without Chrome it opens the default browser and says Chrome is needed"
+
+linux="$(linux_app)"; linux_start "$linux" || { cat "$linux/output" >&2; fail "the start command failed with no browser"; }
+grep -q "^server in libexec" "$linux/calls" || fail "with no browser at all, the server did not start"
+grep -q "Google Chrome" "$linux/output" || fail "with no browser at all, it did not say Chrome is needed"
+grep -q "fresh-token" "$linux/output" && fail "the sign-in token was printed (ADR-0004: never logged)"
+echo "ok - on Linux with no browser at all it starts the server, asks for Chrome and never prints the token"
+
+linux="$(linux_app google-chrome)"; rm "$linux/tools/tmux"
+if linux_start "$linux"; then fail "it started without tmux on Linux"; fi
+grep -q "tmux is required" "$linux/output" || fail "a missing tmux is not explained on Linux"
+grep -q "brew install" "$linux/output" && fail "on Linux, the tmux hint names Homebrew"
+grep -q "apt install tmux" "$linux/output" || { cat "$linux/output" >&2; fail "on Linux, the tmux hint does not name apt"; }
+echo "ok - on Linux without tmux it names the system's package manager"
 
 # --- Automatic update at start (Simon, 2026-12-09) --------------------------------------------------------------------
 # Running switchboard installs a newer release first, then starts it: no separate upgrade command. Stand-ins: curl
@@ -279,14 +337,14 @@ grep -q "^curl\|^brew upgrade" "$archive/calls" && fail "an unpacked archive upd
 grep -q "^server in libexec" "$archive/calls" || fail "the unpacked archive did not start itself"
 echo "ok - it can be turned off, never loops, and leaves an install without Homebrew alone"
 
-# --- The Mac runtime sections of the lock files ---------------------------------------------------------------------
-# RuntimeIdentifiers (backend/Directory.Build.props) adds an osx-arm64 and an osx-x64 section to each app project's lock
+# --- The runtime sections of the lock files --------------------------------------------------------------------------
+# RuntimeIdentifiers (backend/Directory.Build.props) adds an osx-arm64, osx-x64, linux-x64 and linux-arm64 section to each app project's lock
 # file. They hold no packages: the .NET runtime in the package comes from the SDK. A runtime-specific package appearing
 # there would ship in the package, so it must be a deliberate, reviewed change: this check then fails until it is
 # listed here.
 for lock in "$ROOT"/backend/Switchboard.{Api,Application,Domain,Infrastructure}/packages.lock.json; do
-  for rid in osx-arm64 osx-x64; do
+  for rid in osx-arm64 osx-x64 linux-x64 linux-arm64; do
     grep -q "\"net10.0/$rid\": {}" "$lock" || fail "$(basename "$(dirname "$lock")") lists packages for $rid: review them, then update this check"
   done
 done
-echo "ok - the Mac runtime sections of the lock files hold no packages"
+echo "ok - the Mac and Linux runtime sections of the lock files hold no packages"
