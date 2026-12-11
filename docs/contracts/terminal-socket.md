@@ -41,6 +41,11 @@ Both need the session cookie and Switchboard's own `Origin` (ADR-0004).
   starts with the last part typed, in any letter case, at most 100, sorted; hidden ones only when the last part starts
   with a dot. Above the home folder, only the next step towards it (`/Users/simon` → `/Users/simonholmes`), never a
   folder beside it. Nothing for a path that is not absolute: an empty list.
+- `POST /api/drops` (session cookie and Switchboard's Origin required) with an image as the raw body keeps it for the
+  agent (Simon, 2026-12-11; ADR-0004): 201 with `{"path":"…"}`, a random file name in `<state>/drops` (owner-only).
+  415 with `{"error":"…"}` unless its first bytes are PNG, JPEG, GIF or WebP, whatever name or type the page gives;
+  413 over 20 MB. Images kept for more than a day are removed at the next drop. The page pastes the path into the
+  terminal, escaped as macOS Terminal types a dropped file, and Claude Code attaches the image.
 - Every tmux call ends after 10 seconds, so a hung tmux gives an error instead of a request that never ends.
 
 ## Opening

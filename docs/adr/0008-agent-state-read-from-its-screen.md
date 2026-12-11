@@ -23,8 +23,9 @@ read-only) and applies one rule to Claude Code and Codex alike:
 
 | The bottom of the screen shows | The agent is |
 |---|---|
-| An approval dialog: a question, then numbered choices whose first one agrees ("Yes…", "Allow…"), one of them selected, and below them at most the dialog's hint | **Needs you**, with that question |
-| A working line just above the input box ("… esc to interrupt", "Waiting for … to finish", a spinner "…ing…") | **Working**, with that line, without its timer |
+| An approval dialog: a question, then numbered choices whose first one agrees ("Yes…", "Allow…"), one of them selected, and below them at most the dialog's hint (one or more lines of "<key> to <action>") | **Needs you**, with that question |
+| Claude Code's question to Simon (AskUserQuestion): under a border, its tab bar ("Ask · …"), the question and numbered answers, then its hint, and below that at most the input box with Simon's message | **Needs you**, "Question for you", with that question |
+| A working line just above the input box ("… esc to interrupt", "Waiting for … to finish", a spinner "…ing…"), past any notice drawn on the right ("✔ Update installed") | **Working**, with that line, without its timer |
 | Neither | as its log says (finished: **Your turn**, then **Idle** after 10 minutes) |
 
 - Only a change is passed on, as a `screenRead` event with no timestamp: reading a screen is not the agent's activity.
@@ -32,6 +33,9 @@ read-only) and applies one rule to Claude Code and Codex alike:
   the screen.
 - Only the question and the working line leave the screen reader; no other screen text is kept or logged (PRD SEC-05).
 - Switchboard still answers nothing (ADR-0005): approvals are answered in the terminal.
+- Claude Code writes no log line for its question until it is answered (2.1.341, 2026-12-11), so only the screen shows
+  it waiting. The question is read by its frame, not its answers: they change as Simon types one of his own. Where a
+  log does hold the question first, it is a question for Simon too, until its answer arrives.
 
 ## Alternatives considered
 

@@ -132,6 +132,7 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
         AddUsage(message);
 
         var texts = new List<string>();
+        AttentionRaised? question = null;
         foreach (var block in SplitContent(message.GetProperty("content"), texts))
         {
             var blockType = OptionalString(block, "type");
@@ -140,6 +141,10 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
                 var name = block.GetProperty("name").GetString()!;
                 var input = block.TryGetProperty("input", out var value) ? value : default;
                 payloads.Add(new ToolCallStarted(block.GetProperty("id").GetString()!, name, ToolSummary.For(name, input)));
+                if (name == AskUserQuestion)
+                {
+                    question = new AttentionRaised(AttentionKind.QuestionToSimon, QuestionText(input));
+                }
             }
             else if (!KnownSilentBlocks.Contains(blockType ?? ""))
             {
@@ -158,7 +163,39 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
             payloads.Add(new MessageAdded(MessageRole.Assistant, text));
         }
 
+        if (question is not null)
+        {
+            // Last: a message in the same line would otherwise clear it. The answer (its tool result) clears it.
+            payloads.Add(question);
+        }
+
         return "assistant";
+    }
+
+    /// <summary>
+    /// Claude Code's question to Simon: it waits for his answer, it does not work (Simon, 2026-12-11: listed as Working
+    /// while it waited for him).
+    /// </summary>
+    private const string AskUserQuestion = "AskUserQuestion";
+
+    /// <summary>The first question asked, saying how many more there are, or null when none can be read.</summary>
+    private static string? QuestionText(JsonElement input)
+    {
+        if (input.ValueKind != JsonValueKind.Object || !input.TryGetProperty("questions", out var questions)
+            || questions.ValueKind != JsonValueKind.Array || questions.GetArrayLength() == 0
+            || questions[0].ValueKind != JsonValueKind.Object || !questions[0].TryGetProperty("question", out var first)
+            || first.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        var more = questions.GetArrayLength() - 1;
+        return more switch
+        {
+            0 => first.GetString(),
+            1 => $"{first.GetString()} (and 1 more question)",
+            _ => $"{first.GetString()} (and {more} more questions)",
+        };
     }
 
     private void AddModel(JsonElement message)
