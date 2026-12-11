@@ -79,7 +79,9 @@ switchboard
 ```
 
 apt installs tmux 3.4+ with it, under `/usr/lib/switchboard`, with the `switchboard` command in `/usr/bin`. New releases
-come with `sudo apt update && sudo apt upgrade`. The repository keeps the 3 newest versions. Each release also attaches
+come with `sudo apt update && sudo apt upgrade`: Switchboard never runs sudo itself, but when a newer release is out,
+the page and the terminal say "Switchboard 0.26.0 is available: install it with `sudo apt update && sudo apt upgrade
+switchboard`, then stop Switchboard with Ctrl+C and run `switchboard` again". The repository keeps the 3 newest versions. Each release also attaches
 its `.deb` files (`switchboard_<version>_amd64.deb`, `_arm64.deb`): `sudo apt install ./switchboard_<version>_amd64.deb`.
 Debian 12 is refused: its tmux (3.3a) is older than the 3.4 the tests run against
 ([ADR-0009](docs/adr/0009-linux-through-homebrew-and-an-apt-repository.md)). Without Homebrew or apt, each release attaches a package per architecture (`switchboard-<version>-linux-x64.tar.gz`, `-linux-arm64`), with its own .NET and web page:
@@ -96,7 +98,8 @@ release is out.
 
 ### Updates
 
-Running `switchboard` is all you do: there is no upgrade command to type. Each time you run it, it asks GitHub for the
+With Homebrew (macOS or Linux), running `switchboard` is all you do: there is no upgrade command to type. Installed with
+apt, you run the apt command the notice gives (above). Each time you run it, it asks GitHub for the
 latest release. When a newer one exists, it prints "Updating Switchboard 0.25.2 to 0.26.0...", installs it with
 Homebrew (`brew update`, then `brew upgrade switchboard`, which it runs itself), and starts the new release. When
 nothing is newer, Homebrew isn't run at all, so starting stays quick. Agents keep running throughout: they live in

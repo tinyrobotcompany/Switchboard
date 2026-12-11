@@ -34,8 +34,32 @@ public sealed class UpdateEndpointTests : IDisposable
         var body = await GetAsync(Host(version: "0.23.1"));
 
         Assert.Equal(
-            """{"current":"0.23.1","latest":"0.24.0","available":true,"releaseUrl":"https://github.com/tinyrobotcompany/Switchboard/releases/tag/v0.24.0"}""",
+            """{"current":"0.23.1","latest":"0.24.0","available":true,"releaseUrl":"https://github.com/tinyrobotcompany/Switchboard/releases/tag/v0.24.0","installCommand":null}""",
             body);
+    }
+
+    [Fact]
+    public async Task Installed_with_apt_the_page_and_the_terminal_get_the_apt_command()
+    {
+        feed.Latest = new ReleaseVersion(0, 24, 0);
+        using var app = Host(version: "0.23.1", installer: "apt");
+
+        var body = await GetAsync(app);
+
+        Assert.Equal(
+            """{"current":"0.23.1","latest":"0.24.0","available":true,"releaseUrl":"https://github.com/tinyrobotcompany/Switchboard/releases/tag/v0.24.0","installCommand":"sudo apt update && sudo apt upgrade switchboard"}""",
+            body);
+        Assert.Contains("install it with sudo apt update && sudo apt upgrade switchboard", terminal.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Installed_with_apt_and_up_to_date_it_offers_no_command()
+    {
+        feed.Latest = new ReleaseVersion(0, 23, 1);
+
+        var body = await GetAsync(Host(version: "0.23.1", installer: "apt"));
+
+        Assert.Equal("""{"current":"0.23.1","latest":"0.23.1","available":false,"releaseUrl":null,"installCommand":null}""", body);
     }
 
     [Fact]
@@ -45,7 +69,7 @@ public sealed class UpdateEndpointTests : IDisposable
 
         var body = await GetAsync(Host(version: "0.23.1"));
 
-        Assert.Equal("""{"current":"0.23.1","latest":"0.23.1","available":false,"releaseUrl":null}""", body);
+        Assert.Equal("""{"current":"0.23.1","latest":"0.23.1","available":false,"releaseUrl":null,"installCommand":null}""", body);
     }
 
     [Fact]
@@ -53,7 +77,7 @@ public sealed class UpdateEndpointTests : IDisposable
     {
         var body = await GetAsync(Host(version: null));
 
-        Assert.Equal("""{"current":null,"latest":null,"available":false,"releaseUrl":null}""", body);
+        Assert.Equal("""{"current":null,"latest":null,"available":false,"releaseUrl":null,"installCommand":null}""", body);
         Assert.Equal(0, feed.Calls);
     }
 
@@ -64,7 +88,7 @@ public sealed class UpdateEndpointTests : IDisposable
 
         var body = await GetAsync(Host(version: "0.23.1", updateCheck: "false"));
 
-        Assert.Equal("""{"current":null,"latest":null,"available":false,"releaseUrl":null}""", body);
+        Assert.Equal("""{"current":null,"latest":null,"available":false,"releaseUrl":null,"installCommand":null}""", body);
         Assert.Equal(0, feed.Calls);
     }
 
@@ -151,9 +175,15 @@ public sealed class UpdateEndpointTests : IDisposable
         Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
     }
 
-    private WebApplicationFactory<Program> Host(string? version, string? updateCheck = null, SwitchboardFactory? start = null, TextWriter? writer = null) =>
+    private WebApplicationFactory<Program> Host(
+        string? version, string? updateCheck = null, SwitchboardFactory? start = null, TextWriter? writer = null, string? installer = null) =>
         (start ?? factory).WithWebHostBuilder(builder =>
         {
+            if (installer is not null)
+            {
+                builder.UseSetting("Switchboard:Installer", installer);
+            }
+
             if (version is not null)
             {
                 builder.UseSetting("Switchboard:Version", version);

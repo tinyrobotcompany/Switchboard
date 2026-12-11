@@ -14,6 +14,26 @@ public sealed class UpdateAnnouncementTests
         Assert.Equal("Switchboard 0.25.0 is available (you have 0.24.1): stop Switchboard with Ctrl+C and run switchboard to install it.", line);
     }
 
+    // ADR-0009, "Tell, don't run": an apt install is upgraded by Simon with apt; Switchboard never runs sudo.
+    [Fact]
+    public void Installed_with_apt_the_line_gives_the_apt_command()
+    {
+        var line = UpdateAnnouncement.For(new UpdateStatus("0.24.1", "0.25.0", Available: true), installer: "apt");
+
+        Assert.Equal(
+            "Switchboard 0.25.0 is available (you have 0.24.1): install it with sudo apt update && sudo apt upgrade switchboard, then stop Switchboard with Ctrl+C and run switchboard again.",
+            line);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("snap")]
+    public void Any_other_installer_keeps_the_usual_line(string? installer) =>
+        Assert.Equal(
+            "Switchboard 0.25.0 is available (you have 0.24.1): stop Switchboard with Ctrl+C and run switchboard to install it.",
+            UpdateAnnouncement.For(new UpdateStatus("0.24.1", "0.25.0", Available: true), installer));
+
     [Theory]
     [InlineData("0.25.0", "0.25.0", false)]
     [InlineData(null, null, false)]
