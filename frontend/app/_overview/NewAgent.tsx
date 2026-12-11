@@ -28,13 +28,17 @@ function NewAgentDialog({ recentProjects, onClose, onStarted }: { recentProjects
   const [error, setError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
   const [matches, setMatches] = useState<string[]>([])
+  const [hint, setHint] = useState<string | null>(null)
   const asking = useRef(false)
 
-  /** Tab completes the folder as a shell does; with nothing to complete it moves on as usual (Simon, 2026-12-10). */
+  /**
+   * Tab completes the folder as a shell does and never leaves the field (Simon, 2026-12-11): with nothing to complete
+   * it says so. Shift+Tab still goes back, so the field is no keyboard trap.
+   */
   async function complete(event: KeyboardEvent<HTMLInputElement>) {
-    // A second Tab while the first still waits moves on as usual, so Tab is never held (Codex review of #136).
-    if (event.key !== 'Tab' || event.shiftKey || folder === '' || asking.current) return
+    if (event.key !== 'Tab' || event.shiftKey) return
     event.preventDefault()
+    if (folder === '' || asking.current) return // Nothing typed yet, or the first Tab is still being answered.
     const field = event.currentTarget
     const typed = folder
     asking.current = true
@@ -43,11 +47,13 @@ function NewAgentDialog({ recentProjects, onClose, onStarted }: { recentProjects
     })
     // Typed on, or moved on, meanwhile: an answer for older text changes nothing (Codex review of #136).
     if (field.value !== typed || document.activeElement !== field) return
-    if (found.length === 0) {
+    if (found === null || found.length === 0) {
       setMatches([])
-      moveOn(field)
+      setHint(found === null ? 'Could not read the folders. If Switchboard restarted, use the tab it opened.' : 'No folder matches.')
       return
     }
+
+    setHint(null)
 
     const shared = found.length === 1 ? `${found[0]}/` : sharedStart(found)
     setFolder(shared.length > folder.length ? shared : folder)
@@ -57,6 +63,7 @@ function NewAgentDialog({ recentProjects, onClose, onStarted }: { recentProjects
   function choose(path: string) {
     setFolder(path)
     setMatches([])
+    setHint(null)
   }
 
   async function start() {
@@ -96,14 +103,18 @@ function NewAgentDialog({ recentProjects, onClose, onStarted }: { recentProjects
             onChange={(event) => {
               setFolder(event.target.value)
               setMatches([])
+              setHint(null)
             }}
             onKeyDown={complete}
+            autoFocus
             autoComplete="off"
             spellCheck={false}
             placeholder="/Users/you/Projects/…"
             className="rounded-lg border border-line bg-bg px-3 py-2 font-mono text-[13px] text-text"
           />
         </label>
+
+        {hint && <p role="status" className="m-0 -mt-2 text-[13px] text-muted">{hint}</p>}
 
         {matches.length > 0 && (
           <ul aria-label="Matching folders" className="m-0 -mt-2 flex max-h-48 list-none flex-col gap-0.5 overflow-y-auto rounded-lg border border-line p-1">
@@ -169,8 +180,3 @@ function withoutEndSlash(path: string): string {
   return path.length > 1 ? path.replace(/\/+$/, '') : path
 }
 
-/** Tab with nothing to complete: focus goes to the next control in the dialog, as Tab would have done. */
-function moveOn(field: HTMLInputElement) {
-  const controls = [...(field.closest('[role="dialog"]')?.querySelectorAll<HTMLElement>('input, button:not([disabled])') ?? [])]
-  controls[controls.indexOf(field) + 1]?.focus()
-}

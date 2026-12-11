@@ -66,18 +66,21 @@ async function reason(response: Response): Promise<string> {
   return `Switchboard refused the request (${response.status}).`
 }
 
-/** The folders inside the home folder that complete what is typed, as Tab does in a shell (Simon, 2026-12-10). */
-export async function completeFolder(path: string): Promise<string[]> {
+/**
+ * The folders inside the home folder that complete what is typed, as Tab does in a shell (Simon, 2026-12-10), or null
+ * when Switchboard refused or did not answer in time, so the page can say so rather than do nothing.
+ */
+export async function completeFolder(path: string): Promise<string[] | null> {
   // An answer later than this is no use to Tab, which must move on rather than wait (Codex review of #136).
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), CompletionTimeoutMs)
   try {
     const response = await fetch(`/api/folders?path=${encodeURIComponent(path)}`, { credentials: 'same-origin', signal: controller.signal })
-    if (!response.ok) return []
+    if (!response.ok) return null
     const body = (await response.json()) as { folders?: unknown }
-    return Array.isArray(body.folders) ? body.folders.filter((f): f is string => typeof f === 'string') : []
+    return Array.isArray(body.folders) ? body.folders.filter((f): f is string => typeof f === 'string') : null
   } catch {
-    return [] // Not reachable, or too slow: nothing to complete.
+    return null // Not reachable, or too slow.
   } finally {
     clearTimeout(timeout)
   }
