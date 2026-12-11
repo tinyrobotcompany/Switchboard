@@ -108,7 +108,7 @@ internal sealed class TmuxTerminalConnection : ITerminalConnection
     private async Task ReadScreenAsync(CancellationToken cancellationToken)
     {
         var snapshot = await SendCommandsAsync(
-            [$"capture-pane -p -e -t {target}", $"display-message -p -t {target} \"#{{cursor_x}} #{{cursor_y}}\""],
+            [$"capture-pane -p -e -t {target}", $"display-message -p -t {target} \"#{{cursor_x}} #{{cursor_y}} #{{bracket_paste_flag}}\""],
             cancellationToken);
         var lines = snapshot[0].Lines;
         var position = Encoding.ASCII.GetString(snapshot[1].Lines.Single()).Split(' ');
@@ -122,7 +122,10 @@ internal sealed class TmuxTerminalConnection : ITerminalConnection
 
         var x = int.Parse(position[0], CultureInfo.InvariantCulture) + 1;
         var y = int.Parse(position[1], CultureInfo.InvariantCulture) + 1;
-        drawn.AddRange(Encoding.ASCII.GetBytes(string.Create(CultureInfo.InvariantCulture, $"\u001b[0m\u001b[{y};{x}H")));
+        // Whether the agent takes pastes in brackets: the page's terminal learns it only from output, so one opened
+        // after the agent turned it on must be told, or a paste (a dropped image's path) arrives as typed keys.
+        var pastes = position is [_, _, "1", ..] ? "\u001b[?2004h" : "\u001b[?2004l";
+        drawn.AddRange(Encoding.ASCII.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{pastes}\u001b[0m\u001b[{y};{x}H")));
         Screen = drawn.ToArray();
     }
 
