@@ -161,4 +161,20 @@ describe("connect, when Switchboard has restarted", () => {
     expect(onStatus.mock.calls).toEqual([["reconnecting"], ["reconnecting"]])
     expect(source.close).not.toHaveBeenCalled()
   })
+
+  test("a session check that answers after the page closed the stream changes nothing (Codex review of #138)", async () => {
+    let answer: (status: number) => void = () => {}
+    vi.stubGlobal("fetch", vi.fn(() => new Promise((resolve) => { answer = (status) => resolve({ status }) })))
+    const source = { addEventListener: vi.fn(), close: vi.fn(), onopen: null as null | (() => void), onerror: null as null | (() => void) }
+    const onStatus = vi.fn()
+    const close = connect(vi.fn(function () { return source }) as unknown as typeof EventSource, vi.fn(), onStatus)
+
+    source.onerror?.()
+    close()
+    answer(401)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    expect(onStatus.mock.calls).toEqual([["reconnecting"]])
+    expect(source.close).toHaveBeenCalledTimes(1)
+  })
 })

@@ -68,18 +68,23 @@ export function connect(
   source.addEventListener('session', (event) => onMessage('session', (event as MessageEvent<string>).data))
   source.onopen = () => onStatus('live')
   let checking = false
+  let closed = false
   source.onerror = () => {
     onStatus('reconnecting')
     if (checking) return
     checking = true
     sessionRefused().then((refused) => {
       checking = false
-      if (!refused) return
+      // Closed by the page meanwhile: a late answer changes nothing (Codex review of #138).
+      if (!refused || closed) return
       source.close()
       onStatus('restarted')
     })
   }
-  return () => source.close()
+  return () => {
+    closed = true
+    source.close()
+  }
 }
 
 /** Whether Switchboard refuses this tab's session cookie. A server not answering yet is not a refusal. */
