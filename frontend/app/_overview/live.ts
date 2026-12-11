@@ -89,10 +89,17 @@ export function connect(
 
 /** Whether Switchboard refuses this tab's session cookie. A server not answering yet is not a refusal. */
 async function sessionRefused(): Promise<boolean> {
+  // A check that hangs gives up, so the next drop is checked again (Codex review of #138).
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), SessionCheckTimeoutMs)
   try {
-    const response = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store' })
+    const response = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
     return response.status === 401 || response.status === 403
   } catch {
     return false
+  } finally {
+    clearTimeout(timeout)
   }
 }
+
+const SessionCheckTimeoutMs = 2000

@@ -147,7 +147,7 @@ describe("connect, when Switchboard has restarted", () => {
     await vi.waitFor(() => expect(onStatus).toHaveBeenLastCalledWith("restarted"))
     expect(onStatus.mock.calls).toEqual([["reconnecting"], ["restarted"]])
     expect(source.close).toHaveBeenCalled()
-    expect(fetchMock).toHaveBeenCalledWith("/api/session", { credentials: "same-origin", cache: "no-store" })
+    expect(fetchMock).toHaveBeenCalledWith("/api/session", expect.objectContaining({ credentials: "same-origin", cache: "no-store" }))
   })
 
   test("while the session is still valid, or the server is not answering yet, it keeps reconnecting", async () => {
@@ -176,5 +176,28 @@ describe("connect, when Switchboard has restarted", () => {
 
     expect(onStatus.mock.calls).toEqual([["reconnecting"]])
     expect(source.close).toHaveBeenCalledTimes(1)
+  })
+
+  test("a session check that never answers gives up after two seconds, so the next drop is checked again (Codex review of #138)", async () => {
+    vi.useFakeTimers()
+    try {
+      const fetchMock = vi.fn()
+        .mockImplementationOnce((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")))
+        }))
+        .mockResolvedValueOnce({ status: 401 })
+      vi.stubGlobal("fetch", fetchMock)
+      const { source, onStatus } = stream()
+
+      source.onerror?.()
+      await vi.advanceTimersByTimeAsync(2000)
+      source.onerror?.()
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(onStatus).toHaveBeenLastCalledWith("restarted")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
