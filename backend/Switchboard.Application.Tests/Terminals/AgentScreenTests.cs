@@ -79,6 +79,140 @@ public sealed class AgentScreenTests
         Assert.Equal("Allow GitHub to create a pull request?", AgentScreen.Question(moved));
     }
 
+    // Simon's screenshot of 2026-12-11 10:46: Claude Code asking to launch a workflow. Its hint now takes two lines, and
+    // the second one ("ctrl+g to edit script…") hid the dialog: the agent was listed as Working instead of Needs you.
+    private const string ClaudeCodeWorkflowLaunch = """
+        ● Workflow(Tempo Part A: port our own Python scripts/tests to Node or shell and delete them; 3 coding agents + 3 adversarial
+                 checkers; no pushes)
+        ──────────────────────────────────────────────────────────────────────────────
+         Run a dynamic workflow?
+
+           Tempo Part A: port our own Python scripts/tests to Node or shell and delete them; 3 coding agents + 3 adversarial checkers; no
+           pushes
+
+          Phases:
+           1. Port — 3 coding agents, own branch + worktree each, commit only
+              · "${…}nnYour task:n${…}"  · "${…}nnCoding agent's report:n${…}"
+           2. Check — 1 adversarial read-only checker per branch
+
+          Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your usage limit.
+          Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.
+
+          ❯ 1. Yes, run it
+            2. View raw script
+            3. No
+
+          Esc to cancel · Tab to amend · ctrl+x r to report unwanted prompt
+          ctrl+g to edit script in $EDITOR
+        """;
+
+    // The live screen of Claude Code 2.1.341 asking a question (AskUserQuestion), 2026-12-11. Its log holds no line for
+    // the question until it is answered, so the screen is the only sign that it waits for Simon.
+    private const string ClaudeCodeQuestion = """
+        ❯ Use the AskUserQuestion tool once to ask me "Which colour do you prefer?" with the options Red and Blue. Do nothing else.
+
+        ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+          Ask · Colour
+
+          Which colour do you prefer?
+          ❯ 1. Red
+               Choose red.
+            2. Blue
+               Choose blue.
+            3. Type something else
+
+          ↑/↓ to navigate · enter to select · esc to cancel
+        """;
+
+    // Simon's screenshot of 2026-12-11 10:57: while he typed a reply, the question lost its selection mark, and the input
+    // box with his text came below it. Claude Code still waited for his answer; the agent was listed as Working.
+    private const string ClaudeCodeQuestionWhileSimonTypes = """
+        ● PR 4a is committed locally on top of PR 3, and its hook passed. PR 4b hits a storage problem. · summary
+        ──────────────────────────────────────────────────────────────────────────────
+         Ask  apt hosting   Versions   Submit
+
+          Each Switchboard release adds ~86 MB of .deb files to the apt repository, and git keeps every file ever committed, so
+          tinyrobotcompany/apt would grow by ~86 MB per release. How should it be published?
+          1. Replace history (Recommended)
+             Each release, the bot replaces tinyrobotcompany/apt's main branch with a single fresh commit holding only the current files.
+          2. Build it in the apt repo
+             A workflow in tinyrobotcompany/apt downloads the .deb files from Switchboard's GitHub Releases.
+          3. Type something else
+
+
+          Send or clear your message to answer · ctrl+s to stash
+        ──────────────────────────────────────────────────────────────────────────────
+        ❯ This is really, really, really bad ->
+          file:///Users/example/Pictures/screenshot.png /// Claude was waiting for a question it had asked
+        ──────────────────────────────────────────────────────────────────────────────
+          ⏵⏵ auto mode on (shift+tab to cycle) · PR #141
+        """;
+
+    // The same question once Simon types an answer of his own: it takes the place of "Type something else" (2026-12-11).
+    private const string ClaudeCodeQuestionWithTypedAnswer = """
+        ❯ Use the AskUserQuestion tool once to ask me "Which colour do you prefer?" with the options Red and Blue. Do nothing else.
+
+        ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+          Ask · Colour
+
+          Which colour do you prefer?
+            1. Red
+               Choose red.
+            2. Blue
+               Choose blue.
+          ❯ 3. hmm, let me think
+
+          ↑/↓ to navigate · enter to submit · ctrl+g to edit in VS Code · esc to cancel
+        """;
+
+    [Theory]
+    [InlineData(ClaudeCodeQuestion)]
+    [InlineData(ClaudeCodeQuestionWithTypedAnswer)]
+    public void A_question_to_Simon_on_screen_is_a_question_not_an_approval(string screen)
+    {
+        Assert.Equal(new ScreenDialog("Which colour do you prefer?", Approval: false), AgentScreen.Dialog(screen));
+    }
+
+    [Fact]
+    public void A_question_the_agent_wrote_more_after_was_answered()
+    {
+        var answered = ClaudeCodeQuestion + "\n● You chose Red.\n";
+
+        Assert.Null(AgentScreen.Dialog(answered));
+    }
+
+    [Fact]
+    public void A_question_Simon_is_typing_an_answer_to_still_waits_for_him()
+    {
+        Assert.Equal(
+            new ScreenDialog("Each Switchboard release adds ~86 MB of .deb files to the apt repository, and git keeps every file ever committed, so tinyrobotcompany/apt would grow by ~86 MB per release. How should it be published?", Approval: false),
+            AgentScreen.Dialog(ClaudeCodeQuestionWhileSimonTypes));
+    }
+
+    [Theory]
+    [InlineData(CodexAppApproval)]
+    [InlineData(CodexCommandApproval)]
+    [InlineData(ClaudeCodePermission)]
+    [InlineData(ClaudeCodeWorkflowLaunch)]
+    public void A_dialog_whose_first_choice_agrees_is_an_approval(string screen)
+    {
+        Assert.True(AgentScreen.Dialog(screen)?.Approval);
+    }
+
+    [Fact]
+    public void A_workflow_launch_prompt_whose_hint_takes_two_lines_is_still_an_approval()
+    {
+        Assert.Equal("Run a dynamic workflow?", AgentScreen.Question(ClaudeCodeWorkflowLaunch));
+    }
+
+    [Fact]
+    public void Text_below_the_choices_that_is_not_a_key_hint_still_means_the_dialog_was_answered()
+    {
+        var answered = ClaudeCodeWorkflowLaunch + "\n● Running the workflow in the background.\n";
+
+        Assert.Null(AgentScreen.Question(answered));
+    }
+
     [Theory]
     [InlineData("")]
     // Codex at work: Simon's own messages start with the same mark as a selected choice.
@@ -138,6 +272,19 @@ public sealed class AgentScreenTests
           GPT-6-Astra medium · ~/Projects/Applications/skills · Fix medium findings
           ← for agents · ? for shortcuts
         """, "Working")]
+    // Simon's screenshot of 2026-12-11 10:49: a notice drawn on the right, between the working line and the input box,
+    // hid the working line: the agent was listed as Your turn while its workflow ran.
+    [InlineData("""
+        ● Part A is running: 3 agents are porting the Python scripts and tests in parallel, with 3 checkers to follow.
+
+        ✻ Waiting for 1 dynamic workflow to finish
+                                                                               ✔ Update installed · restart to apply
+        ──────────────────────────────────────────────
+        ❯
+        ──────────────────────────────────────────────
+          ⏵⏵ auto mode on (shift+tab to cycle)
+          ◯ tempo-remove-python-tooling  ▱▱▱▱▱▱▱▱  0/3 · 50s · ↓ 235.9k tokens
+        """, "Waiting for 1 dynamic workflow to finish")]
     public void An_agent_at_work_says_so_just_above_its_input_box(string screen, string activity)
     {
         Assert.Equal(activity, AgentScreen.Activity(screen));

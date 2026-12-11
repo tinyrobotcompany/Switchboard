@@ -59,6 +59,7 @@ public static class SwitchboardServer
         app.MapOlderSessions();
         app.MapSessionMessages();
         app.MapTerminals();
+        app.MapDrops();
         app.MapUpdates();
         return app;
     }

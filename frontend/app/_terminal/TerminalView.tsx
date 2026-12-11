@@ -1,7 +1,8 @@
 'use client'
 
 import '@xterm/xterm/css/xterm.css'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { dropImages, sendImage } from './drop'
 import { openTerminal, type TerminalStatus } from './socket'
 
 /**
@@ -19,6 +20,9 @@ export default function TerminalView({ id, title, visible, onEnded, actions }: {
   const container = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<TerminalStatus>('connecting')
   const shown = useRef<() => void>(() => {})
+  const paste = useRef<(text: string) => void>(() => {})
+  const [dragging, setDragging] = useState(false)
+  const [dropProblem, setDropProblem] = useState<string | null>(null)
   const isVisible = useRef(visible)
   const ended = useRef(onEnded)
   useEffect(() => {
@@ -64,7 +68,12 @@ export default function TerminalView({ id, title, visible, onEnded, actions }: {
         fit.fit()
         terminal.focus()
       }
+      paste.current = (text) => {
+        terminal.paste(text) // As a paste, so the agent reads the paths as dropped files, as in a native terminal.
+        terminal.focus()
+      }
       stop = () => {
+        paste.current = () => {}
         window.removeEventListener('resize', refit)
         close()
         terminal.dispose()
@@ -91,16 +100,52 @@ export default function TerminalView({ id, title, visible, onEnded, actions }: {
     }
   }, [id])
 
+  // Only files are taken: dragged text or links are left to the browser.
+  const carriesFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files')
+  const dragOver = (event: DragEvent) => {
+    if (!carriesFiles(event)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+    setDragging(true)
+  }
+  const dragLeave = (event: DragEvent) => {
+    if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDragging(false)
+  }
+  const drop = (event: DragEvent) => {
+    if (!carriesFiles(event)) return
+    event.preventDefault()
+    setDragging(false)
+    if (status !== 'live') {
+      // Its path would go nowhere: say so rather than keep an image the agent never gets (Codex review of #143).
+      setDropProblem('The terminal is not connected, so the image was not given to the agent. Reload the page and drop it again.')
+      return
+    }
+    setDropProblem(null)
+    void dropImages(Array.from(event.dataTransfer.files), sendImage, (text) => paste.current(text)).then(setDropProblem)
+  }
+
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-4 border-b border-line bg-surface px-5 py-2">
         <span className="font-semibold">{title}</span>
         <div className="flex-auto" />
+        {dropProblem && <span role="alert" className="text-[13px] text-attn">{dropProblem}</span>}
         <StatusText status={status} />
         {actions}
       </div>
-      <div className="min-h-0 flex-1 bg-bg p-2">
+      <div
+        data-testid="terminal-drop-area"
+        className="relative min-h-0 flex-1 bg-bg p-2"
+        onDragOver={dragOver}
+        onDragLeave={dragLeave}
+        onDrop={drop}
+      >
         <div ref={container} data-testid="terminal" className="h-full w-full" />
+        {dragging && (
+          <div className="pointer-events-none absolute inset-2 flex items-center justify-center rounded-lg border-2 border-dashed border-accent bg-bg/80 text-[15px] font-semibold text-accent">
+            Drop to give the image to the agent
+          </div>
+        )}
       </div>
     </div>
   )
