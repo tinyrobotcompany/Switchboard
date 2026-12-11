@@ -3,7 +3,7 @@ import type { SessionSnapshot } from './types'
 // The browser side of ADR-0004 §3 (token for cookie) and of the session stream (docs/contracts/session-model.md).
 
 export type Sessions = ReadonlyMap<string, SessionSnapshot>
-export type StreamStatus = 'connecting' | 'live' | 'reconnecting'
+export type StreamStatus = 'connecting' | 'live' | 'reconnecting' | 'restarted'
 
 /** Applies one stream message: a snapshot replaces every session, a session event replaces that one. */
 export function applyMessage(sessions: Sessions, type: 'snapshot' | 'session', data: string): Sessions {
@@ -52,7 +52,12 @@ async function cookieKept(): Promise<boolean> {
   }
 }
 
-/** Opens the stream. EventSource reconnects by itself and resumes with Last-Event-ID. Returns a close function. */
+/**
+ * Opens the stream. EventSource reconnects by itself and resumes with Last-Event-ID. Returns a close function.
+ * Each start of Switchboard makes a new session secret, so a tab left open across a restart (an update, say) is signed
+ * out and would reconnect for ever while every request fails (Simon, 2026-12-11). When the stream drops, the page asks
+ * whether its session still counts; if refused, it stops and reports 'restarted'.
+ */
 export function connect(
   EventSourceType: typeof EventSource,
   onMessage: (type: 'snapshot' | 'session', data: string) => void,
@@ -62,6 +67,39 @@ export function connect(
   source.addEventListener('snapshot', (event) => onMessage('snapshot', (event as MessageEvent<string>).data))
   source.addEventListener('session', (event) => onMessage('session', (event as MessageEvent<string>).data))
   source.onopen = () => onStatus('live')
-  source.onerror = () => onStatus('reconnecting')
-  return () => source.close()
+  let checking = false
+  let closed = false
+  source.onerror = () => {
+    onStatus('reconnecting')
+    if (checking) return
+    checking = true
+    sessionRefused().then((refused) => {
+      checking = false
+      // Closed by the page meanwhile: a late answer changes nothing (Codex review of #138).
+      if (!refused || closed) return
+      source.close()
+      onStatus('restarted')
+    })
+  }
+  return () => {
+    closed = true
+    source.close()
+  }
 }
+
+/** Whether Switchboard refuses this tab's session cookie. A server not answering yet is not a refusal. */
+async function sessionRefused(): Promise<boolean> {
+  // A check that hangs gives up, so the next drop is checked again (Codex review of #138).
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), SessionCheckTimeoutMs)
+  try {
+    const response = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
+    return response.status === 401 || response.status === 403
+  } catch {
+    return false
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+const SessionCheckTimeoutMs = 2000

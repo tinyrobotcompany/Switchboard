@@ -26,6 +26,7 @@ const statusText: Record<PageStatus, string> = {
   connecting: 'Connecting…',
   live: 'Live',
   reconnecting: 'Reconnecting…',
+  restarted: 'Signed out',
   'signed-out': 'Signed out',
   unreachable: 'Not reachable',
   'cookie-blocked': 'Sign-in blocked',
@@ -221,7 +222,7 @@ export function OverviewView({
             </a>
           </p>
         )}
-        {status !== 'signed-out' && status !== 'unreachable' && status !== 'cookie-blocked' && <NewAgent recentProjects={recentProjects} onStarted={onStarted} />}
+        {status !== 'signed-out' && status !== 'restarted' && status !== 'unreachable' && status !== 'cookie-blocked' && <NewAgent recentProjects={recentProjects} onStarted={onStarted} />}
         <span className="flex items-center gap-1.5 text-[13px] text-muted">
           <span className={`size-2 rounded-full ${status === 'live' ? 'bg-ok' : 'bg-attn'}`} aria-hidden="true" />
           {statusText[status]}
@@ -243,6 +244,13 @@ export function OverviewView({
             {status === 'signed-out' && (
               <p className="m-0 rounded-xl border border-attn bg-attn-tint px-5 py-4 text-attn">
                 This start-up link is no longer valid. Open the link Switchboard printed when it started.
+              </p>
+            )}
+
+            {status === 'restarted' && (
+              <p role="alert" className="m-0 rounded-xl border border-attn bg-attn-tint px-5 py-4 text-attn">
+                Switchboard restarted, so this tab is signed out. Use the tab Switchboard opened when it started, or open the
+                link it printed, then close this one.
               </p>
             )}
 

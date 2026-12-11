@@ -478,6 +478,16 @@ describe('the overview page', () => {
     expect(screen.getByText('This start-up link is no longer valid. Open the link Switchboard printed when it started.')).toBeDefined()
   })
 
+  test('a tab left open when Switchboard restarted says to use the new one, and offers no new agent', () => {
+    render(<OverviewView overview={buildOverview([], now)} status="restarted" />)
+
+    expect(screen.getByText('Signed out')).toBeDefined()
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Switchboard restarted, so this tab is signed out. Use the tab Switchboard opened when it started, or open the link it printed, then close this one.',
+    )
+    expect(screen.queryByRole('button', { name: 'New agent' })).toBeNull()
+  })
+
   test('a server that cannot be reached during sign-in says how to try again', () => {
     render(<OverviewView overview={buildOverview([], now)} status="unreachable" />)
 
