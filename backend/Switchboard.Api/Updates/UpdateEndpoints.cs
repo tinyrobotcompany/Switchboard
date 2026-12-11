@@ -29,12 +29,14 @@ public static class UpdateEndpoints
     }
 
     public static void MapUpdates(this WebApplication app) =>
-        app.MapGet("/api/update", async (UpdateChecker checker, HttpResponse response, CancellationToken cancellationToken) =>
+        app.MapGet("/api/update", async (
+            UpdateChecker checker, IOptions<LocalServerOptions> options, HttpResponse response, CancellationToken cancellationToken) =>
         {
             response.Headers.CacheControl = "no-store"; // Each hourly ask must reach this server.
             var status = await checker.StatusAsync(cancellationToken);
             var releaseUrl = status.Available ? Releases + status.Latest : null;
-            return TypedResults.Ok(new { current = status.Current, latest = status.Latest, available = status.Available, releaseUrl });
+            var installCommand = status.Available ? UpdateAnnouncement.InstallCommand(options.Value.Installer) : null;
+            return TypedResults.Ok(new { current = status.Current, latest = status.Latest, available = status.Available, releaseUrl, installCommand });
         });
 
     /// <summary>The installed version, or null when run from source or with the check turned off.</summary>

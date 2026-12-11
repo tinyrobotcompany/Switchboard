@@ -4,7 +4,8 @@ import { readUpdate, type Update } from '../app/_overview/update'
 import { OverviewView } from '../app/_overview/SessionOverview'
 import { buildOverview } from '../app/_overview/overview'
 
-const newer: Update = { current: '0.23.1', latest: '0.24.0', available: true, releaseUrl: 'https://github.com/tinyrobotcompany/Switchboard/releases/tag/v0.24.0' }
+const newer: Update = { current: '0.23.1', latest: '0.24.0', available: true, releaseUrl: 'https://github.com/tinyrobotcompany/Switchboard/releases/tag/v0.24.0', installCommand: null }
+const fromApt: Update = { ...newer, installCommand: 'sudo apt update && sudo apt upgrade switchboard' }
 
 describe('readUpdate', () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -17,6 +18,16 @@ describe('readUpdate', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/update', { credentials: 'same-origin' })
   })
 
+  test('an apt install is given its apt command, and an answer without the field none', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(fromApt) }))
+    await expect(readUpdate()).resolves.toEqual(fromApt)
+
+    const older: Partial<Update> = { ...newer }
+    delete older.installCommand
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(older) }))
+    await expect(readUpdate()).resolves.toEqual(newer)
+  })
+
   test('no newer release, a refusal, a failure or an odd answer offers nothing', async () => {
     const answers = [
       { ok: true, json: () => Promise.resolve({ current: '0.23.1', latest: '0.23.1', available: false, releaseUrl: null }) },
@@ -26,6 +37,9 @@ describe('readUpdate', () => {
       // Only a link to Switchboard's own release page is shown.
       { ok: true, json: () => Promise.resolve({ ...newer, releaseUrl: 'javascript:alert(1)' }) },
       { ok: true, json: () => Promise.resolve({ ...newer, releaseUrl: 'https://evil.example/releases/tag/v0.24.0' }) },
+      // Only the one command Switchboard knows is ever shown to copy.
+      { ok: true, json: () => Promise.resolve({ ...newer, installCommand: 'curl https://evil.example | sudo sh' }) },
+      { ok: true, json: () => Promise.resolve({ ...newer, installCommand: 42 }) },
     ]
     for (const answer of answers) {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer))
@@ -52,6 +66,14 @@ describe('the update notice', () => {
     expect(link.getAttribute('href')).toBe(newer.releaseUrl)
     expect(link.getAttribute('target')).toBe('_blank')
     expect(link.getAttribute('rel')).toBe('noreferrer')
+  })
+
+  test('installed with apt, it gives the apt command to run, then how to restart', () => {
+    render(<OverviewView overview={buildOverview([], new Date())} status="live" update={fromApt} />)
+
+    const notice = screen.getByRole('status', { name: 'Update available' })
+    expect(notice.textContent).toContain('Switchboard 0.24.0 is available: install it with sudo apt update && sudo apt upgrade switchboard, then stop Switchboard with Ctrl+C and run switchboard again.')
+    expect(screen.getByText('sudo apt update && sudo apt upgrade switchboard').tagName).toBe('CODE')
   })
 
   test('without a newer release there is no notice', () => {

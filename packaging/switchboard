@@ -120,8 +120,15 @@ previous="$(cat "$token_file" 2>/dev/null || true)"
   done
 ) &
 
+# Installed with apt (ADR-0009): its update notice then gives the apt command, which Simon runs himself ("Tell, don't
+# run": the start command never runs sudo). dpkg-query -S names the package that installed this very file.
+installer=""
+if [ "$system" = Linux ] && command -v dpkg-query >/dev/null 2>&1; then
+  case "$(dpkg-query -S "$home/bin/switchboard" 2>/dev/null)" in switchboard:*) installer=apt ;; esac
+fi
+
 cd "$home/libexec" # The server's settings (appsettings.json) sit next to it.
 # The packaged version lets the server say when a newer release exists, for example one released while it runs
 # (Switchboard__UpdateCheck=false turns it off).
 exec ./switchboard-server --Switchboard:UiRoot="$home/share/switchboard/ui" \
-  --Switchboard:Version="$(cat "$home/share/switchboard/VERSION")"
+  --Switchboard:Version="$(cat "$home/share/switchboard/VERSION")" ${installer:+--Switchboard:Installer=$installer}

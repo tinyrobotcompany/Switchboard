@@ -26,5 +26,9 @@ public sealed class LocalServerOptions
     /// <c>Switchboard__UpdateCheck=false</c> turns it off.</summary>
     public bool UpdateCheck { get; set; } = true;
 
+    /// <summary>How this copy was installed, as the start command found it: "apt" for the Debian package (ADR-0009), whose
+    /// update notice then gives the apt command; null otherwise.</summary>
+    public string? Installer { get; set; }
+
     public bool HasValidPort => Port is >= 1 and <= 65535;
 }

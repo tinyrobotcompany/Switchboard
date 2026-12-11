@@ -213,10 +213,18 @@ export function OverviewView({
         <div className="flex-auto" />
         {update && (
           <p role="status" aria-label="Update available" className="m-0 flex flex-wrap items-center gap-x-2 text-[13px] text-muted">
-            <span>
-              Switchboard {update.latest} is available: stop Switchboard with Ctrl+C and run{' '}
-              <code className="rounded bg-raised px-1.5 py-0.5 text-text">switchboard</code> to install it.
-            </span>
+            {update.installCommand ? (
+              <span>
+                Switchboard {update.latest} is available: install it with{' '}
+                <code className="rounded bg-raised px-1.5 py-0.5 text-text">{update.installCommand}</code>, then stop Switchboard
+                with Ctrl+C and run <code className="rounded bg-raised px-1.5 py-0.5 text-text">switchboard</code> again.
+              </span>
+            ) : (
+              <span>
+                Switchboard {update.latest} is available: stop Switchboard with Ctrl+C and run{' '}
+                <code className="rounded bg-raised px-1.5 py-0.5 text-text">switchboard</code> to install it.
+              </span>
+            )}
             <a href={update.releaseUrl} target="_blank" rel="noreferrer" className="text-accent underline-offset-2 hover:underline">
               Release notes
             </a>

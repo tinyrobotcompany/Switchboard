@@ -180,6 +180,31 @@ grep -q "brew install" "$linux/output" && fail "on Linux, the tmux hint names Ho
 grep -q "apt install tmux" "$linux/output" || { cat "$linux/output" >&2; fail "on Linux, the tmux hint does not name apt"; }
 echo "ok - on Linux without tmux it names the system's package manager"
 
+# Installed with apt (ADR-0009, "Tell, don't run"): the server is told, so its update notice gives the apt command.
+# dpkg-query -S <file> names the package that installed a file; here, the start command's own file.
+linux="$(linux_app google-chrome)"
+printf '#!/bin/sh\n[ "$1" = -S ] && [ "$2" = "%s" ] && echo "switchboard: $2" && exit 0\nexit 1\n' \
+  "$linux/switchboard/bin/switchboard" > "$linux/tools/dpkg-query"; chmod +x "$linux/tools/dpkg-query"
+linux_start "$linux" || { cat "$linux/output" >&2; fail "the start command failed for an apt install"; }
+grep -q "^server in libexec with .*--Switchboard:Installer=apt" "$linux/calls" \
+  || { cat "$linux/calls" >&2; fail "an apt install did not tell the server it was installed with apt"; }
+grep -q "sudo" "$linux/calls" && fail "the start command ran sudo"
+echo "ok - installed with apt, it tells the server so, and never runs sudo"
+
+linux="$(linux_app google-chrome)"
+printf '#!/bin/sh\necho "dpkg-query: no path found matching pattern $2" >&2; exit 1\n' > "$linux/tools/dpkg-query"; chmod +x "$linux/tools/dpkg-query"
+linux_start "$linux" || { cat "$linux/output" >&2; fail "the start command failed for an unpacked archive on Linux"; }
+grep -q "Installer=" "$linux/calls" && fail "an install apt does not know was said to be from apt"
+# A Mac of its own (Codex review of #147), whose dpkg-query even claims the start command: only Linux asks apt.
+mac="$(installed)"
+printf '#!/bin/sh\necho "switchboard: $2"\n' > "$mac/tools/dpkg-query"; chmod +x "$mac/tools/dpkg-query"
+CALLS="$mac/calls" PATH="$mac/tools:/usr/bin:/bin" Switchboard__Port=4998 Switchboard__StateDirectory="$mac/state" \
+  "$mac/switchboard/bin/switchboard" > "$mac/output" 2>&1 || { cat "$mac/output" >&2; fail "the start command failed on a Mac"; }
+sleep 1
+grep -q "^server in libexec" "$mac/calls" || { cat "$mac/calls" >&2; fail "the Mac server did not start"; }
+grep -q "Installer=" "$mac/calls" && fail "a Mac install was said to be from apt"
+echo "ok - an install apt does not know, or a Mac, names no installer"
+
 # --- Automatic update at start (Simon, 2026-12-09) --------------------------------------------------------------------
 # Running switchboard installs a newer release first, then starts it: no separate upgrade command. Stand-ins: curl
 # answers GitHub's latest release (LATEST, or fails when unset); brew records what it is asked, knows this package as its

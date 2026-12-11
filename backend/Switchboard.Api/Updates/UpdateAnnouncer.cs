@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Options;
+using Switchboard.Api.Security;
 using Switchboard.Application.Updates;
 
 namespace Switchboard.Api.Updates;
@@ -11,9 +13,16 @@ public sealed record UpdateTerminal(TextWriter Writer);
 /// </summary>
 public static class UpdateAnnouncement
 {
-    public static string? For(UpdateStatus status) => status.Available
-        ? $"Switchboard {status.Latest} is available (you have {status.Current}): stop Switchboard with Ctrl+C and run switchboard to install it."
-        : null;
+    /// <summary>What an apt install runs to upgrade (ADR-0009, "Tell, don't run"): Simon runs it; Switchboard never runs sudo.</summary>
+    public const string AptCommand = "sudo apt update && sudo apt upgrade switchboard";
+
+    /// <summary>The command that installs a newer release for this installer, or null when running switchboard does it.</summary>
+    public static string? InstallCommand(string? installer) => installer == "apt" ? AptCommand : null;
+
+    public static string? For(UpdateStatus status, string? installer = null) => !status.Available ? null
+        : InstallCommand(installer) is { } command
+            ? $"Switchboard {status.Latest} is available (you have {status.Current}): install it with {command}, then stop Switchboard with Ctrl+C and run switchboard again."
+            : $"Switchboard {status.Latest} is available (you have {status.Current}): stop Switchboard with Ctrl+C and run switchboard to install it.";
 }
 
 /// <summary>
@@ -22,14 +31,15 @@ public static class UpdateAnnouncement
 /// never worth stopping Switchboard for: a failure here is logged and dropped, as an unhandled one would stop the whole
 /// host.
 /// </summary>
-internal sealed partial class UpdateAnnouncer(UpdateChecker checker, UpdateTerminal terminal, ILogger<UpdateAnnouncer> logger)
+internal sealed partial class UpdateAnnouncer(
+    UpdateChecker checker, UpdateTerminal terminal, IOptions<LocalServerOptions> options, ILogger<UpdateAnnouncer> logger)
     : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         try
         {
-            if (UpdateAnnouncement.For(await checker.StatusAsync(stoppingToken)) is { } line)
+            if (UpdateAnnouncement.For(await checker.StatusAsync(stoppingToken), options.Value.Installer) is { } line)
             {
                 await terminal.Writer.WriteLineAsync(line);
             }
