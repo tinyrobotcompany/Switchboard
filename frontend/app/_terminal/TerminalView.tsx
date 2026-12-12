@@ -3,6 +3,8 @@
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import AppearanceMenu from './AppearanceMenu'
+import FindBar, { type Matches } from './FindBar'
+import { findKey, openLink, searchDecorations } from './tools'
 import { fontOf, onMac, terminalOptions, textSizeKey, themeOf, useAppearance, type Appearance } from './appearance'
 import { dropImages, sendImage } from './drop'
 import { openTerminal, type TerminalStatus } from './socket'
@@ -35,6 +37,11 @@ export default function TerminalView({ id, title, agent, needsYou = false, visib
   const opensWith = useRef(appearance)
   // The open terminal, given the appearance Simon chooses while it runs.
   const restyle = useRef<(appearance: Appearance) => void>(() => {})
+  // The terminal's search, and the find bar over it (Simon, 2026-12-12).
+  const searcher = useRef<{ find(term: string, direction: 'next' | 'previous', typing: boolean): void; clear(): void; focus(): void } | null>(null)
+  const [finding, setFinding] = useState(false)
+  const [matches, setMatches] = useState<Matches>(null)
+  const decorations = useRef(searchDecorations(themeOf(appearance).colors))
   useEffect(() => {
     ended.current = onEnded
   }, [onEnded])
@@ -52,12 +59,36 @@ export default function TerminalView({ id, title, agent, needsYou = false, visib
     const font = fontFamilyOf(opening)
     // xterm.js measures one character once, so the font must be loaded first, or every line is laid out with the
     // fallback font's widths and drifts. xterm.js needs the browser, so it loads only here, never in the pre-render.
-    Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit'), fontLoaded(font)]).then(([{ Terminal }, { FitAddon }]) => {
+    Promise.all([
+      import('@xterm/xterm'), import('@xterm/addon-fit'), import('@xterm/addon-search'), import('@xterm/addon-web-links'),
+      import('@xterm/addon-unicode11'), fontLoaded(font),
+    ]).then(([{ Terminal }, { FitAddon }, { SearchAddon }, { WebLinksAddon }, { Unicode11Addon }]) => {
       if (stopped || !container.current) return
 
-      const terminal = new Terminal({ ...terminalOptions(opening, font), cursorBlink: true })
+      // allowProposedApi: the Unicode 11 widths are still a proposed API of xterm.js.
+      const terminal = new Terminal({ ...terminalOptions(opening, font), cursorBlink: true, allowProposedApi: true,
+        // Links printed as terminal hyperlinks (OSC 8), as Claude Code prints them: opened as the others, never through
+        // xterm.js's own handler, which asks with a browser dialog.
+        linkHandler: { activate: openLink, allowNonHttpProtocols: false },
+      })
       const fit = new FitAddon()
       terminal.loadAddon(fit)
+      // Emoji and other wide characters take the width agents expect, so lines stay aligned.
+      terminal.loadAddon(new Unicode11Addon())
+      terminal.unicode.activeVersion = '11'
+      terminal.loadAddon(new WebLinksAddon(openLink))
+      const search = new SearchAddon()
+      terminal.loadAddon(search)
+      search.onDidChangeResults(setMatches)
+      searcher.current = {
+        find: (term, direction, typing) => {
+          const options = { incremental: typing, decorations: decorations.current }
+          if (direction === 'next') search.findNext(term, options)
+          else search.findPrevious(term, options)
+        },
+        clear: () => search.clearDecorations(),
+        focus: () => terminal.focus(),
+      }
       terminal.open(container.current)
       fit.fit()
       const close = openTerminal(WebSocket, window.location, id, terminal, (next) => {
@@ -72,6 +103,11 @@ export default function TerminalView({ id, title, agent, needsYou = false, visib
       terminal.focus()
       const mac = onMac()
       terminal.attachCustomKeyEventHandler((event) => {
+        if (findKey(event, mac)) {
+          event.preventDefault()
+          if (event.type === 'keydown') setFinding(true)
+          return false
+        }
         const textSize = textSizeKey(event, mac)
         if (!textSize) return true
         // The page would zoom instead: the terminal's own text changes, and the agent never gets the key.
@@ -102,6 +138,7 @@ export default function TerminalView({ id, title, agent, needsYou = false, visib
       stop = () => {
         paste.current = () => {}
         restyle.current = () => {}
+        searcher.current = null
         window.removeEventListener('resize', refit)
         close()
         terminal.dispose()
@@ -131,6 +168,7 @@ export default function TerminalView({ id, title, agent, needsYou = false, visib
   useEffect(() => {
     opensWith.current = appearance
     restyle.current(appearance)
+    decorations.current = searchDecorations(themeOf(appearance).colors)
   }, [appearance])
   const background = themeOf(appearance).colors.background
 
@@ -183,6 +221,18 @@ export default function TerminalView({ id, title, agent, needsYou = false, visib
         onDrop={drop}
       >
         <div ref={container} data-testid="terminal" className="h-full w-full" />
+        {finding && (
+          <FindBar
+            matches={matches}
+            onFind={(term, direction, typing = false) => searcher.current?.find(term, direction, typing)}
+            onClose={() => {
+              setFinding(false)
+              setMatches(null)
+              searcher.current?.clear()
+              searcher.current?.focus()
+            }}
+          />
+        )}
         {dragging && (
           <div style={{ backgroundColor: `${background}cc` }} className="pointer-events-none absolute inset-2 flex items-center justify-center rounded-lg border-2 border-dashed border-accent text-[15px] font-semibold text-accent">
             Drop to give the image to the agent
