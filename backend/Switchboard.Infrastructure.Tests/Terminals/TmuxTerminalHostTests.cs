@@ -230,8 +230,7 @@ public sealed class TmuxTerminalHostTests : IDisposable
     {
         // A stand-in tmux whose start fails as if the agent ended before the options were set, then lists nothing.
         var wrapper = Path.Combine(project, "tmux-start-raced");
-        File.WriteAllText(wrapper, "#!/bin/sh\nfor a in \"$@\"; do\n  [ \"$a\" = list-sessions ] && exit 0\n  [ \"$a\" = new-session ] && { echo \"can't find session\" >&2; exit 1; }\ndone\nexec tmux \"$@\"\n");
-        Run("chmod", "u+x", wrapper);
+        ExecutableScript.Write(wrapper, "#!/bin/sh\nfor a in \"$@\"; do\n  [ \"$a\" = list-sessions ] && exit 0\n  [ \"$a\" = new-session ] && { echo \"can't find session\" >&2; exit 1; }\ndone\nexec tmux \"$@\"\n");
         var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper, Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.Codex] = ["sh"] } });
 
         var error = await Assert.ThrowsAsync<TmuxException>(
@@ -245,8 +244,7 @@ public sealed class TmuxTerminalHostTests : IDisposable
     {
         // A stand-in tmux that starts the session but then reports an error, as when a later step of the start fails.
         var wrapper = Path.Combine(project, "tmux-start-partly-failed");
-        File.WriteAllText(wrapper, "#!/bin/sh\nfor a in \"$@\"; do\n  [ \"$a\" = new-session ] && { tmux \"$@\"; echo 'set-option: bad value' >&2; exit 1; }\ndone\nexec tmux \"$@\"\n");
-        Run("chmod", "u+x", wrapper);
+        ExecutableScript.Write(wrapper, "#!/bin/sh\nfor a in \"$@\"; do\n  [ \"$a\" = new-session ] && { tmux \"$@\"; echo 'set-option: bad value' >&2; exit 1; }\ndone\nexec tmux \"$@\"\n");
         var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper, Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.Codex] = ["sh"] } });
 
         var error = await Assert.ThrowsAsync<TmuxException>(
@@ -261,8 +259,7 @@ public sealed class TmuxTerminalHostTests : IDisposable
     {
         // A stand-in tmux that runs every command but lists no session, as when the agent has already ended.
         var wrapper = Path.Combine(project, "tmux-agent-gone");
-        File.WriteAllText(wrapper, "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = list-sessions ] && exit 0; done\nexec tmux \"$@\"\n");
-        Run("chmod", "u+x", wrapper);
+        ExecutableScript.Write(wrapper, "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = list-sessions ] && exit 0; done\nexec tmux \"$@\"\n");
         var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper, Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.Codex] = ["sh"] } });
 
         var error = await Assert.ThrowsAsync<TmuxException>(
@@ -370,8 +367,7 @@ public sealed class TmuxTerminalHostTests : IDisposable
         // A stand-in tmux ends the session just before Switchboard's own kill-session runs, as a second stop
         // request or Simon's own `tmux kill-session` would.
         var wrapper = Path.Combine(project, "tmux-racing-a-stop");
-        File.WriteAllText(wrapper, "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = kill-session ] && tmux \"$@\"; done\nexec tmux \"$@\"\n");
-        Run("chmod", "u+x", wrapper);
+        ExecutableScript.Write(wrapper, "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = kill-session ] && tmux \"$@\"; done\nexec tmux \"$@\"\n");
         var running = await Host().StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 80, 24), CancellationToken.None);
         var racing = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper });
 
@@ -418,8 +414,7 @@ public sealed class TmuxTerminalHostTests : IDisposable
         // A stand-in tmux that hangs and records its process id.
         var pidFile = Path.Combine(project, "tmux.pid");
         var wrapper = Path.Combine(project, "tmux-that-hangs");
-        File.WriteAllText(wrapper, $"#!/bin/sh\necho $$ > '{pidFile}'\nexec sleep 30\n");
-        Run("chmod", "u+x", wrapper);
+        ExecutableScript.Write(wrapper, $"#!/bin/sh\necho $$ > '{pidFile}'\nexec sleep 30\n");
         var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper });
         using var cancel = new CancellationTokenSource();
 
@@ -437,8 +432,7 @@ public sealed class TmuxTerminalHostTests : IDisposable
     {
         var pidFile = Path.Combine(project, "tmux.pid");
         var wrapper = Path.Combine(project, "tmux-that-hangs");
-        File.WriteAllText(wrapper, $"#!/bin/sh\necho $$ >> '{pidFile}'\nexec sleep 30\n");
-        Run("chmod", "u+x", wrapper);
+        ExecutableScript.Write(wrapper, $"#!/bin/sh\necho $$ >> '{pidFile}'\nexec sleep 30\n");
         var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper, Timeout = TimeSpan.FromMilliseconds(300) });
 
         var start = await Assert.ThrowsAsync<TmuxException>(
@@ -474,8 +468,7 @@ public sealed class TmuxTerminalHostTests : IDisposable
     {
         // When the last agent ends, the server exits; a call made at that moment gets this answer from tmux.
         var wrapper = Path.Combine(project, "tmux-server-exiting");
-        File.WriteAllText(wrapper, $"#!/bin/sh\nfor a in \"$@\"; do\n  [ \"$a\" = {command} ] && {{ echo 'server exited unexpectedly' >&2; exit 1; }}\ndone\nexec tmux \"$@\"\n");
-        Run("chmod", "u+x", wrapper);
+        ExecutableScript.Write(wrapper, $"#!/bin/sh\nfor a in \"$@\"; do\n  [ \"$a\" = {command} ] && {{ echo 'server exited unexpectedly' >&2; exit 1; }}\ndone\nexec tmux \"$@\"\n");
         await Host().StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None);
         var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper });
 
@@ -486,8 +479,7 @@ public sealed class TmuxTerminalHostTests : IDisposable
     public async Task A_connection_error_other_than_no_server_is_reported_not_taken_for_no_agents()
     {
         var wrapper = Path.Combine(project, "tmux-without-permission");
-        File.WriteAllText(wrapper, "#!/bin/sh\necho 'error connecting to /tmp/tmux-0/switchboard (Permission denied)' >&2\nexit 1\n");
-        Run("chmod", "u+x", wrapper);
+        ExecutableScript.Write(wrapper, "#!/bin/sh\necho 'error connecting to /tmp/tmux-0/switchboard (Permission denied)' >&2\nexit 1\n");
         var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper });
 
         var error = await Assert.ThrowsAsync<TmuxException>(() => host.ListAsync(CancellationToken.None));

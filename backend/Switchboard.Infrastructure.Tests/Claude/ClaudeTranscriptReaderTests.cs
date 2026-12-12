@@ -388,6 +388,139 @@ public sealed class ClaudeTranscriptReaderTests
         Assert.Contains(payloads, p => p is UnrecognisedLine { Reason: "unknown assistant content block 'new_block'" });
     }
 
+    // A turn that ends with work left in the background still works (Simon, 2026-12-12: "CI is still running" and
+    // "2 shells still running" were shown as Your turn).
+
+    private const string Background = "Background";
+
+    private static string BackgroundShell(string toolUseId, string taskId) =>
+        User($"[{{\"type\":\"tool_result\",\"tool_use_id\":\"{toolUseId}\",\"content\":\"Command running in background with ID: {taskId}.\"}}]",
+            $"\"toolUseResult\":{{\"stdout\":\"\",\"backgroundTaskId\":\"{taskId}\"}}");
+
+    private static string BackgroundAgent(string toolUseId, string agentId) =>
+        User($"[{{\"type\":\"tool_result\",\"tool_use_id\":\"{toolUseId}\",\"content\":[{{\"type\":\"text\",\"text\":\"Async agent launched successfully.\"}}]}}]",
+            $"\"toolUseResult\":{{\"isAsync\":true,\"status\":\"async_launched\",\"agentId\":\"{agentId}\"}}");
+
+    private static string Notification(string taskId) =>
+        User($"\"<task-notification>\\n<task-id>{taskId}</task-id>\\n<status>completed</status>\\n</task-notification>\"",
+            "\"origin\":{\"kind\":\"task-notification\"}");
+
+    private const string TurnEnd = "{\"type\":\"system\",\"subtype\":\"turn_duration\",\"durationMs\":1200}";
+
+    [Fact]
+    public void A_turn_that_ends_with_a_background_shell_running_still_works_until_it_finishes()
+    {
+        Payloads(BackgroundShell("t1", "bjz6f6tf5"));
+
+        var ended = Payloads(TurnEnd);
+        Assert.Equal(
+            [new AttentionRaised(AttentionKind.Finished, null), new ToolCallStarted("background:bjz6f6tf5", Background, "waiting for a command it runs in the background")],
+            ended);
+
+        Assert.Contains(new ToolCallFinished("background:bjz6f6tf5", false), Payloads(Notification("bjz6f6tf5")));
+    }
+
+    [Fact]
+    public void A_background_agent_counts_the_same_way()
+    {
+        Payloads(BackgroundAgent("t1", "a62d9d7da16cf9918"));
+
+        Assert.Contains(new ToolCallStarted("background:a62d9d7da16cf9918", Background, "waiting for a sub-agent it runs in the background"), Payloads(TurnEnd));
+    }
+
+    [Fact]
+    public void Once_every_background_task_has_finished_a_turn_end_is_simply_finished()
+    {
+        Payloads(BackgroundShell("t1", "b1"));
+        Payloads(Notification("b1"));
+
+        Assert.Equal([new AttentionRaised(AttentionKind.Finished, null)], Payloads(TurnEnd));
+    }
+
+    [Fact]
+    public void A_background_task_the_agent_stopped_itself_is_not_waited_for()
+    {
+        Payloads(BackgroundShell("t1", "b1"));
+        Payloads(BackgroundShell("t2", "b2"));
+        Payloads(Assistant("m1", "[{\"type\":\"tool_use\",\"id\":\"t3\",\"name\":\"TaskStop\",\"input\":{\"task_id\":\"b1\"}}]"));
+        Payloads(Stopped("t3"));
+        Payloads(Assistant("m2", "[{\"type\":\"tool_use\",\"id\":\"t4\",\"name\":\"KillShell\",\"input\":{\"shell_id\":\"b2\"}}]"));
+        Payloads(Stopped("t4"));
+
+        Assert.Equal([new AttentionRaised(AttentionKind.Finished, null)], Payloads(TurnEnd));
+    }
+
+    [Fact]
+    public void A_notice_queued_while_the_agent_works_also_ends_the_wait()
+    {
+        Payloads(BackgroundShell("t1", "b1"));
+        Payloads("{\"type\":\"queue-operation\",\"operation\":\"enqueue\",\"content\":\"<task-notification>\\n<task-id>b1</task-id>\\n</task-notification>\"}");
+
+        Assert.Equal([new AttentionRaised(AttentionKind.Finished, null)], Payloads(TurnEnd));
+    }
+
+    [Fact]
+    public void A_task_stopped_after_its_wait_was_shown_ends_that_wait_too_Codex_review_of_152()
+    {
+        Payloads(BackgroundShell("t1", "b1"));
+        Payloads(BackgroundShell("t2", "b2"));
+        Payloads(TurnEnd);
+
+        Payloads(Assistant("m1", "[{\"type\":\"tool_use\",\"id\":\"t3\",\"name\":\"TaskStop\",\"input\":{\"task_id\":\"b1\"}}]"));
+        Assert.Contains(new ToolCallFinished("background:b1", false), Payloads(Stopped("t3")));
+        Payloads(Assistant("m2", "[{\"type\":\"tool_use\",\"id\":\"t4\",\"name\":\"KillShell\",\"input\":{\"shell_id\":\"b2\"}}]"));
+        Assert.Contains(new ToolCallFinished("background:b2", false), Payloads(Stopped("t4")));
+    }
+
+    [Fact]
+    public void A_task_that_ends_within_its_turn_reports_no_wait_it_never_started_Codex_review_of_152()
+    {
+        Payloads(BackgroundShell("t1", "b1"));
+
+        var noticed = Payloads("{\"type\":\"queue-operation\",\"operation\":\"enqueue\",\"content\":\"<task-notification>\\n<task-id>b1</task-id>\\n</task-notification>\"}");
+
+        Assert.DoesNotContain(noticed, p => p is ToolCallFinished);
+        Assert.Equal([new AttentionRaised(AttentionKind.Finished, null)], Payloads(TurnEnd));
+    }
+
+    [Fact]
+    public void A_task_still_running_over_two_turns_is_one_wait_ended_once()
+    {
+        Payloads(BackgroundShell("t1", "b1"));
+        Payloads(TurnEnd);
+        Payloads(TurnEnd);
+
+        var noticed = Payloads(Notification("b1"));
+
+        Assert.Single(noticed.OfType<ToolCallFinished>(), c => c.ToolCallId == "background:b1");
+        Assert.Equal([new AttentionRaised(AttentionKind.Finished, null)], Payloads(TurnEnd));
+    }
+
+    private static string Stopped(string toolUseId, bool failed = false) =>
+        User($"[{{\"type\":\"tool_result\",\"tool_use_id\":\"{toolUseId}\",\"is_error\":{(failed ? "true" : "false")},\"content\":\"done\"}}]");
+
+    [Fact]
+    public void A_stop_that_failed_keeps_the_wait_Codex_review_of_152()
+    {
+        Payloads(BackgroundShell("t1", "b1"));
+        Payloads(TurnEnd);
+        Payloads(Assistant("m1", "[{\"type\":\"tool_use\",\"id\":\"t3\",\"name\":\"TaskStop\",\"input\":{\"task_id\":\"b1\"}}]"));
+
+        Assert.DoesNotContain(new ToolCallFinished("background:b1", false), Payloads(Stopped("t3", failed: true)));
+        Assert.Contains(new ToolCallStarted("background:b1", Background, "waiting for a command it runs in the background"), Payloads(TurnEnd));
+    }
+
+    [Fact]
+    public void Two_shells_still_running_are_two_waits()
+    {
+        Payloads(BackgroundShell("t1", "b1"));
+        Payloads(BackgroundShell("t2", "b2"));
+
+        var ended = Payloads(TurnEnd);
+
+        Assert.Equal(["background:b1", "background:b2"], ended.OfType<ToolCallStarted>().Select(c => c.ToolCallId).Order());
+    }
+
     private static string User(string content, string fields = "") =>
         $"{{\"type\":\"user\",\"timestamp\":\"{Time}\"{(fields.Length > 0 ? "," + fields : "")},\"message\":{{\"role\":\"user\",\"content\":{content}}}}}";
 

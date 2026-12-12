@@ -194,8 +194,7 @@ public sealed class TmuxTerminalConnectionTests : IDisposable
         // A stand-in tmux ends the session just before the control client attaches.
         var shell = await StartShellAsync();
         var wrapper = Path.Combine(project, "tmux-racing-an-attach");
-        File.WriteAllText(wrapper, "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = -C ] && tmux -L \"$2\" kill-session -t \"=" + shell.Id + "\"; done\nexec tmux \"$@\"\n");
-        Run("chmod", "u+x", wrapper);
+        ExecutableScript.Write(wrapper, "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = -C ] && tmux -L \"$2\" kill-session -t \"=" + shell.Id + "\"; done\nexec tmux \"$@\"\n");
         var racing = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper });
 
         Assert.Null(await racing.AttachAsync(shell.Id, CancellationToken.None));
@@ -264,12 +263,11 @@ public sealed class TmuxTerminalConnectionTests : IDisposable
         var transcript = Path.Combine(project, "transcript");
         File.WriteAllLines(transcript, lines);
         var wrapper = Path.Combine(project, "tmux-scripted");
-        File.WriteAllText(wrapper,
-            "#!/bin/sh\nfor a in \"$@\"; do if [ \"$a\" = -C ]; then echo $$ > '" + Path.Combine(project, "client.pid")
-            + "'; read -r command; cat '" + transcript + "'; exec sleep 30; fi; done\nexec tmux \"$@\"\n");
         // It answers only once the connection has sent its first command, as tmux does, so no reply comes before
         // the command it answers.
-        Run("chmod", "u+x", wrapper);
+        ExecutableScript.Write(wrapper,
+            "#!/bin/sh\nfor a in \"$@\"; do if [ \"$a\" = -C ]; then echo $$ > '" + Path.Combine(project, "client.pid")
+            + "'; read -r command; cat '" + transcript + "'; exec sleep 30; fi; done\nexec tmux \"$@\"\n");
         return new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper });
     }
 
