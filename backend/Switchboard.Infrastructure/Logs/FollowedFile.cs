@@ -23,7 +23,7 @@ internal sealed class FollowedFile
     private readonly SessionLogFile file;
     private readonly long maxLineBytes;
     private (long Length, DateTime WrittenAt)? lastSeen;
-    private Func<string, IReadOnlyList<SessionEvent>> reader;
+    private LogReader reader;
     private LineSplitter lines;
     private byte[] head = [];
     private long offset;
@@ -80,6 +80,18 @@ internal sealed class FollowedFile
     /// <summary>Reads what was added since the last call and delivers its events.</summary>
     public void CatchUp(long length, DateTime writtenAtUtc, ISessionEventSink sink, CancellationToken cancellationToken)
     {
+        if (offset > 0 && reader.Refresh is { } refresh)
+        {
+            // What changed beside a file already read, such as a sub-agent's meta file (Codex review of #154).
+            ToSink(() =>
+            {
+                foreach (var sessionEvent in refresh())
+                {
+                    sink.Receive(sessionEvent);
+                }
+            });
+        }
+
         if (lastSeen == (length, writtenAtUtc))
         {
             return; // Unchanged, or dormant and still untouched.
@@ -164,8 +176,8 @@ internal sealed class FollowedFile
     private void Deliver(string? line, ISessionEventSink sink) => ToSink(() =>
     {
         var events = line is null
-            ? [new SessionEvent(file.SessionId, null, null, "", new UnrecognisedLine("line too long"))]
-            : reader(line);
+            ? [new SessionEvent(file.SessionId, file.SubAgent?.AgentId, null, "", new UnrecognisedLine("line too long"))]
+            : reader.Read(line);
         foreach (var sessionEvent in events)
         {
             sink.Receive(sessionEvent);

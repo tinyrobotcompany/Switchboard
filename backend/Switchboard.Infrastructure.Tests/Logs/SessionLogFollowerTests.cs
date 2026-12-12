@@ -271,6 +271,22 @@ public sealed class SessionLogFollowerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_meta_file_written_after_the_last_line_still_describes_the_sub_agent()
+    {
+        // Codex review of #154: nothing more is appended to the log, yet its description arrives.
+        var agent = tree.ClaudeSubAgentFile(ClaudeId, "a1");
+        LogTree.Write(tree.ClaudeFile(ClaudeId), Line("main") + "\n");
+        LogTree.Write(agent, Line("only line") + "\n");
+        await using var follower = Follower();
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("only line"));
+
+        LogTree.Write(Path.ChangeExtension(agent, ".meta.json"), "{\"description\":\"Late description\"}");
+
+        await sink.WaitForAsync(_ => sink.Events.Any(e => e.AgentId == "a1" && e.Payload is SubAgentStarted { Description: "Late description" }));
+    }
+
+    [Fact]
     public async Task A_sub_agent_file_read_again_from_the_start_replaces_only_that_sub_agent()
     {
         var agent = tree.ClaudeSubAgentFile(ClaudeId, "a1");

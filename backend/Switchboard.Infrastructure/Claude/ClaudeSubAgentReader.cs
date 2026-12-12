@@ -14,8 +14,9 @@ public sealed record SubAgentLog
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
         AgentId = agentId;
-        WorkflowRunId = workflowRunId;
-        WorkflowName = workflowName;
+        // Read from folder and file names: a blank one is unknown, never refused (Codex review of #154).
+        WorkflowRunId = string.IsNullOrWhiteSpace(workflowRunId) ? null : workflowRunId;
+        WorkflowName = string.IsNullOrWhiteSpace(workflowName) ? null : workflowName;
     }
 
     public string AgentId { get; }
@@ -71,6 +72,21 @@ public sealed class ClaudeSubAgentReader
         }
 
         return events;
+    }
+
+    /// <summary>
+    /// Its description once its meta file can be read, when no line has brought it yet: the log may be read in full
+    /// before the meta file is written (Codex review of #154). Empty once it is described.
+    /// </summary>
+    public IReadOnlyList<SessionEvent> Refresh()
+    {
+        if (described || Describe() is not { } started)
+        {
+            return [];
+        }
+
+        described = true;
+        return [new SessionEvent(sessionId, log.AgentId, null, "", started)];
     }
 
     private SubAgentStarted? Describe()

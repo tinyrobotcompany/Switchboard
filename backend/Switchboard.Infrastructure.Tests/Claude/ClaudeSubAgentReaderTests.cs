@@ -91,6 +91,38 @@ public sealed class ClaudeSubAgentReaderTests
     }
 
     [Fact]
+    public void A_meta_file_written_after_its_last_line_describes_it_without_another_line()
+    {
+        // Codex review of #154: the log may be read in full before its meta file is written.
+        meta = null;
+        var reader = Reader();
+        reader.Read(Prompt);
+        Assert.Empty(reader.Refresh());
+        meta = WorkflowMeta;
+
+        var started = Assert.Single(reader.Refresh());
+
+        Assert.Equal(Agent, started.AgentId);
+        Assert.Equal(Session, started.SessionId);
+        Assert.IsType<SubAgentStarted>(started.Payload);
+        Assert.Empty(reader.Refresh());
+        Assert.DoesNotContain(reader.Read(Prompt), e => e.Payload is SubAgentStarted);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void A_blank_workflow_run_or_name_from_the_folders_is_unknown(string blank)
+    {
+        // Codex review of #154: a path-derived value must never be refused by the session model.
+        var log = new SubAgentLog(Agent, blank, blank);
+
+        Assert.Null(log.WorkflowRunId);
+        Assert.Null(log.WorkflowName);
+        Assert.Contains(new ClaudeSubAgentReader(Session, log, () => meta).Read(Prompt), e => e.Payload is SubAgentStarted { WorkflowRunId: null });
+    }
+
+    [Fact]
     public void A_meta_file_with_blank_details_describes_it_with_what_it_has()
     {
         meta = "{\"description\":\"\",\"agentType\":\" \",\"model\":\"\"}";
