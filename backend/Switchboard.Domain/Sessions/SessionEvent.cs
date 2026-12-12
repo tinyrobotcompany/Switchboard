@@ -104,7 +104,8 @@ public sealed record SubAgentStarted(
     string? Model,
     string? ParentAgentId,
     string? WorkflowRunId,
-    string? WorkflowPhase) : EventPayload
+    string? WorkflowPhase,
+    string? WorkflowName = null) : EventPayload
 {
     public string Description { get; } = Guard.NotNull(Description, nameof(Description));
     public string? AgentType { get; } = Guard.OptionalText(AgentType, nameof(AgentType));
@@ -112,6 +113,7 @@ public sealed record SubAgentStarted(
     public string? ParentAgentId { get; } = Guard.OptionalText(ParentAgentId, nameof(ParentAgentId));
     public string? WorkflowRunId { get; } = Guard.OptionalText(WorkflowRunId, nameof(WorkflowRunId));
     public string? WorkflowPhase { get; } = Guard.OptionalText(WorkflowPhase, nameof(WorkflowPhase));
+    public string? WorkflowName { get; } = Guard.OptionalText(WorkflowName, nameof(WorkflowName));
 }
 
 public sealed record SubAgentFinished : EventPayload;

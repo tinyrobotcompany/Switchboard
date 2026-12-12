@@ -38,13 +38,31 @@ public sealed class SessionCatalog : ISessionEventSink
         waiting.SetResult();
     }
 
+    /// <summary>Its sub-agents stay: they are read from their own files, which are not read again.</summary>
     public void Replace(string sessionId)
     {
-        var entry = new Entry(new Session(sessionId));
         TaskCompletionSource waiting;
         lock (gate)
         {
+            var entry = new Entry(sessions.TryGetValue(sessionId, out var old) ? old.Session.Restarted() : new Session(sessionId));
             sessions[sessionId] = entry;
+            waiting = MarkChanged(entry);
+        }
+
+        waiting.SetResult();
+    }
+
+    public void ReplaceAgent(string sessionId, string agentId)
+    {
+        TaskCompletionSource waiting;
+        lock (gate)
+        {
+            if (!sessions.TryGetValue(sessionId, out var entry))
+            {
+                return;
+            }
+
+            entry.Session.ForgetAgent(agentId);
             waiting = MarkChanged(entry);
         }
 

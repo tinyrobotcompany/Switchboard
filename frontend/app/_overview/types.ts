@@ -25,7 +25,18 @@ export interface TokenUsage {
 export interface SubAgentSnapshot {
   id: string
   description: string | null
+  agentType: string | null
+  model: string | null
+  workflowRunId: string | null
+  workflowPhase: string | null
+  workflowName: string | null
+  startedAt: string | null
+  lastActivityAt: string | null
+  tokens: TokenUsage
+  currentTool: { name: string; summary: string } | null
+  lastMessage: { role: 'user' | 'assistant'; text: string } | null
   attention: Attention | null
+  finished: boolean
 }
 
 export interface SessionSnapshot {

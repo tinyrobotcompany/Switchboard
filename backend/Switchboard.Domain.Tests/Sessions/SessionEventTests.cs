@@ -72,6 +72,7 @@ public sealed class SessionEventTests
         { "blank sub-agent model", () => new SubAgentStarted("d", null, "", null, null, null) },
         { "blank parent agent id", () => new SubAgentStarted("d", null, null, " ", null, null) },
         { "blank workflow run id", () => new SubAgentStarted("d", null, null, null, "", null) },
+        { "blank workflow name", () => new SubAgentStarted("d", null, null, null, null, null, " ") },
         { "blank workflow phase", () => new SubAgentStarted("d", null, null, null, null, " ") },
         { "blank start branch", () => new SessionStarted(AgentKind.Codex, "/x", " ") },
         { "blank changed branch", () => new LocationChanged("/x", "") },

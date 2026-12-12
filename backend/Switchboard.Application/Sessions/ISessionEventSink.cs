@@ -16,4 +16,10 @@ public interface ISessionEventSink
     /// example after the file was truncated or replaced).
     /// </summary>
     void Replace(string sessionId);
+
+    /// <summary>
+    /// Starts one sub-agent of the session again from nothing, because its own log is being read again from the
+    /// start. The session and its other sub-agents stay.
+    /// </summary>
+    void ReplaceAgent(string sessionId, string agentId);
 }

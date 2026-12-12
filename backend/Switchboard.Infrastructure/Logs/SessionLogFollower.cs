@@ -256,6 +256,18 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
                 }
             }
 
+            // The sub-agents of each Claude session being read, after it: never those of a session too old to read
+            // yet, and never as older sessions of their own (issue #30). Once listed they are read in full.
+            var sessions = files.Values.Where(f => f.File.Kind == SessionLogKind.ClaudeMainSession && f.DormantSince is null).ToList();
+            foreach (var (file, info) in sessions.SelectMany(session => SessionLogLayout.ClaudeSubAgents(session.File)))
+            {
+                listed.Add(file.Path);
+                if (Register(file, info, DateTime.MinValue) is { } followed)
+                {
+                    toRead.Add((followed, info));
+                }
+            }
+
             ForgetDeletedFiles(listed);
         }
 

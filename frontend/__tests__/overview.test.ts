@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { buildOverview, buildSidebar, cardFor, formatAge, formatTokens } from '../app/_overview/overview'
-import type { SessionSnapshot } from '../app/_overview/types'
+import type { SessionSnapshot, SubAgentSnapshot } from '../app/_overview/types'
 
 const now = new Date('2026-12-04T12:00:00Z')
 
@@ -21,6 +21,14 @@ function session(overrides: Partial<SessionSnapshot> & { id: string }): SessionS
     needsAttention: false,
     agents: [],
     ...overrides,
+  }
+}
+
+function subAgent(overrides: Partial<SubAgentSnapshot> & Pick<SubAgentSnapshot, 'id'>): SubAgentSnapshot {
+  return {
+    description: null, agentType: null, model: null, workflowRunId: null, workflowPhase: null, workflowName: null,
+    startedAt: null, lastActivityAt: null, tokens: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, reasoning: 0, total: 0 },
+    currentTool: null, lastMessage: null, attention: null, finished: false, ...overrides,
   }
 }
 
@@ -105,7 +113,7 @@ describe('cardFor', () => {
       id: 's1',
       needsAttention: true,
       attention: { kind: 'finished', detail: null },
-      agents: [{ id: 'a1', description: 'Review', attention: { kind: 'questionToSimon', detail: 'Merge now?' } }],
+      agents: [subAgent({ id: 'a1', description: 'Review', attention: { kind: 'questionToSimon', detail: 'Merge now?' } })],
     }), now)
 
     expect(card).toMatchObject({ state: 'needsYou', stateLabel: 'Question for you', attentionDetail: 'Review: Merge now?' })
@@ -116,8 +124,8 @@ describe('cardFor', () => {
       id: 's1',
       needsAttention: true,
       agents: [
-        { id: 'a1', description: 'Write tests', attention: { kind: 'finished', detail: null } },
-        { id: 'a2', description: 'Review', attention: { kind: 'permissionPrompt', detail: 'Bash: rm -rf build' } },
+        subAgent({ id: 'a1', description: 'Write tests', attention: { kind: 'finished', detail: null } }),
+        subAgent({ id: 'a2', description: 'Review', attention: { kind: 'permissionPrompt', detail: 'Bash: rm -rf build' } }),
       ],
     }), now)
 

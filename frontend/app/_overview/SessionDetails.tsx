@@ -5,6 +5,7 @@ import { AgentBadge } from './Cards'
 import { Markdown } from './Markdown'
 import { loadMessages, type RecentMessage } from './messages'
 import type { Card } from './overview'
+import { SubAgents } from './SubAgents'
 import { resumeSession } from './terminals'
 import type { SessionSnapshot } from './types'
 
@@ -12,12 +13,13 @@ import type { SessionSnapshot } from './types'
  * A session's details (Simon's review, points 1 and 6): what it is doing or waiting for. One running elsewhere can be
  * continued in a terminal here, which runs `claude --resume` or `codex resume` in its start folder.
  */
-export function SessionDetails({ session, card, onStarted = () => {}, runningHere = false }: {
+export function SessionDetails({ session, card, onStarted = () => {}, runningHere = false, now = new Date() }: {
   session: SessionSnapshot
   card: Card
   onStarted?: (terminalId: string) => void
   /** It already runs in a terminal here, so there is nothing to continue. */
   runningHere?: boolean
+  now?: Date
 }) {
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -140,14 +142,7 @@ export function SessionDetails({ session, card, onStarted = () => {}, runningHer
         </div>
       )}
 
-      {session.agents.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <h3 className="m-0 text-[13px] font-bold uppercase tracking-[0.06em] text-muted">Sub-agents · {session.agents.length}</h3>
-          <ul className="m-0 flex list-none flex-col gap-1 p-0">
-            {session.agents.map((agent) => <li key={agent.id}>{agent.description ?? agent.id}</li>)}
-          </ul>
-        </div>
-      )}
+      {session.agents.length > 0 && <SubAgents agents={session.agents} now={now} />}
     </section>
   )
 }

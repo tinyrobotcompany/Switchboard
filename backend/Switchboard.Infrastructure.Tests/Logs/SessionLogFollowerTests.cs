@@ -204,26 +204,103 @@ public sealed class SessionLogFollowerTests : IDisposable
     }
 
     [Fact]
-    public async Task Sub_agent_files_and_unknown_files_are_skipped()
+    public async Task Unknown_files_are_skipped()
     {
-        LogTree.Write(tree.ClaudeSubAgentFile(ClaudeId, "a1"), Line("sub-agent at start") + "\n");
         LogTree.Write(Path.Combine(tree.ClaudeRoot, "stray.jsonl"), Line("claude root file") + "\n");
         LogTree.Write(Path.Combine(tree.ClaudeRoot, "-Users-example-demo", "notes.txt"), Line("not jsonl") + "\n");
+        LogTree.Write(Path.Combine(tree.ClaudeRoot, "-Users-example-demo", ClaudeId, "subagents", "notes.jsonl"), Line("not an agent") + "\n");
         LogTree.Write(Path.Combine(tree.CodexRoot, "2026", "12", "03", "history.jsonl"), Line("not a rollout") + "\n");
         LogTree.Write(Path.Combine(tree.CodexRoot, "rollout-2026-12-03T10-00-00-" + CodexId + ".jsonl"), Line("no day") + "\n");
         LogTree.Write(tree.CodexFile("not-a-uuid"), Line("no uuid") + "\n");
+        LogTree.Write(tree.ClaudeSubAgentFile("33333333-3333-3333-3333-333333333333", "orphan"), Line("no session file") + "\n");
         var main = tree.ClaudeFile(ClaudeId);
         LogTree.Write(main, Line("main at start") + "\n");
         await using var follower = Follower();
         await follower.StartAsync();
         await sink.WaitForRawAsync(Line("main at start"));
 
-        LogTree.Write(tree.ClaudeSubAgentFile(ClaudeId, "a2"), Line("sub-agent later") + "\n");
         await Task.Delay(TimeSpan.FromSeconds(1));
         LogTree.Append(main, Line("main later") + "\n");
         await sink.WaitForRawAsync(Line("main later"));
 
         Assert.Equal([Line("main at start"), Line("main later")], sink.Raws);
+    }
+
+    [Fact]
+    public async Task The_sub_agents_of_a_followed_session_are_read_as_its_sub_agents()
+    {
+        // Issue #30: sub-agents of the Agent tool, and of workflow runs, each in their own file.
+        const string Run = "wf_5e081a67-ab2";
+        LogTree.Write(tree.ClaudeFile(ClaudeId), Line("main") + "\n");
+        LogTree.Write(tree.ClaudeSubAgentFile(ClaudeId, "a1"), Line("agent at start") + "\n");
+        LogTree.Write(Path.ChangeExtension(tree.ClaudeSubAgentFile(ClaudeId, "a1"), ".meta.json"),
+            "{\"agentType\":\"web-fetch\",\"description\":\"Read the docs\",\"model\":\"claude-haiku-5-5\"}");
+        await using var follower = Follower();
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("agent at start"));
+
+        LogTree.Write(tree.ClaudeWorkflowScript(ClaudeId, "skill-audit", Run), "export const meta = {}");
+        LogTree.Write(Path.ChangeExtension(tree.ClaudeWorkflowAgentFile(ClaudeId, Run, "w1"), ".meta.json"),
+            "{\"agentType\":\"workflow-subagent\",\"description\":\"review:0\",\"workflowPhase\":\"Review\"}");
+        LogTree.Write(tree.ClaudeWorkflowAgentFile(ClaudeId, Run, "w1"), Line("workflow agent") + "\n");
+
+        await sink.WaitForRawAsync(Line("workflow agent"));
+        Assert.Equal(1, sink.Events.Count(e => e.Payload is SubAgentStarted { Description: "Read the docs" } && e.AgentId == "a1"));
+        var started = Assert.Single(sink.Events, e => e.AgentId == "w1" && e.Payload is SubAgentStarted);
+        Assert.Equal(new SubAgentStarted("review:0", "workflow-subagent", null, null, Run, "Review", "skill-audit"), started.Payload);
+        Assert.All(sink.Events, e => Assert.Equal(ClaudeId, e.SessionId));
+        Assert.Equal(1, sink.Log.Count(entry => entry == $"replace:{ClaudeId}")); // Sub-agents never empty their session.
+    }
+
+    [Fact]
+    public async Task The_sub_agents_of_an_older_session_wait_for_it_and_are_not_older_sessions_themselves()
+    {
+        var old = tree.ClaudeFile(ClaudeId);
+        tree.WriteOld(old, Line("old main") + "\n");
+        tree.WriteOld(tree.ClaudeSubAgentFile(ClaudeId, "a1"), Line("old agent") + "\n");
+        await using var follower = Follower();
+        await follower.StartAsync();
+        Assert.Equal(1, follower.Remaining);
+
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        Assert.Empty(sink.Raws);
+
+        Assert.Equal(new OlderSessionsPage(Loaded: 1, Remaining: 0), await follower.LoadAsync(1, CancellationToken.None));
+        await sink.WaitForRawAsync(Line("old agent"));
+        Assert.Equal("a1", sink.Events.Single(e => e.Raw == Line("old agent")).AgentId);
+    }
+
+    [Fact]
+    public async Task A_meta_file_written_after_the_last_line_still_describes_the_sub_agent()
+    {
+        // Codex review of #154: nothing more is appended to the log, yet its description arrives.
+        var agent = tree.ClaudeSubAgentFile(ClaudeId, "a1");
+        LogTree.Write(tree.ClaudeFile(ClaudeId), Line("main") + "\n");
+        LogTree.Write(agent, Line("only line") + "\n");
+        await using var follower = Follower();
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("only line"));
+
+        LogTree.Write(Path.ChangeExtension(agent, ".meta.json"), "{\"description\":\"Late description\"}");
+
+        await sink.WaitForAsync(_ => sink.Events.Any(e => e.AgentId == "a1" && e.Payload is SubAgentStarted { Description: "Late description" }));
+    }
+
+    [Fact]
+    public async Task A_sub_agent_file_read_again_from_the_start_replaces_only_that_sub_agent()
+    {
+        var agent = tree.ClaudeSubAgentFile(ClaudeId, "a1");
+        LogTree.Write(tree.ClaudeFile(ClaudeId), Line("main") + "\n");
+        LogTree.Write(agent, Line("first try") + "\n");
+        await using var follower = Follower();
+        await follower.StartAsync();
+        await sink.WaitForRawAsync(Line("first try"));
+
+        LogTree.Write(agent, Line("rewritten") + "\n");
+
+        await sink.WaitForRawAsync(Line("rewritten"));
+        Assert.Equal(1, sink.Log.Count(entry => entry == $"replace:{ClaudeId}"));
+        Assert.Equal(2, sink.Log.Count(entry => entry == $"replace:{ClaudeId}:a1"));
     }
 
     [Fact]
@@ -423,6 +500,8 @@ public sealed class SessionLogFollowerTests : IDisposable
         }
 
         public void Replace(string sessionId) => inner.Replace(sessionId);
+
+        public void ReplaceAgent(string sessionId, string agentId) => inner.ReplaceAgent(sessionId, agentId);
     }
 
     [Theory]
@@ -858,6 +937,8 @@ public sealed class SessionLogFollowerTests : IDisposable
         }
 
         public void Replace(string sessionId) => throw new IOException("store unavailable");
+
+        public void ReplaceAgent(string sessionId, string agentId) => throw new IOException("store unavailable");
     }
 
     private sealed class CallbackSink(RecordingSink inner, Action onReceive) : ISessionEventSink
@@ -869,6 +950,8 @@ public sealed class SessionLogFollowerTests : IDisposable
         }
 
         public void Replace(string sessionId) => inner.Replace(sessionId);
+
+        public void ReplaceAgent(string sessionId, string agentId) => inner.ReplaceAgent(sessionId, agentId);
     }
 
     private sealed class FailingSink(RecordingSink inner, string failFor, Func<string, Exception>? error = null) : ISessionEventSink
@@ -884,6 +967,8 @@ public sealed class SessionLogFollowerTests : IDisposable
         }
 
         public void Replace(string sessionId) => inner.Replace(sessionId);
+
+        public void ReplaceAgent(string sessionId, string agentId) => inner.ReplaceAgent(sessionId, agentId);
     }
 
     [Fact]

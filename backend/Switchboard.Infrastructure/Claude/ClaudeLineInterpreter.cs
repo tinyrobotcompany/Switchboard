@@ -8,7 +8,8 @@ namespace Switchboard.Infrastructure.Claude;
 /// Interprets one parsed transcript line. It works on a copy of the reader's state, which the reader keeps
 /// only when the whole line was read, so a bad line changes nothing.
 /// </summary>
-internal sealed partial class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<string> countedMessages, GitLocator git)
+internal sealed partial class ClaudeLineInterpreter(
+    ReaderState state, IReadOnlySet<string> countedMessages, GitLocator git, bool readSidechain = false)
 {
     // Claude Code writes this model name on lines it makes up itself, such as API error messages.
     private const string SyntheticModel = "<synthetic>";
@@ -25,7 +26,7 @@ internal sealed partial class ClaudeLineInterpreter(ReaderState state, IReadOnly
 
     public IReadOnlyList<EventPayload> Interpret(JsonElement root)
     {
-        if (IsTrue(root, "isSidechain"))
+        if (!readSidechain && IsTrue(root, "isSidechain"))
         {
             return [new IgnoredLine("sidechain")];
         }
@@ -309,7 +310,11 @@ internal sealed partial class ClaudeLineInterpreter(ReaderState state, IReadOnly
         }
         else if (IsTrue(result, "isAsync") && OptionalString(result, "agentId") is { } agent)
         {
-            Remember(agent, "waiting for a sub-agent it runs in the background");
+            Remember(agent, BackgroundAgent);
+        }
+        else if (OptionalString(result, "agentId") is { } answered)
+        {
+            payloads.Add(new AgentPayload(answered, new SubAgentFinished())); // Its answer: it has ended (issue #30).
         }
     }
 
@@ -332,6 +337,8 @@ internal sealed partial class ClaudeLineInterpreter(ReaderState state, IReadOnly
         : name is "KillShell" or "KillBash" ? OptionalString(input, "shell_id")
         : null;
 
+    private const string BackgroundAgent = "waiting for a sub-agent it runs in the background";
+
     private void Remember(string id, string what) =>
         State = State with { Background = (State.Background ?? System.Collections.Immutable.ImmutableDictionary<string, string>.Empty).SetItem(id, what) };
 
@@ -341,6 +348,11 @@ internal sealed partial class ClaudeLineInterpreter(ReaderState state, IReadOnly
         if (State.Announced?.Contains(id) == true)
         {
             payloads.Add(new ToolCallFinished(BackgroundCall(id), false));
+        }
+
+        if (State.Background?.GetValueOrDefault(id) == BackgroundAgent)
+        {
+            payloads.Add(new AgentPayload(id, new SubAgentFinished())); // Finished, failed or stopped (issue #30).
         }
 
         State = State with { Background = State.Background?.Remove(id), Announced = State.Announced?.Remove(id) };

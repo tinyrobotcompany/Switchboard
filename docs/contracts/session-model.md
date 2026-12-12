@@ -26,7 +26,7 @@ A `SessionEvent` is an envelope around one payload:
 | `toolCallStarted` (`toolCallId`, `toolName`, `summary`) | The latest running call is the current tool. Clears attention. |
 | `toolCallFinished` (`toolCallId`, `failed`) | Ends that call. Clears attention. |
 | `tokensUsed` (`usage`) | Adds an increment, never a running total. |
-| `subAgentStarted` (`description`, `agentType`, `model`, `parentAgentId`, `workflowRunId`, `workflowPhase`) | Describes a sub-agent. Needs `agentId`. May arrive after its first activity. |
+| `subAgentStarted` (`description`, `agentType`, `model`, `parentAgentId`, `workflowRunId`, `workflowPhase`, `workflowName`) | Describes a sub-agent. Needs `agentId`. May arrive after its first activity. `workflowName` is the name in the workflow script's `meta`, when known. |
 | `subAgentFinished` | Marks the sub-agent finished; clears its tool and attention. Needs `agentId`. |
 | `attentionRaised` (`kind`, `detail`) | Sets attention (PRD OBS-06). `finished` and `error` end the turn, so they also end every running tool call: a command Simon interrupts never logs its output. Simon interrupting a turn (Claude `[Request interrupted by user…]`, Codex `turn_aborted`) is `finished`, not `error`: it waits for his next message. |
 | `reportReceived` (`fields`) | Keeps a return-format report word for word, with its agent (PRD OBS-05). Counts as that sub-agent's activity. |
@@ -48,7 +48,7 @@ Rules:
   need Simon (his decision of 2026-12-04: finished sessions stay in their project, out of "Needs you").
 - Payloads refuse missing values when they are created: identifiers, names, directories, models, titles,
   PR URLs and reasons must not be blank; optional values (Git branch, sub-agent type, model, parent,
-  workflow run and phase) may be null but not blank; enum values must be known, and texts (message, tool summary,
+  workflow run, phase and name) may be null but not blank; enum values must be known, and texts (message, tool summary,
   report value, sub-agent description) may be empty but not missing. A reader that cannot build a valid
   payload emits `unrecognisedLine` instead.
 - Events for another session are refused (an argument error in the reader, not a log problem).
