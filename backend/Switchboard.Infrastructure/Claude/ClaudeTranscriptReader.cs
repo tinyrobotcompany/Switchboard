@@ -90,7 +90,11 @@ public sealed class ClaudeTranscriptReader
 }
 
 /// <summary>What the reader remembers between lines of the main session.</summary>
-internal sealed record ReaderState(bool Started, string? WorkingDirectory, string? GitBranch, string? Model, string? Repository = null)
+/// <param name="Background">The tasks the agent runs in the background and has not heard back from, by id, with what
+/// they are (Simon, 2026-12-12: a turn that ends with them running still works).</param>
+internal sealed record ReaderState(
+    bool Started, string? WorkingDirectory, string? GitBranch, string? Model, string? Repository = null,
+    System.Collections.Immutable.ImmutableDictionary<string, string>? Background = null)
 {
     public static readonly ReaderState Initial = new(false, null, null, null);
 }

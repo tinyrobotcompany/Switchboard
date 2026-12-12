@@ -8,7 +8,7 @@ namespace Switchboard.Infrastructure.Claude;
 /// Interprets one parsed transcript line. It works on a copy of the reader's state, which the reader keeps
 /// only when the whole line was read, so a bad line changes nothing.
 /// </summary>
-internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<string> countedMessages, GitLocator git)
+internal sealed partial class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<string> countedMessages, GitLocator git)
 {
     // Claude Code writes this model name on lines it makes up itself, such as API error messages.
     private const string SyntheticModel = "<synthetic>";
@@ -39,6 +39,7 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
             "ai-title" => Add(new TitleChanged(root.GetProperty("aiTitle").GetString()!), type),
             "pr-link" => Add(new PullRequestOpened(root.GetProperty("prNumber").GetInt32(), root.GetProperty("prUrl").GetString()!), type),
             "system" => ReadSystem(root),
+            "queue-operation" => ReadQueue(root),
             _ when ClaudeLineTypes.IsIgnored(type) => type,
             _ => throw new UnreadableLineException($"unknown line type '{type}'"),
         };
@@ -102,6 +103,9 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
             payloads.Add(new ToolCallFinished(block.GetProperty("tool_use_id").GetString()!, IsTrue(block, "is_error")));
         }
 
+        NoteBackgroundStart(root);
+        NoteBackgroundEnd(texts);
+
         if (injected)
         {
             return "user/meta";
@@ -141,6 +145,11 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
                 var name = block.GetProperty("name").GetString()!;
                 var input = block.TryGetProperty("input", out var value) ? value : default;
                 payloads.Add(new ToolCallStarted(block.GetProperty("id").GetString()!, name, ToolSummary.For(name, input)));
+                if (StopsTask(name, input) is { } stopped)
+                {
+                    Forget(stopped); // Stopped by the agent: no notification will come.
+                }
+
                 if (name == AskUserQuestion)
                 {
                     question = new AttentionRaised(AttentionKind.QuestionToSimon, QuestionText(input));
@@ -240,6 +249,11 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
         if (lineType == "system/turn_duration")
         {
             payloads.Add(new AttentionRaised(AttentionKind.Finished, null));
+            // Work left running in the background goes on after the turn: the agent still works until it hears back.
+            foreach (var (id, what) in State.Background ?? [])
+            {
+                payloads.Add(new ToolCallStarted(BackgroundCall(id), BackgroundTool, what));
+            }
         }
         else if (!ClaudeLineTypes.IsIgnored(lineType))
         {
@@ -248,6 +262,79 @@ internal sealed class ClaudeLineInterpreter(ReaderState state, IReadOnlySet<stri
 
         return lineType;
     }
+
+    /// <summary>
+    /// A notice queued for the agent: a background task's notice is queued the moment it ends, also while the agent
+    /// works, when no user line ever carries it.
+    /// </summary>
+    private string ReadQueue(JsonElement root)
+    {
+        if (OptionalString(root, "operation") == "enqueue" && OptionalString(root, "content") is { } content)
+        {
+            NoteBackgroundEnd([content]);
+        }
+
+        return "queue-operation";
+    }
+
+    private const string BackgroundTool = "Background";
+
+    private static string BackgroundCall(string taskId) => $"background:{taskId}";
+
+    /// <summary>A tool result that says its command or sub-agent goes on in the background.</summary>
+    private void NoteBackgroundStart(JsonElement root)
+    {
+        if (!root.TryGetProperty("toolUseResult", out var result) || result.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
+        if (OptionalString(result, "backgroundTaskId") is { } shell)
+        {
+            Remember(shell, "waiting for a command it runs in the background");
+        }
+        else if (IsTrue(result, "isAsync") && OptionalString(result, "agentId") is { } agent)
+        {
+            Remember(agent, "waiting for a sub-agent it runs in the background");
+        }
+    }
+
+    /// <summary>Claude Code's notice that a background task finished, failed or was stopped.</summary>
+    private void NoteBackgroundEnd(List<string> texts)
+    {
+        foreach (var text in texts)
+        {
+            foreach (System.Text.RegularExpressions.Match notice in TaskNotification().Matches(text))
+            {
+                var id = notice.Groups[1].Value;
+                if (State.Background?.ContainsKey(id) == true)
+                {
+                    Forget(id);
+                    payloads.Add(new ToolCallFinished(BackgroundCall(id), false));
+                }
+            }
+        }
+    }
+
+    private static string? StopsTask(string name, JsonElement input) =>
+        input.ValueKind != JsonValueKind.Object ? null
+        : name == "TaskStop" ? OptionalString(input, "task_id") ?? OptionalString(input, "shell_id")
+        : name is "KillShell" or "KillBash" ? OptionalString(input, "shell_id")
+        : null;
+
+    private void Remember(string id, string what) =>
+        State = State with { Background = (State.Background ?? System.Collections.Immutable.ImmutableDictionary<string, string>.Empty).SetItem(id, what) };
+
+    private void Forget(string id)
+    {
+        if (State.Background is { } running)
+        {
+            State = State with { Background = running.Remove(id) };
+        }
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"<task-notification>\s*<task-id>([^<\s]+)</task-id>")]
+    private static partial System.Text.RegularExpressions.Regex TaskNotification();
 
     private string Add(EventPayload payload, string lineType)
     {
