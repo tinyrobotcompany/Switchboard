@@ -130,6 +130,45 @@ describe('useAttentionAlerts', () => {
     expect(notify).toHaveBeenCalledTimes(1)
   })
 
+  test('a question asked while Simon looked at it alerts once he leaves the tab with it still waiting (Codex review of #149)', () => {
+    localStorage.setItem('switchboard.alerts', JSON.stringify({ notify: true, sound: true }))
+    const { notify, rerender } = alerts([], 'a')
+    rerender({ items: [item('a')], chosen: 'a' })
+    expect(notify).not.toHaveBeenCalled()
+
+    hidden(true)
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    hidden(false)
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    hidden(true)
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+
+    expect(notify).toHaveBeenCalledTimes(1) // Once, not each time he leaves.
+    expect(chimes.played).toBe(1)
+  })
+
+  test('but not once it no longer waits, or for one already alerted', () => {
+    localStorage.setItem('switchboard.alerts', JSON.stringify({ notify: true, sound: false }))
+    const { notify, rerender } = alerts([], 'a')
+    rerender({ items: [item('a')], chosen: 'a' })
+    rerender({ items: [item('b')], chosen: 'a' }) // a was answered; b arrived elsewhere and was alerted.
+    expect(notify).toHaveBeenCalledTimes(1)
+
+    hidden(true)
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+
+    expect(notify).toHaveBeenCalledTimes(1)
+  })
+
+  test('leaving the page puts the plain title back (Codex review of #149)', () => {
+    const { unmount } = alerts([item('a')])
+    expect(document.title).toBe('(1) Switchboard')
+
+    unmount()
+
+    expect(document.title).toBe('Switchboard')
+  })
+
   test('with both off, nothing but the title', () => {
     const { notify, rerender } = alerts([])
     hidden(true)
