@@ -76,10 +76,10 @@ export function forgetAlertSettings() {
 }
 
 /** A system notification, when the browser allows it; a click runs `clicked`. */
-export function showNotification(title: string, body: string, clicked: () => void) {
+export function showNotification(title: string, body: string, clicked: () => void, terminalId = title) {
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
   try {
-    const shown = new Notification(title, { body, tag: title })
+    const shown = new Notification(title, { body, tag: `switchboard-${terminalId}` })
     shown.onclick = () => {
       clicked()
       shown.close()
@@ -91,34 +91,62 @@ export function showNotification(title: string, body: string, clicked: () => voi
 
 /**
  * Keeps the tab title counting the agents in `items` (those that need Simon), and alerts him, as he chose, about each
- * one that newly needs him, unless it is the terminal he is looking at in a visible tab.
+ * one that newly needs him, unless it is the terminal he is looking at in a visible tab. One that asked while he was
+ * looking at it is alerted once if he leaves the tab while it still waits (Codex review of #149).
  */
 export function useAttentionAlerts({ items, selected, onOpen, notify = showNotification }: {
   items: SidebarItem[]
   selected: string | null
   onOpen: (terminalId: string) => void
-  notify?: (title: string, body: string, clicked: () => void) => void
+  notify?: (title: string, body: string, clicked: () => void, terminalId: string) => void
 }) {
   const [settings] = useAlertSettings()
   const before = useRef<Set<string> | null>(null)
+  // Waiting agents not alerted yet, because Simon was looking at them when they asked.
+  const unalerted = useRef(new Set<string>())
+  const alert = useRef<(arrived: SidebarItem[]) => void>(() => {})
+  const waiting = useRef(items)
   const key = items.map((item) => item.terminalId).join('\n')
+
+  useEffect(() => {
+    waiting.current = items
+    alert.current = (arrived) => {
+      if (arrived.length === 0) return
+      if (settings.sound) playChime()
+      if (settings.notify) {
+        for (const item of arrived) {
+          notify(`${item.agent} · ${item.name} needs you`, item.label, () => {
+            window.focus()
+            onOpen(item.terminalId)
+          }, item.terminalId)
+        }
+      }
+    }
+  })
 
   useEffect(() => {
     document.title = tabTitle(items.length)
     const arrived = newArrivals(before.current, items)
-      .filter((item) => document.hidden || item.terminalId !== selected)
     before.current = new Set(items.map((item) => item.terminalId))
-    if (arrived.length === 0) return
-    if (settings.sound) playChime()
-    if (settings.notify) {
-      for (const item of arrived) {
-        notify(`${item.agent} · ${item.name} needs you`, item.label, () => {
-          window.focus()
-          onOpen(item.terminalId)
-        })
-      }
-    }
+    for (const id of unalerted.current) if (!before.current.has(id)) unalerted.current.delete(id)
+    const looking = (item: SidebarItem) => !document.hidden && item.terminalId === selected
+    for (const item of arrived) if (looking(item)) unalerted.current.add(item.terminalId)
+    alert.current(arrived.filter((item) => !looking(item)))
     // Only a change in who needs Simon alerts; the latest settings and callbacks are used when it does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
+
+  useEffect(() => {
+    const left = () => {
+      if (!document.hidden || unalerted.current.size === 0) return
+      const still = waiting.current.filter((item) => unalerted.current.has(item.terminalId))
+      unalerted.current.clear()
+      alert.current(still)
+    }
+    document.addEventListener('visibilitychange', left)
+    return () => {
+      document.removeEventListener('visibilitychange', left)
+      document.title = tabTitle(0) // The count goes with the page that keeps it.
+    }
+  }, [])
 }
