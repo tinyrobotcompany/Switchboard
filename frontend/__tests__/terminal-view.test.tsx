@@ -536,8 +536,38 @@ describe('the terminal appearance (Simon, 2026-12-12)', () => {
 
     fireEvent.click(screen.getByRole('radio', { name: 'Underline' }))
     await waitFor(() => expect(terminal.options.cursorStyle).toBe('underline'))
-    expect(saved()).toEqual({ theme: 'ember', fontSize: 13, font: 'fira-code', cursor: 'underline' })
+    // This terminal's own appearance; the default for the others is untouched.
+    expect(JSON.parse(localStorage.getItem('switchboard.appearance.terminals') ?? '{}'))
+      .toEqual({ '6f1c': { theme: 'ember', fontSize: 13, font: 'fira-code', cursor: 'underline' } })
+    expect(saved()).toEqual({})
     document.documentElement.style.removeProperty('--font-fira-code')
+  })
+
+  test('a change in one terminal leaves the other alone; Use for all terminals gives every terminal its look (Simon, 2026-12-12)', async () => {
+    render(<><TerminalView id="one" title="Codex · Voxa" visible onEnded={() => {}} /><TerminalView id="two" title="Claude Code · Tempo" visible onEnded={() => {}} /></>)
+    await waitFor(() => expect(xterm.terminals).toHaveLength(2))
+    const [one, two] = xterm.terminals
+    const [first, second] = screen.getAllByRole('button', { name: 'Appearance' })
+
+    fireEvent.click(first)
+    expect(screen.getByRole('dialog', { name: 'Terminal appearance' }).textContent).toContain('Uses the default appearance.')
+    expect((screen.getByRole('button', { name: 'Use for all terminals' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('radio', { name: 'Neon' }))
+    await waitFor(() => expect(one.options.theme).toEqual(theme('neon')))
+    expect(two.options.theme).toEqual(theme('midnight'))
+    expect(screen.getByRole('dialog', { name: 'Terminal appearance' }).textContent).toContain('This terminal has its own appearance.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use for all terminals' }))
+    await waitFor(() => expect(two.options.theme).toEqual(theme('neon')))
+    expect(saved().theme).toBe('neon')
+
+    fireEvent.click(first) // Close the first panel.
+    fireEvent.click(second)
+    fireEvent.click(screen.getByRole('radio', { name: 'Ember' }))
+    await waitFor(() => expect(two.options.theme).toEqual(theme('ember')))
+    fireEvent.click(screen.getByRole('button', { name: 'Use the default' }))
+    await waitFor(() => expect(two.options.theme).toEqual(theme('neon')))
+    expect(one.options.theme).toEqual(theme('neon'))
   })
 
   test('opened, the panel takes the focus, so Escape, pressed at once, closes it and gives the focus back (Codex review of #148)', async () => {

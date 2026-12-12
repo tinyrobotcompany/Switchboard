@@ -126,17 +126,34 @@ function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-// One appearance for the whole page, shared by every terminal and followed across tabs.
+// The default appearance, and each terminal's own (Simon, 2026-12-12: "one setting impacts every terminal window"),
+// kept in this browser and followed across tabs. The default is what was saved before terminals had their own.
 const StorageKey = 'switchboard.appearance'
+const OwnKey = 'switchboard.appearance.terminals'
 const listeners = new Set<() => void>()
-let current: Appearance | null = null
+let current: { fallback: Appearance; own: Record<string, Appearance> } | null = null
 
-function snapshot(): Appearance {
+function readOwn(saved: string | null): Record<string, Appearance> {
+  let value: unknown
+  try {
+    value = JSON.parse(saved ?? '')
+  } catch {
+    return {}
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const own: Record<string, Appearance> = {}
+  for (const [terminal, entry] of Object.entries(value)) {
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) own[terminal] = readAppearance(JSON.stringify(entry))
+  }
+  return own
+}
+
+function state() {
   if (current) return current
   try {
-    current = readAppearance(localStorage.getItem(StorageKey))
+    current = { fallback: readAppearance(localStorage.getItem(StorageKey)), own: readOwn(localStorage.getItem(OwnKey)) }
   } catch {
-    current = DefaultAppearance // Blocked storage.
+    current = { fallback: DefaultAppearance, own: {} } // Blocked storage.
   }
   return current
 }
@@ -144,7 +161,7 @@ function snapshot(): Appearance {
 function subscribe(listener: () => void) {
   listeners.add(listener)
   const otherTab = (event: StorageEvent) => {
-    if (event.key !== StorageKey && event.key !== null) return
+    if (event.key !== StorageKey && event.key !== OwnKey && event.key !== null) return
     current = null
     listener()
   }
@@ -155,24 +172,63 @@ function subscribe(listener: () => void) {
   }
 }
 
-function save(next: Appearance) {
+function save(next: { fallback: Appearance; own: Record<string, Appearance> }) {
+  const before = state()
   current = next
   try {
-    localStorage.setItem(StorageKey, JSON.stringify(next))
+    if (next.fallback !== before.fallback) localStorage.setItem(StorageKey, JSON.stringify(next.fallback))
+    if (next.own !== before.own) localStorage.setItem(OwnKey, JSON.stringify(next.own))
   } catch {
     // Storage full or blocked: it still applies until the page reloads.
   }
   listeners.forEach((listener) => listener())
 }
 
-/** The appearance, and a function that changes part of it (or all of it, from the current one). */
-export function useAppearance(): [Appearance, (change: Partial<Appearance> | ((now: Appearance) => Appearance)) => void] {
-  const appearance = useSyncExternalStore(subscribe, snapshot, () => DefaultAppearance)
+export interface OwnAppearance {
+  /** Whether this terminal has its own appearance, not the default. */
+  own: boolean
+  /** Makes this terminal's appearance the default, for every terminal: none keeps its own. */
+  useForAll: () => void
+  /** Drops this terminal's own appearance: it takes the default again. */
+  useDefault: () => void
+}
+
+/**
+ * The appearance of a terminal (or, without one, the default), and a function that changes part of it, or all of it
+ * from the current one. A change made for a terminal is that terminal's alone.
+ */
+export function useAppearance(terminal?: string): [
+  Appearance, (change: Partial<Appearance> | ((now: Appearance) => Appearance)) => void, OwnAppearance,
+] {
+  const appearance = useSyncExternalStore(
+    subscribe,
+    () => (terminal === undefined ? undefined : state().own[terminal]) ?? state().fallback,
+    () => DefaultAppearance,
+  )
+  const own = useSyncExternalStore(subscribe, () => terminal !== undefined && terminal in state().own, () => false)
   const change = useCallback((next: Partial<Appearance> | ((now: Appearance) => Appearance)) => {
-    const now = snapshot()
-    save(typeof next === 'function' ? next(now) : { ...now, ...next })
-  }, [])
-  return [appearance, change]
+    const now = state()
+    const before = (terminal === undefined ? undefined : now.own[terminal]) ?? now.fallback
+    const after = typeof next === 'function' ? next(before) : { ...before, ...next }
+    save(terminal === undefined ? { ...now, fallback: after } : { ...now, own: { ...now.own, [terminal]: after } })
+  }, [terminal])
+  const useForAll = useCallback(() => {
+    const now = state()
+    save({ fallback: (terminal === undefined ? undefined : now.own[terminal]) ?? now.fallback, own: {} })
+  }, [terminal])
+  const useDefault = useCallback(() => {
+    if (terminal !== undefined) forgetTerminalAppearance(terminal)
+  }, [terminal])
+  return [appearance, change, { own, useForAll, useDefault }]
+}
+
+/** Forgets a terminal's own appearance, as when its agent ends. */
+export function forgetTerminalAppearance(terminal: string) {
+  const now = state()
+  if (!(terminal in now.own)) return
+  const rest = { ...now.own }
+  delete rest[terminal]
+  save({ ...now, own: rest })
 }
 
 /** For tests: forget the appearance read, as a reload does. */

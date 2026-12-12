@@ -153,7 +153,8 @@ another. Sessions running elsewhere, and those quiet for over a day under Earlie
 "Details" offer "Continue in terminal" to resume them in a terminal here. "New agent" starts Claude Code or Codex in a
 folder inside your home folder and shows its terminal; Tab completes the folder as in a shell. "Appearance", in a
 terminal's header, sets the theme (Midnight, Daylight, Ember or Neon), the text size, the font (JetBrains Mono, Fira Code
-or IBM Plex Mono) and the cursor of every terminal, remembered in this browser; in the terminal, ⌘ + and ⌘ − (Ctrl on
+or IBM Plex Mono) and the cursor of that terminal alone, remembered in this browser until its agent ends; "Use for all terminals" makes its look
+the default for every terminal, and "Use the default" drops its own; in the terminal, ⌘ + and ⌘ − (Ctrl on
 Linux) change the text size and ⌘ 0 restores it. Any colour an agent draws too faintly for the theme is lifted to 4.5:1. Each terminal's header carries its agent's colour
 (warm for Claude Code, cool for Codex); an agent waiting for you says "Needs you" there and its terminal's frame pulses
 (still, when the system asks to reduce motion). The tab title counts the agents waiting for you, for example

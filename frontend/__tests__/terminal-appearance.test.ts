@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import {
   CursorStyles, DefaultAppearance, Fonts, forgetAppearance, MaxFontSize, MinFontSize, Themes, biggerText, contrastRatio, readAppearance,
-  smallerText, terminalOptions, useAppearance,
+  smallerText, terminalOptions, useAppearance, forgetTerminalAppearance,
 } from '../app/_terminal/appearance'
 
 const StorageKey = 'switchboard.appearance'
@@ -117,5 +117,76 @@ describe('useAppearance', () => {
 
     expect(result.current[0].cursor).toBe('bar')
     setItem.mockRestore()
+  })
+})
+
+describe('each terminal its own appearance (Simon, 2026-12-12: "one setting impacts every terminal window")', () => {
+  const OwnKey = 'switchboard.appearance.terminals'
+
+  test('a change in one terminal is that terminal\'s alone; the others keep the default', () => {
+    const one = renderHook(() => useAppearance('t1'))
+    const two = renderHook(() => useAppearance('t2'))
+
+    act(() => one.result.current[1]({ theme: 'neon' }))
+
+    expect(one.result.current[0].theme).toBe('neon')
+    expect(one.result.current[2].own).toBe(true)
+    expect(two.result.current[0].theme).toBe('midnight')
+    expect(two.result.current[2].own).toBe(false)
+    expect(JSON.parse(localStorage.getItem(OwnKey) ?? '{}')).toEqual({ t1: { ...DefaultAppearance, theme: 'neon' } })
+    expect(localStorage.getItem(StorageKey)).toBeNull() // The default did not change.
+  })
+
+  test('the default is the appearance chosen before, so nothing changes on the update', () => {
+    localStorage.setItem(StorageKey, JSON.stringify({ ...DefaultAppearance, theme: 'ember', fontSize: 16 }))
+
+    expect(renderHook(() => useAppearance('t1')).result.current[0]).toEqual({ ...DefaultAppearance, theme: 'ember', fontSize: 16 })
+  })
+
+  test('Use for all terminals makes this one\'s look the default, for every terminal', () => {
+    const one = renderHook(() => useAppearance('t1'))
+    const two = renderHook(() => useAppearance('t2'))
+    act(() => two.result.current[1]({ cursor: 'bar' }))
+    act(() => one.result.current[1]({ theme: 'daylight', fontSize: 15 }))
+
+    act(() => one.result.current[2].useForAll())
+
+    expect(two.result.current[0]).toEqual({ ...DefaultAppearance, theme: 'daylight', fontSize: 15 })
+    expect(one.result.current[2].own).toBe(false)
+    expect(two.result.current[2].own).toBe(false)
+    expect(JSON.parse(localStorage.getItem(StorageKey) ?? '{}')).toEqual({ ...DefaultAppearance, theme: 'daylight', fontSize: 15 })
+  })
+
+  test('Use the default drops this terminal\'s own settings', () => {
+    localStorage.setItem(StorageKey, JSON.stringify({ ...DefaultAppearance, theme: 'ember' }))
+    const one = renderHook(() => useAppearance('t1'))
+    act(() => one.result.current[1]({ theme: 'neon' }))
+
+    act(() => one.result.current[2].useDefault())
+
+    expect(one.result.current[0].theme).toBe('ember')
+    expect(one.result.current[2].own).toBe(false)
+  })
+
+  test('kept across reloads, and forgotten when its agent ends', () => {
+    const first = renderHook(() => useAppearance('t1'))
+    act(() => first.result.current[1]({ font: 'fira-code' }))
+    first.unmount()
+    forgetAppearance()
+    expect(renderHook(() => useAppearance('t1')).result.current[0].font).toBe('fira-code')
+
+    act(() => forgetTerminalAppearance('t1'))
+
+    expect(renderHook(() => useAppearance('t1')).result.current[0].font).toBe('jetbrains-mono')
+    expect(JSON.parse(localStorage.getItem(OwnKey) ?? '{}')).toEqual({})
+  })
+
+  test('an unreadable saved list is ignored, and a bad entry falls back to the default field by field', () => {
+    localStorage.setItem(OwnKey, JSON.stringify({ t1: { theme: 'nope', fontSize: 99, cursor: 'bar' }, t2: 'junk' }))
+    expect(renderHook(() => useAppearance('t1')).result.current[0]).toEqual({ ...DefaultAppearance, cursor: 'bar' })
+    expect(renderHook(() => useAppearance('t2')).result.current[2].own).toBe(false)
+    forgetAppearance()
+    localStorage.setItem(OwnKey, '{not json')
+    expect(renderHook(() => useAppearance('t1')).result.current[2].own).toBe(false)
   })
 })

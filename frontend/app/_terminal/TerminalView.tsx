@@ -33,7 +33,7 @@ export default function TerminalView({ id, title, agent, needsYou = false, visib
   const [dropProblem, setDropProblem] = useState<string | null>(null)
   const isVisible = useRef(visible)
   const ended = useRef(onEnded)
-  const [appearance, changeAppearance] = useAppearance()
+  const [appearance, changeAppearance] = useAppearance(id)
   const opensWith = useRef(appearance)
   // The open terminal, given the appearance Simon chooses while it runs.
   const restyle = useRef<(appearance: Appearance) => void>(() => {})
@@ -212,7 +212,7 @@ export default function TerminalView({ id, title, agent, needsYou = false, visib
         <div className="flex-auto" />
         {dropProblem && <span role="alert" className="text-[13px] text-attn">{dropProblem}</span>}
         <StatusText status={status} />
-        <AppearanceMenu />
+        <AppearanceMenu terminal={id} />
         {actions}
       </div>
       <div

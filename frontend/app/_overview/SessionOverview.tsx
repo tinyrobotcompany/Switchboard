@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import TerminalView from '../_terminal/TerminalView'
+import { forgetTerminalAppearance } from '../_terminal/appearance'
 import AlertsMenu from './AlertsMenu'
 import { useAttentionAlerts } from './alerts'
 import { applyMessage, connect, signIn, type Sessions, type StreamStatus } from './live'
@@ -126,6 +127,7 @@ export default function SessionOverview() {
   }, [refreshTerminals, open])
   const ended = useCallback((id: string) => {
     setOpened((current) => current.filter((other) => other !== id))
+    forgetTerminalAppearance(id) // Its own appearance goes with it; a new terminal starts from the default.
     // When the main terminal ends, the one beside it takes the whole width.
     if (selected === id) {
       setSelected(beside)
