@@ -76,10 +76,10 @@ export function forgetAlertSettings() {
 }
 
 /** A system notification, when the browser allows it; a click runs `clicked`. */
-export function showNotification(title: string, body: string, clicked: () => void) {
+export function showNotification(title: string, body: string, clicked: () => void, terminalId = title) {
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
   try {
-    const shown = new Notification(title, { body, tag: title })
+    const shown = new Notification(title, { body, tag: `switchboard-${terminalId}` })
     shown.onclick = () => {
       clicked()
       shown.close()
@@ -98,7 +98,7 @@ export function useAttentionAlerts({ items, selected, onOpen, notify = showNotif
   items: SidebarItem[]
   selected: string | null
   onOpen: (terminalId: string) => void
-  notify?: (title: string, body: string, clicked: () => void) => void
+  notify?: (title: string, body: string, clicked: () => void, terminalId: string) => void
 }) {
   const [settings] = useAlertSettings()
   const before = useRef<Set<string> | null>(null)
@@ -118,7 +118,7 @@ export function useAttentionAlerts({ items, selected, onOpen, notify = showNotif
           notify(`${item.agent} · ${item.name} needs you`, item.label, () => {
             window.focus()
             onOpen(item.terminalId)
-          })
+          }, item.terminalId)
         }
       }
     }

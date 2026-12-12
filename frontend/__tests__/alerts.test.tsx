@@ -91,8 +91,8 @@ describe('useAttentionAlerts', () => {
     rerender({ items: [item('a')], chosen: null })
 
     expect(notify).toHaveBeenCalledTimes(1)
-    const [title, body, clicked] = notify.mock.calls[0]
-    expect([title, body]).toEqual(['Claude Code · Voxa needs you', 'Which branch should I use?'])
+    const [title, body, clicked, tag] = notify.mock.calls[0]
+    expect([title, body, tag]).toEqual(['Claude Code · Voxa needs you', 'Which branch should I use?', 'a'])
     clicked()
     expect(onOpen).toHaveBeenCalledWith('a')
     expect(focus).toHaveBeenCalled()
@@ -259,6 +259,19 @@ describe('the Alerts menu', () => {
 })
 
 describe('showNotification', () => {
+  test('one notification per terminal: two agents in same-named projects do not replace each other (Codex review of #149)', () => {
+    const tags: (string | undefined)[] = []
+    vi.stubGlobal('Notification', class {
+      static permission = 'granted'
+      constructor(_title: string, options: NotificationOptions) { tags.push(options.tag) }
+    })
+
+    showNotification('Codex · Voxa needs you', 'Run the tests?', () => {}, 't1')
+    showNotification('Codex · Voxa needs you', 'Run the tests?', () => {}, 't2')
+
+    expect(tags).toEqual(['switchboard-t1', 'switchboard-t2'])
+  })
+
   test('shows the question when the browser allows it, and a click runs the action and closes it', () => {
     const shown: { title: string; options: NotificationOptions; onclick: (() => void) | null; closed: boolean }[] = []
     vi.stubGlobal('Notification', class {
