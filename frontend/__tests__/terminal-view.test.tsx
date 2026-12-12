@@ -497,15 +497,31 @@ describe('the terminal appearance (Simon, 2026-12-12)', () => {
     document.documentElement.style.removeProperty('--font-fira-code')
   })
 
-  test('Escape closes the panel and gives the focus back to its button', async () => {
+  test('opened, the panel takes the focus, so Escape, pressed at once, closes it and gives the focus back (Codex review of #148)', async () => {
     render(<View />)
     const button = screen.getByRole('button', { name: 'Appearance' })
+    button.focus()
     fireEvent.click(button)
 
-    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Terminal appearance' }), { key: 'Escape' })
+    // The focus moves into the panel, on the chosen theme, so the keys reach it.
+    const dialog = screen.getByRole('dialog', { name: 'Terminal appearance' })
+    expect(dialog.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Midnight' }))
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
 
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(button)
+  })
+
+  test('Escape closes the panel even when the focus has gone elsewhere, such as back to its button', async () => {
+    render(<View />)
+    const button = screen.getByRole('button', { name: 'Appearance' })
+    fireEvent.click(button)
+    button.focus()
+
+    fireEvent.keyDown(button, { key: 'Escape' })
+
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   test('a click outside the panel closes it', async () => {

@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId } from 'react'
+import { usePopover } from '../_popover/usePopover'
 import {
   CursorStyles, DefaultAppearance, Fonts, MaxFontSize, MinFontSize, Themes, biggerText, onMac, smallerText, useAppearance,
   type CursorStyle, type FontId,
@@ -13,26 +14,10 @@ const CursorNames: Record<CursorStyle, string> = { block: 'Block', bar: 'Bar', u
  * once to every terminal, and is kept in this browser.
  */
 export default function AppearanceMenu() {
-  const [open, setOpen] = useState(false)
+  const { open, toggle, button, panel } = usePopover()
   const [appearance, change] = useAppearance()
-  const button = useRef<HTMLButtonElement>(null)
-  const panel = useRef<HTMLDivElement>(null)
   const id = useId()
 
-  useEffect(() => {
-    if (!open) return
-    const outside = (event: PointerEvent) => {
-      const target = event.target as Node
-      if (!panel.current?.contains(target) && !button.current?.contains(target)) setOpen(false)
-    }
-    document.addEventListener('pointerdown', outside)
-    return () => document.removeEventListener('pointerdown', outside)
-  }, [open])
-
-  const close = () => {
-    setOpen(false)
-    button.current?.focus()
-  }
   // The panel opens only in the browser, after a click, so the pre-rendered page never needs this.
   const shortcut = open && onMac() ? '⌘' : 'Ctrl'
   const sizeButton = 'rounded border border-line bg-raised px-2.5 py-1 text-text hover:border-accent disabled:opacity-40'
@@ -44,7 +29,7 @@ export default function AppearanceMenu() {
         type="button"
         aria-expanded={open}
         aria-controls={id}
-        onClick={() => setOpen((now) => !now)}
+        onClick={toggle}
         className="rounded border border-line px-2.5 py-1 text-[13px] text-muted hover:border-accent hover:text-text"
       >
         Appearance
@@ -55,9 +40,7 @@ export default function AppearanceMenu() {
           id={id}
           role="dialog"
           aria-label="Terminal appearance"
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') close()
-          }}
+          tabIndex={-1}
           className="absolute right-0 top-full z-20 mt-2 w-80 space-y-4 rounded-lg border border-line bg-surface p-4 text-[13px] shadow-xl"
         >
           <fieldset>
