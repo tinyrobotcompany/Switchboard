@@ -158,7 +158,9 @@ Linux) change the text size and ⌘ 0 restores it. Any colour an agent draws too
 (warm for Claude Code, cool for Codex); an agent waiting for you says "Needs you" there and its terminal's frame pulses
 (still, when the system asks to reduce motion). The tab title counts the agents waiting for you, for example
 "(2) Switchboard". "Alerts", in the page header, adds a desktop notification (with the question; click it to open the
-agent) and a soft chime, both off until you turn them on, and only for agents you are not looking at. Leaving an agent keeps it running; "End agent", in its
+agent) and a soft chime, both off until you turn them on, and only for agents you are not looking at. In a terminal, a web address an agent prints opens in a new tab when clicked
+(http and https only, never back-linked to Switchboard), ⌘ F (Ctrl+Shift+F on Linux) finds text in its scrollback with
+Enter and Shift+Enter for the next and previous match, and emoji take the width agents expect, so lines stay aligned. Leaving an agent keeps it running; "End agent", in its
 terminal, ends it after you confirm. Ctrl+C in
 the window running Switchboard stops the server. A second start while one is running fails because the port is taken, and opens nothing.
 Optional: `Switchboard__Port` and `Switchboard__StateDirectory` change the port and the token folder.

@@ -9,12 +9,34 @@ function View({ visible = true, onEnded = () => {} }: { visible?: boolean; onEnd
 }
 
 const xterm = vi.hoisted(() => ({
-  terminals: [] as { options: Record<string, unknown>; openedIn: HTMLElement | null; disposed: boolean; focused: boolean; addons: unknown[]; pasted: string[]; keys?: (event: KeyboardEvent) => boolean }[],
+  terminals: [] as { options: Record<string, unknown>; openedIn: HTMLElement | null; disposed: boolean; focused: boolean; addons: unknown[]; pasted: string[]; keys?: (event: KeyboardEvent) => boolean; unicode: { activeVersion: string } }[],
   fits: 0,
   webgl: [] as { disposed: boolean; lost?: () => void }[],
   webglFails: false,
   webglActivationFails: false,
   fontLoads: [] as string[],
+  links: [] as { handler: (event: MouseEvent, uri: string) => void }[],
+  searches: [] as { calls: [string, string, Record<string, unknown>?][]; cleared: number; results?: (event: { resultIndex: number; resultCount: number }) => void; found: boolean }[],
+}))
+
+vi.mock('@xterm/addon-web-links', () => ({
+  WebLinksAddon: class { constructor(public handler: (event: MouseEvent, uri: string) => void) { xterm.links.push(this) } },
+}))
+
+vi.mock('@xterm/addon-unicode11', () => ({ Unicode11Addon: class {} }))
+
+vi.mock('@xterm/addon-search', () => ({
+  SearchAddon: class {
+    calls: [string, string, Record<string, unknown>?][] = []
+    cleared = 0
+    found = true
+    results?: (event: { resultIndex: number; resultCount: number }) => void
+    constructor() { xterm.searches.push(this) }
+    findNext(term: string, options?: Record<string, unknown>) { this.calls.push(['next', term, options]); return this.found }
+    findPrevious(term: string, options?: Record<string, unknown>) { this.calls.push(['previous', term, options]); return this.found }
+    clearDecorations() { this.cleared++ }
+    onDidChangeResults(listener: (event: { resultIndex: number; resultCount: number }) => void) { this.results = listener; return { dispose() {} } }
+  },
 }))
 
 vi.mock('@xterm/xterm', () => ({
@@ -27,6 +49,7 @@ vi.mock('@xterm/xterm', () => ({
     addons: unknown[] = []
     pasted: string[] = []
     keys?: (event: KeyboardEvent) => boolean
+    unicode = { activeVersion: '6' }
     attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean) { this.keys = handler }
     constructor(public options: Record<string, unknown>) { xterm.terminals.push(this) }
     loadAddon(addon: unknown) {
@@ -100,7 +123,7 @@ describe('the terminal view', () => {
     expect(FakeSocket.instances[0].url).toBe(`ws://${window.location.host}/api/terminals/6f1c/socket`)
     const terminal = xterm.terminals[0]
     expect(terminal.openedIn).toBe(screen.getByTestId('terminal'))
-    await waitFor(() => expect(terminal.addons).toHaveLength(2)) // Fit, then WebGL once its code arrives.
+    await waitFor(() => expect(terminal.addons).toHaveLength(5)) // Fit, Unicode 11, links, search, then WebGL once its code arrives.
     expect(terminal.focused).toBe(true)
     expect(xterm.fits).toBe(1)
     expect(screen.getByText('Connecting…')).toBeDefined()
@@ -251,7 +274,7 @@ describe('the terminal view drawing', () => {
     xterm.webglFails = true
     render(<View />)
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
-    expect(xterm.terminals[0].addons).toHaveLength(1) // Only the fit addon.
+    expect(xterm.terminals[0].addons).toHaveLength(4) // Fit, Unicode 11, links and search: no WebGL.
 
     cleanup()
     xterm.webglFails = false
@@ -300,7 +323,7 @@ describe('the terminal view drawing', () => {
 
       await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
       await waitFor(() => expect(xterm.webgl[0]?.disposed).toBe(true))
-      expect(xterm.terminals[0].addons).toHaveLength(1) // Only the fit addon.
+      expect(xterm.terminals[0].addons).toHaveLength(4) // Fit, Unicode 11, links and search: no WebGL.
     } finally {
       xterm.webglActivationFails = false
     }
@@ -332,7 +355,7 @@ describe('the terminal view drawing', () => {
       render(<Late id="6f1c" title="Codex · Voxa" visible onEnded={() => {}} />)
 
       await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
-      expect(xterm.terminals[0].addons).toHaveLength(1) // Only the fit addon.
+      expect(xterm.terminals[0].addons).toHaveLength(4) // Fit, Unicode 11, links and search: no WebGL.
     } finally {
       vi.doUnmock('@xterm/addon-webgl')
       vi.resetModules()
@@ -603,5 +626,147 @@ describe('which agent a terminal is, and when it needs Simon (Simon, 2026-12-12)
     // The frame is an outline, so the pulse (a shadow drawn inwards, never clipped) cannot wipe it out.
     expect(frame.className).toContain('outline-attn')
     expect(frame.className).toContain('motion-safe:animate-frame-attention')
+  })
+})
+
+describe('links, search and emoji in the terminal (Simon, 2026-12-12)', () => {
+  const platform = (name: string) => Object.defineProperty(navigator, 'platform', { configurable: true, value: name })
+  beforeEach(() => {
+    xterm.terminals.length = 0
+    xterm.links.length = 0
+    xterm.searches.length = 0
+    FakeSocket.instances = []
+    vi.stubGlobal('WebSocket', FakeSocket)
+    localStorage.clear()
+    forgetAppearance()
+    platform('MacIntel')
+  })
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  const opened = async () => {
+    render(<View />)
+    await waitFor(() => expect(xterm.searches).toHaveLength(1))
+    return { terminal: xterm.terminals[0], search: xterm.searches[0] }
+  }
+  const press = (init: KeyboardEventInit) => {
+    const event = new KeyboardEvent('keydown', { cancelable: true, ...init })
+    let passed = true
+    act(() => { passed = xterm.terminals[0].keys!(event) })
+    return { passed, prevented: event.defaultPrevented }
+  }
+
+  test('a clicked web address opens in a new tab that cannot reach back to Switchboard', async () => {
+    await opened()
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+
+    xterm.links[0].handler(new MouseEvent('click'), 'https://github.com/tinyrobotcompany/Switchboard/pull/149')
+
+    expect(open).toHaveBeenCalledWith('https://github.com/tinyrobotcompany/Switchboard/pull/149', '_blank', 'noopener,noreferrer')
+    open.mockRestore()
+  })
+
+  test('only http and https addresses open: anything an agent prints that runs code or reads files does not', async () => {
+    await opened()
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+
+    for (const uri of ['javascript:alert(1)', 'file:///etc/passwd', 'data:text/html,hi', 'vscode://file/x', 'not an address']) {
+      xterm.links[0].handler(new MouseEvent('click'), uri)
+    }
+
+    expect(open).not.toHaveBeenCalled()
+    open.mockRestore()
+  })
+
+  test("links an agent prints as terminal hyperlinks, as Claude Code does, open the same safe way, with no browser dialog", async () => {
+    const { terminal } = await opened()
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const handler = terminal.options.linkHandler as { activate: (event: MouseEvent, uri: string) => void; allowNonHttpProtocols?: boolean }
+
+    handler.activate(new MouseEvent('click'), 'https://example.com/switchboard-link-test')
+    handler.activate(new MouseEvent('click'), 'javascript:alert(1)')
+
+    expect(open.mock.calls).toEqual([['https://example.com/switchboard-link-test', '_blank', 'noopener,noreferrer']])
+    expect(handler.allowNonHttpProtocols).toBe(false)
+    open.mockRestore()
+  })
+
+  test('emoji and other wide characters take the width Unicode 11 gives them, so lines stay aligned', async () => {
+    const { terminal } = await opened()
+    expect(terminal.options.allowProposedApi).toBe(true)
+    expect(terminal.unicode.activeVersion).toBe('11')
+  })
+
+  test('Cmd+F opens a find bar that searches as Simon types and counts the matches', async () => {
+    const { search } = await opened()
+
+    expect(press({ key: 'f', metaKey: true })).toEqual({ passed: false, prevented: true })
+    const field = screen.getByRole('searchbox', { name: 'Find in terminal' })
+    expect(document.activeElement).toBe(field)
+
+    fireEvent.change(field, { target: { value: 'error' } })
+    expect(search.calls.at(-1)?.slice(0, 2)).toEqual(['next', 'error'])
+    expect(search.calls.at(-1)?.[2]).toMatchObject({ incremental: true })
+    expect(search.calls.at(-1)?.[2]?.decorations).toBeDefined() // Every match is highlighted.
+    act(() => search.results?.({ resultIndex: 1, resultCount: 5 }))
+    expect(screen.getByText('2 of 5')).toBeDefined()
+
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(search.calls.at(-1)?.slice(0, 2)).toEqual(['next', 'error'])
+    fireEvent.keyDown(field, { key: 'Enter', shiftKey: true })
+    expect(search.calls.at(-1)?.slice(0, 2)).toEqual(['previous', 'error'])
+    fireEvent.click(screen.getByRole('button', { name: 'Previous match' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
+    expect(search.calls.slice(-2).map((call) => call[0])).toEqual(['previous', 'next'])
+  })
+
+  test('emptying the find field clears the highlights and the count (Codex review of #150)', async () => {
+    const { search } = await opened()
+    press({ key: 'f', metaKey: true })
+    const field = screen.getByRole('searchbox', { name: 'Find in terminal' })
+    fireEvent.change(field, { target: { value: 'error' } })
+    act(() => search.results?.({ resultIndex: 0, resultCount: 3 }))
+
+    fireEvent.change(field, { target: { value: '' } })
+
+    expect(search.cleared).toBe(1)
+    expect(screen.queryByText('1 of 3')).toBeNull()
+    act(() => search.results?.({ resultIndex: 0, resultCount: 3 })) // A late result of the old search shows nothing.
+    expect(screen.queryByText('1 of 3')).toBeNull()
+  })
+
+  test('says when nothing matches', async () => {
+    const { search } = await opened()
+    search.found = false
+    press({ key: 'f', metaKey: true })
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Find in terminal' }), { target: { value: 'nowhere' } })
+    act(() => search.results?.({ resultIndex: -1, resultCount: 0 }))
+
+    expect(screen.getByText('No match')).toBeDefined()
+  })
+
+  test('Escape closes the find bar, clears the highlights and gives the keys back to the terminal', async () => {
+    const { terminal, search } = await opened()
+    press({ key: 'f', metaKey: true })
+    terminal.focused = false
+
+    fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Find in terminal' }), { key: 'Escape' })
+
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    expect(search.cleared).toBeGreaterThan(0)
+    expect(terminal.focused).toBe(true)
+  })
+
+  test('on Linux it is Ctrl+Shift+F, as in its terminals; Ctrl+F stays the shell key that moves forward', async () => {
+    platform('Linux x86_64')
+    await opened()
+
+    expect(press({ key: 'f', ctrlKey: true }).passed).toBe(true)
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    expect(press({ key: 'F', ctrlKey: true, shiftKey: true }).passed).toBe(false)
+    expect(screen.getByRole('searchbox', { name: 'Find in terminal' })).toBeDefined()
   })
 })
