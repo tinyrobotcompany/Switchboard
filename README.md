@@ -154,7 +154,11 @@ another. Sessions running elsewhere, and those quiet for over a day under Earlie
 folder inside your home folder and shows its terminal; Tab completes the folder as in a shell. "Appearance", in a
 terminal's header, sets the theme (Midnight, Daylight, Ember or Neon), the text size, the font (JetBrains Mono, Fira Code
 or IBM Plex Mono) and the cursor of every terminal, remembered in this browser; in the terminal, ⌘ + and ⌘ − (Ctrl on
-Linux) change the text size and ⌘ 0 restores it. Any colour an agent draws too faintly for the theme is lifted to 4.5:1. Leaving an agent keeps it running; "End agent", in its
+Linux) change the text size and ⌘ 0 restores it. Any colour an agent draws too faintly for the theme is lifted to 4.5:1. Each terminal's header carries its agent's colour
+(warm for Claude Code, cool for Codex); an agent waiting for you says "Needs you" there and its terminal's frame pulses
+(still, when the system asks to reduce motion). The tab title counts the agents waiting for you, for example
+"(2) Switchboard". "Alerts", in the page header, adds a desktop notification (with the question; click it to open the
+agent) and a soft chime, both off until you turn them on, and only for agents you are not looking at. Leaving an agent keeps it running; "End agent", in its
 terminal, ends it after you confirm. Ctrl+C in
 the window running Switchboard stops the server. A second start while one is running fails because the port is taken, and opens nothing.
 Optional: `Switchboard__Port` and `Switchboard__StateDirectory` change the port and the token folder.

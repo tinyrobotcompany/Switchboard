@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import TerminalView from '../_terminal/TerminalView'
+import AlertsMenu from './AlertsMenu'
+import { useAttentionAlerts } from './alerts'
 import { applyMessage, connect, signIn, type Sessions, type StreamStatus } from './live'
 import { NeedsYouCard, SessionCard, type CardAction } from './Cards'
 import { buildOverview, buildSidebar, type Card, type Overview as OverviewData } from './overview'
@@ -177,6 +179,9 @@ export function OverviewView({
   const empty = overview.needsYou.length === 0 && overview.groups.length === 0
   const [seen, markSeen] = useSeen(terminals.flatMap((t) => (t.sessionId ? [t.sessionId] : [])))
   const sidebar = buildSidebar(overview, terminals, seen, now)
+  // The tab title counts the agents waiting for Simon, and he is alerted as he chose (Simon, 2026-12-12).
+  useAttentionAlerts({ items: sidebar.needsYou, selected, onOpen: (terminalId) => onOpen(terminalId) })
+  const waiting = new Set(sidebar.needsYou.map((item) => item.terminalId))
   // A session Switchboard runs opens its terminal (Simon's test of 2026-12-07, point 3); any other, its details.
   const terminalOf = new Map(terminals.flatMap((t) => (t.sessionId ? [[t.sessionId, t.id] as const] : [])))
   const action = (card: Card): CardAction => {
@@ -230,7 +235,12 @@ export function OverviewView({
             </a>
           </p>
         )}
-        {status !== 'signed-out' && status !== 'restarted' && status !== 'unreachable' && status !== 'cookie-blocked' && <NewAgent recentProjects={recentProjects} onStarted={onStarted} />}
+        {status !== 'signed-out' && status !== 'restarted' && status !== 'unreachable' && status !== 'cookie-blocked' && (
+          <>
+            <AlertsMenu />
+            <NewAgent recentProjects={recentProjects} onStarted={onStarted} />
+          </>
+        )}
         <span className="flex items-center gap-1.5 text-[13px] text-muted">
           <span className={`size-2 rounded-full ${status === 'live' ? 'bg-ok' : 'bg-attn'}`} aria-hidden="true" />
           {statusText[status]}
@@ -346,7 +356,8 @@ export function OverviewView({
                 </div>
               )}
               <div className="min-h-0 flex-1" hidden={onDetailsTab}>
-                <TerminalView id={id} title={terminalTitle(terminals.find((t) => t.id === id))} visible={id === selected && !onDetailsTab}
+                <TerminalView id={id} title={terminalTitle(terminals.find((t) => t.id === id))}
+                  agent={terminals.find((t) => t.id === id)?.agent} needsYou={waiting.has(id)} visible={id === selected && !onDetailsTab}
                   onEnded={() => onEnded(id)} actions={<EndAgent terminalId={id} onEnded={onTerminalsChanged} />} />
               </div>
               {onDetailsTab && known && (
