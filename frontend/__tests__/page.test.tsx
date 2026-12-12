@@ -521,3 +521,110 @@ describe('the overview page', () => {
     expect(screen.getByRole('button', { name: 'Alerts' })).toBeDefined()
   })
 })
+
+describe('split view: two terminals side by side (Simon, 2026-12-12)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  const twoAgents = async () => {
+    vi.stubGlobal('EventSource', class { addEventListener() {} close() {} })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([
+      { id: 't1', agent: 'codex', projectDirectory: '/p/Voxa', startedAt: '2026-12-06T08:00:00+00:00' },
+      { id: 't2', agent: 'claudeCode', projectDirectory: '/p/Weather_Station', startedAt: '2026-12-06T09:00:00+00:00' },
+    ]) }))
+    window.history.pushState(null, '', '/')
+    render(<Page />)
+    const sidebar = await screen.findByRole('navigation', { name: 'Sessions' })
+    await within(sidebar).findByRole('button', { name: 'Codex in Voxa' })
+    return sidebar
+  }
+  const visible = (id: string) => screen.queryByTestId(`terminal ${id}`)?.dataset.visible === 'true'
+  const beside = (sidebar: HTMLElement, name: string) => within(sidebar).queryByRole('button', { name: `Open ${name} beside` })
+
+  test('with no terminal on screen there is nothing to open beside', async () => {
+    const sidebar = await twoAgents()
+    expect(beside(sidebar, 'Claude Code in Weather_Station')).toBeNull()
+  })
+
+  test('another agent opens beside the one on screen, and both stay on screen', async () => {
+    const sidebar = await twoAgents()
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Codex in Voxa' }))
+    expect(beside(sidebar, 'Codex in Voxa')).toBeNull() // Not beside itself.
+
+    fireEvent.click(beside(sidebar, 'Claude Code in Weather_Station')!)
+
+    expect(visible('t1')).toBe(true)
+    expect(visible('t2')).toBe(true)
+    expect(screen.getByRole('region', { name: 'Claude Code · Weather_Station, beside' })).toBeDefined()
+    expect(within(sidebar).getByRole('button', { name: 'Claude Code in Weather_Station' }).dataset.beside).toBe('true')
+    expect(beside(sidebar, 'Claude Code in Weather_Station')).toBeNull() // Already there.
+  })
+
+  test('Close split leaves the first terminal alone on screen, still connected', async () => {
+    const sidebar = await twoAgents()
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Codex in Voxa' }))
+    fireEvent.click(beside(sidebar, 'Claude Code in Weather_Station')!)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close split' }))
+
+    expect(visible('t1')).toBe(true)
+    expect(visible('t2')).toBe(false)
+    expect(screen.getByTestId('terminal t2')).toBeDefined() // Still connected.
+  })
+
+  test('choosing the terminal beside makes it the main one; the other one moves beside it', async () => {
+    const sidebar = await twoAgents()
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Codex in Voxa' }))
+    fireEvent.click(beside(sidebar, 'Claude Code in Weather_Station')!)
+
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Claude Code in Weather_Station' }))
+
+    expect(visible('t1')).toBe(true)
+    expect(visible('t2')).toBe(true)
+    expect(within(sidebar).getByRole('button', { name: 'Claude Code in Weather_Station' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('region', { name: 'Codex · Voxa, beside' })).toBeDefined()
+  })
+
+  test('the overview closes the split', async () => {
+    const sidebar = await twoAgents()
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Codex in Voxa' }))
+    fireEvent.click(beside(sidebar, 'Claude Code in Weather_Station')!)
+
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Overview' }))
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Codex in Voxa' }))
+
+    expect(visible('t1')).toBe(true)
+    expect(visible('t2')).toBe(false)
+  })
+
+  test('when the main agent ends, the one beside takes the whole width', async () => {
+    const sidebar = await twoAgents()
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Codex in Voxa' }))
+    fireEvent.click(beside(sidebar, 'Claude Code in Weather_Station')!)
+
+    fireEvent.click(screen.getByRole('button', { name: 'End t1' }))
+
+    expect(visible('t2')).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Close split' })).toBeNull()
+  })
+})
+
+test('Close split stays at hand while the pane beside shows its details (Codex review of #151)', () => {
+  const terminals = [
+    { id: 't1', agent: 'claudeCode' as const, projectDirectory: '/p/Weather_Station', startedAt: '2026-12-04T11:00:00Z', sessionId: 'w' },
+    { id: 't2', agent: 'codex' as const, projectDirectory: '/p/Voxa', startedAt: '2026-12-04T11:00:00Z', sessionId: 'v' },
+  ]
+  const closed = vi.fn()
+  render(<OverviewView overview={buildOverview(sessions, now)} now={now} sessions={sessions} status="live" terminals={terminals}
+    opened={['t1', 't2']} selected="t1" beside="t2" onCloseBeside={closed} />)
+  const pane = screen.getByRole('region', { name: 'Codex · Voxa, beside' })
+
+  fireEvent.click(within(pane).getByRole('tab', { name: 'Details' }))
+  fireEvent.click(within(pane).getByRole('button', { name: 'Close split' }))
+
+  expect(closed).toHaveBeenCalledTimes(1)
+  expect(within(pane).getAllByRole('button', { name: 'Close split' })).toHaveLength(1) // One, not one per tab.
+  cleanup()
+})

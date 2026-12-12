@@ -94,9 +94,11 @@ export function showNotification(title: string, body: string, clicked: () => voi
  * one that newly needs him, unless it is the terminal he is looking at in a visible tab. One that asked while he was
  * looking at it is alerted once if he leaves the tab while it still waits (Codex review of #149).
  */
-export function useAttentionAlerts({ items, selected, onOpen, notify = showNotification }: {
+export function useAttentionAlerts({ items, selected, beside = null, onOpen, notify = showNotification }: {
   items: SidebarItem[]
   selected: string | null
+  /** The terminal beside the selected one in split view: on screen too. */
+  beside?: string | null
   onOpen: (terminalId: string) => void
   notify?: (title: string, body: string, clicked: () => void, terminalId: string) => void
 }) {
@@ -129,7 +131,7 @@ export function useAttentionAlerts({ items, selected, onOpen, notify = showNotif
     const arrived = newArrivals(before.current, items)
     before.current = new Set(items.map((item) => item.terminalId))
     for (const id of unalerted.current) if (!before.current.has(id)) unalerted.current.delete(id)
-    const looking = (item: SidebarItem) => !document.hidden && item.terminalId === selected
+    const looking = (item: SidebarItem) => !document.hidden && (item.terminalId === selected || item.terminalId === beside)
     for (const item of arrived) if (looking(item)) unalerted.current.add(item.terminalId)
     alert.current(arrived.filter((item) => !looking(item)))
     // Only a change in who needs Simon alerts; the latest settings and callbacks are used when it does.

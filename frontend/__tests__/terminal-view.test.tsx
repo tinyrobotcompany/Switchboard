@@ -217,6 +217,26 @@ describe('the terminal view', () => {
     expect(xterm.fits).toBe(2)
   })
 
+  test('the terminal follows the size of its own space too, as when a second terminal opens beside it', async () => {
+    const observers: { changed: () => void; watched: Element[]; stopped: boolean }[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      watched: Element[] = []
+      stopped = false
+      constructor(public changed: () => void) { observers.push(this) }
+      observe(element: Element) { this.watched.push(element) }
+      disconnect() { this.stopped = true }
+    })
+    const { unmount } = render(<View />)
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
+    expect(observers[0].watched).toEqual([screen.getByTestId('terminal')])
+
+    act(() => observers[0].changed())
+    expect(xterm.fits).toBe(2)
+
+    unmount()
+    expect(observers[0].stopped).toBe(true)
+  })
+
   test('closing the view frees the terminal', async () => {
     const { unmount } = render(<View />)
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
