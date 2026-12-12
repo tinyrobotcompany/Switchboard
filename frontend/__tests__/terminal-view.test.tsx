@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import TerminalView from '../app/_terminal/TerminalView'
+import { DefaultAppearance, Themes, forgetAppearance } from '../app/_terminal/appearance'
 
 /** The terminal as the page shows it: chosen in the sidebar, so it is visible. */
 function View({ visible = true, onEnded = () => {} }: { visible?: boolean; onEnded?: () => void }) {
@@ -8,7 +9,7 @@ function View({ visible = true, onEnded = () => {} }: { visible?: boolean; onEnd
 }
 
 const xterm = vi.hoisted(() => ({
-  terminals: [] as { options: Record<string, unknown>; openedIn: HTMLElement | null; disposed: boolean; focused: boolean; addons: unknown[]; pasted: string[] }[],
+  terminals: [] as { options: Record<string, unknown>; openedIn: HTMLElement | null; disposed: boolean; focused: boolean; addons: unknown[]; pasted: string[]; keys?: (event: KeyboardEvent) => boolean }[],
   fits: 0,
   webgl: [] as { disposed: boolean; lost?: () => void }[],
   webglFails: false,
@@ -25,6 +26,8 @@ vi.mock('@xterm/xterm', () => ({
     focused = false
     addons: unknown[] = []
     pasted: string[] = []
+    keys?: (event: KeyboardEvent) => boolean
+    attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean) { this.keys = handler }
     constructor(public options: Record<string, unknown>) { xterm.terminals.push(this) }
     loadAddon(addon: unknown) {
       if (xterm.webglActivationFails && xterm.webgl.includes(addon as never)) throw new Error('WebGL could not start')
@@ -424,3 +427,128 @@ function goLive() {
     FakeSocket.instances[0].onopen?.()
   })
 }
+
+describe('the terminal appearance (Simon, 2026-12-12)', () => {
+  const theme = (id: string) => Themes.find((known) => known.id === id)!.colors
+  const saved = () => JSON.parse(localStorage.getItem('switchboard.appearance') ?? '{}')
+  const platform = (name: string) => Object.defineProperty(navigator, 'platform', { configurable: true, value: name })
+
+  beforeEach(() => {
+    xterm.terminals.length = 0
+    xterm.fits = 0
+    xterm.fontLoads.length = 0
+    FakeSocket.instances = []
+    vi.stubGlobal('WebSocket', FakeSocket)
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { load: (font: string) => { xterm.fontLoads.push(font); return Promise.resolve([]) } } })
+    localStorage.clear()
+    forgetAppearance()
+    platform('MacIntel')
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  test('opens with the saved theme, text size and cursor, framed in the theme background', async () => {
+    localStorage.setItem('switchboard.appearance', JSON.stringify({ ...DefaultAppearance, theme: 'neon', fontSize: 18, cursor: 'bar' }))
+
+    render(<View />)
+
+    await waitFor(() => expect(xterm.terminals).toHaveLength(1))
+    expect(xterm.terminals[0].options).toMatchObject({ theme: theme('neon'), fontSize: 18, cursorStyle: 'bar', minimumContrastRatio: 4.5 })
+    expect(screen.getByTestId('terminal-drop-area').style.backgroundColor).toBe('rgb(18, 11, 31)')
+  })
+
+  test('the Appearance panel changes the theme, text size, font and cursor of the open terminal', async () => {
+    document.documentElement.style.setProperty('--font-fira-code', "'Fira Code'")
+    render(<View />)
+    await waitFor(() => expect(xterm.terminals).toHaveLength(1))
+    const terminal = xterm.terminals[0]
+    const button = screen.getByRole('button', { name: 'Appearance' })
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+
+    fireEvent.click(button)
+    const panel = screen.getByRole('dialog', { name: 'Terminal appearance' })
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    expect((screen.getByRole('radio', { name: 'Midnight' }) as HTMLInputElement).checked).toBe(true)
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Ember' }))
+    await waitFor(() => expect(terminal.options.theme).toEqual(theme('ember')))
+
+    const fits = xterm.fits
+    fireEvent.click(screen.getByRole('button', { name: 'Larger text' }))
+    await waitFor(() => expect(terminal.options.fontSize).toBe(14))
+    expect(xterm.fits).toBeGreaterThan(fits) // A new size changes how many lines and columns fit.
+    expect(panel.textContent).toContain('14 px')
+    fireEvent.click(screen.getByRole('button', { name: 'Smaller text' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Smaller text' }))
+    await waitFor(() => expect(terminal.options.fontSize).toBe(12))
+    fireEvent.click(screen.getByRole('button', { name: 'Default size' }))
+    await waitFor(() => expect(terminal.options.fontSize).toBe(13))
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Font' }), { target: { value: 'fira-code' } })
+    await waitFor(() => expect(terminal.options.fontFamily).toBe("'Fira Code', monospace"))
+    expect(xterm.fontLoads).toContain("bold 13px 'Fira Code'") // Loaded first, so characters are measured in it.
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Underline' }))
+    await waitFor(() => expect(terminal.options.cursorStyle).toBe('underline'))
+    expect(saved()).toEqual({ theme: 'ember', fontSize: 13, font: 'fira-code', cursor: 'underline' })
+    document.documentElement.style.removeProperty('--font-fira-code')
+  })
+
+  test('Escape closes the panel and gives the focus back to its button', async () => {
+    render(<View />)
+    const button = screen.getByRole('button', { name: 'Appearance' })
+    fireEvent.click(button)
+
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Terminal appearance' }), { key: 'Escape' })
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(button)
+  })
+
+  test('a click outside the panel closes it', async () => {
+    render(<View />)
+    fireEvent.click(screen.getByRole('button', { name: 'Appearance' }))
+
+    fireEvent.pointerDown(screen.getByTestId('terminal'))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  const key = (init: KeyboardEventInit) => {
+    const event = new KeyboardEvent('keydown', { cancelable: true, ...init })
+    return { event, passed: xterm.terminals[0].keys!(event) }
+  }
+
+  test('in the terminal, Cmd+plus, Cmd+minus and Cmd+0 change the text size on a Mac, not the page zoom', async () => {
+    render(<View />)
+    await waitFor(() => expect(xterm.terminals[0]?.keys).toBeDefined())
+
+    const bigger = key({ key: '=', metaKey: true })
+    expect([bigger.passed, bigger.event.defaultPrevented]).toEqual([false, true])
+    await waitFor(() => expect(xterm.terminals[0].options.fontSize).toBe(14))
+    act(() => { key({ key: '-', metaKey: true }) })
+    act(() => { key({ key: '-', metaKey: true }) })
+    await waitFor(() => expect(xterm.terminals[0].options.fontSize).toBe(12))
+    act(() => { key({ key: '0', metaKey: true }) })
+    await waitFor(() => expect(xterm.terminals[0].options.fontSize).toBe(13))
+
+    // Every other key, and Ctrl on a Mac (Ctrl+minus is an undo in the shell), still reaches the agent.
+    expect(key({ key: '=' }).passed).toBe(true)
+    expect(key({ key: '-', ctrlKey: true }).passed).toBe(true)
+    expect(key({ key: 'c', metaKey: true }).passed).toBe(true)
+  })
+
+  test('on Linux, it is Ctrl+plus and Ctrl+minus, as in its own terminals', async () => {
+    platform('Linux x86_64')
+    render(<View />)
+    await waitFor(() => expect(xterm.terminals[0]?.keys).toBeDefined())
+
+    act(() => { key({ key: '+', ctrlKey: true, shiftKey: true }) })
+
+    await waitFor(() => expect(xterm.terminals[0].options.fontSize).toBe(14))
+    expect(key({ key: '=', metaKey: true }).passed).toBe(true)
+  })
+})

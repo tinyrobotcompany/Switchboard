@@ -2,6 +2,8 @@
 
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import AppearanceMenu from './AppearanceMenu'
+import { fontOf, onMac, terminalOptions, textSizeKey, themeOf, useAppearance, type Appearance } from './appearance'
 import { dropImages, sendImage } from './drop'
 import { openTerminal, type TerminalStatus } from './socket'
 
@@ -25,6 +27,10 @@ export default function TerminalView({ id, title, visible, onEnded, actions }: {
   const [dropProblem, setDropProblem] = useState<string | null>(null)
   const isVisible = useRef(visible)
   const ended = useRef(onEnded)
+  const [appearance, changeAppearance] = useAppearance()
+  const opensWith = useRef(appearance)
+  // The open terminal, given the appearance Simon chooses while it runs.
+  const restyle = useRef<(appearance: Appearance) => void>(() => {})
   useEffect(() => {
     ended.current = onEnded
   }, [onEnded])
@@ -38,18 +44,14 @@ export default function TerminalView({ id, title, visible, onEnded, actions }: {
   useEffect(() => {
     let stopped = false
     let stop = () => {}
-    const font = getComputedStyle(document.documentElement).getPropertyValue('--font-jetbrains-mono').trim()
+    const opening = opensWith.current
+    const font = fontFamilyOf(opening)
     // xterm.js measures one character once, so the font must be loaded first, or every line is laid out with the
     // fallback font's widths and drifts. xterm.js needs the browser, so it loads only here, never in the pre-render.
     Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit'), fontLoaded(font)]).then(([{ Terminal }, { FitAddon }]) => {
       if (stopped || !container.current) return
 
-      const terminal = new Terminal({
-        fontFamily: font ? `${font}, monospace` : 'monospace',
-        fontSize: 13,
-        cursorBlink: true,
-        theme: { background: '#0e1014' },
-      })
+      const terminal = new Terminal({ ...terminalOptions(opening, font), cursorBlink: true })
       const fit = new FitAddon()
       terminal.loadAddon(fit)
       terminal.open(container.current)
@@ -64,6 +66,27 @@ export default function TerminalView({ id, title, visible, onEnded, actions }: {
       }
       window.addEventListener('resize', refit)
       terminal.focus()
+      const mac = onMac()
+      terminal.attachCustomKeyEventHandler((event) => {
+        const textSize = textSizeKey(event, mac)
+        if (!textSize) return true
+        // The page would zoom instead: the terminal's own text changes, and the agent never gets the key.
+        event.preventDefault()
+        if (event.type === 'keydown') changeAppearance(textSize)
+        return false
+      })
+      let styled = opening
+      restyle.current = (next) => {
+        styled = next
+        const family = fontFamilyOf(next)
+        // A new font is loaded before xterm.js measures it, as when the terminal opens.
+        void fontLoaded(family).then(() => {
+          if (stopped || styled !== next) return
+          Object.assign(terminal.options, terminalOptions(next, family))
+          refit()
+        })
+      }
+      if (opensWith.current !== opening) restyle.current(opensWith.current) // Changed while the terminal opened.
       shown.current = () => {
         fit.fit()
         terminal.focus()
@@ -74,6 +97,7 @@ export default function TerminalView({ id, title, visible, onEnded, actions }: {
       }
       stop = () => {
         paste.current = () => {}
+        restyle.current = () => {}
         window.removeEventListener('resize', refit)
         close()
         terminal.dispose()
@@ -98,7 +122,13 @@ export default function TerminalView({ id, title, visible, onEnded, actions }: {
       stopped = true
       stop()
     }
-  }, [id])
+  }, [id, changeAppearance])
+
+  useEffect(() => {
+    opensWith.current = appearance
+    restyle.current(appearance)
+  }, [appearance])
+  const background = themeOf(appearance).colors.background
 
   // Only files are taken: dragged text or links are left to the browser.
   const carriesFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files')
@@ -131,18 +161,20 @@ export default function TerminalView({ id, title, visible, onEnded, actions }: {
         <div className="flex-auto" />
         {dropProblem && <span role="alert" className="text-[13px] text-attn">{dropProblem}</span>}
         <StatusText status={status} />
+        <AppearanceMenu />
         {actions}
       </div>
       <div
         data-testid="terminal-drop-area"
-        className="relative min-h-0 flex-1 bg-bg p-2"
+        className="relative min-h-0 flex-1 p-2"
+        style={{ backgroundColor: background }}
         onDragOver={dragOver}
         onDragLeave={dragLeave}
         onDrop={drop}
       >
         <div ref={container} data-testid="terminal" className="h-full w-full" />
         {dragging && (
-          <div className="pointer-events-none absolute inset-2 flex items-center justify-center rounded-lg border-2 border-dashed border-accent bg-bg/80 text-[15px] font-semibold text-accent">
+          <div style={{ backgroundColor: `${background}cc` }} className="pointer-events-none absolute inset-2 flex items-center justify-center rounded-lg border-2 border-dashed border-accent text-[15px] font-semibold text-accent">
             Drop to give the image to the agent
           </div>
         )}
@@ -160,6 +192,11 @@ function StatusText({ status }: { status: TerminalStatus }) {
       {status === 'live' ? 'Live' : 'Connecting…'}
     </span>
   )
+}
+
+/** The CSS font family the page layout loaded for the chosen font, or '' when it is not there. */
+function fontFamilyOf(appearance: Appearance): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(fontOf(appearance).variable).trim()
 }
 
 /** How long the terminal waits for its font before opening anyway: a slow font must never keep it closed. */
