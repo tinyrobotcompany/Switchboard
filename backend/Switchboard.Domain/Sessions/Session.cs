@@ -136,16 +136,57 @@ public sealed class Session : Activity
         ApplyCommon(payload);
     }
 
+    /// <summary>
+    /// The session as it is before its own log is read again from the start: its sub-agents, read from their own
+    /// files, and their reports stay, because those files are not read again.
+    /// </summary>
+    public Session Restarted()
+    {
+        var restarted = new Session(Id);
+        restarted.agents.AddRange(agents);
+        restarted.reports.AddRange(reports.Where(r => r.AgentId is not null));
+        return restarted;
+    }
+
+    /// <summary>
+    /// Drops what a sub-agent's own file said, and its reports, because that file is read again from the start. Its
+    /// end, which its parent's log may have said, stays (issue #30).
+    /// </summary>
+    public void ForgetAgent(string agentId)
+    {
+        var index = agents.FindIndex(a => a.Id == agentId);
+        if (index < 0)
+        {
+            return;
+        }
+
+        if (agents[index].Finished)
+        {
+            agents[index] = agents[index].Forgotten();
+        }
+        else
+        {
+            agents.RemoveAt(index);
+        }
+
+        reports.RemoveAll(r => r.AgentId == agentId);
+    }
+
     private static void ApplyToAgent(SubAgent agent, SessionEvent e)
     {
         agent.Touch(e.Timestamp);
+        if (e.Payload is ToolCallStarted)
+        {
+            agent.StartsTool(e.Timestamp);
+        }
+
         switch (e.Payload)
         {
             case SubAgentStarted started:
                 agent.Describe(started);
                 break;
             case SubAgentFinished:
-                agent.Finish();
+                agent.Finish(e.Timestamp);
                 break;
             case SessionStarted started:
                 agent.MoveTo(started.WorkingDirectory, started.GitBranch, started.Repository);
@@ -154,6 +195,8 @@ public sealed class Session : Activity
                 agent.ApplyCommon(e.Payload);
                 break;
         }
+
+        agent.KeepFinished();
     }
 
     private SubAgent AgentFor(string id)

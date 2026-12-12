@@ -315,6 +315,97 @@ public sealed class SessionTests
     }
 
     [Fact]
+    public void A_sub_agent_can_belong_to_a_named_workflow()
+    {
+        var session = Started();
+        session.Apply(Ev(new SubAgentStarted("review:0", "workflow-subagent", "m", null, "wf_1", "Review", "skill-audit"), 1, "a1"));
+
+        Assert.Equal("skill-audit", Assert.Single(session.Agents).WorkflowName);
+        Assert.Equal("skill-audit", Assert.Single(session.ToSnapshot().Agents).WorkflowName);
+    }
+
+    [Fact]
+    public void A_finished_sub_agent_that_starts_a_tool_again_was_continued_and_works_again()
+    {
+        var session = Started();
+        session.Apply(Ev(new SubAgentFinished(), 1, "a1"));
+        session.Apply(Ev(new ToolCallStarted("c2", "Read", "notes.md"), 2, "a1"));
+
+        var agent = Assert.Single(session.Agents);
+        Assert.False(agent.Finished);
+        Assert.Equal(new CurrentTool("Read", "notes.md"), agent.CurrentTool);
+    }
+
+    [Fact]
+    public void Work_of_a_finished_sub_agent_read_after_its_end_does_not_make_it_work_again()
+    {
+        // The parent's log, read first, says it finished at 10 s; its own file, read next, still shows its last tool.
+        var session = Started();
+        session.Apply(Ev(new SubAgentFinished(), 10, "a1"));
+        session.Apply(Ev(new ToolCallStarted("c1", "WebFetch", "react.dev"), 5, "a1"));
+        session.Apply(Ev(new AttentionRaised(AttentionKind.PermissionPrompt, "WebFetch"), 6, "a1"));
+        session.Apply(Ev(new TokensUsed(new TokenUsage(1, 1, 0, 0, 0)), 6, "a1"));
+
+        var agent = Assert.Single(session.Agents);
+        Assert.True(agent.Finished);
+        Assert.Null(agent.CurrentTool);
+        Assert.Null(agent.Attention);
+        Assert.Equal(new TokenUsage(1, 1, 0, 0, 0), agent.Tokens);
+        Assert.False(session.NeedsAttention);
+    }
+
+    [Fact]
+    public void A_sub_agent_forgotten_before_its_own_file_is_read_again_stays_finished_as_its_parent_said()
+    {
+        var session = Started();
+        session.Apply(Ev(new ToolCallStarted("c1", "WebFetch", "x"), 1, "a1"));
+        session.Apply(Ev(new SubAgentFinished(), 10, "a1"));
+
+        session.ForgetAgent("a1");
+        session.Apply(Ev(new SubAgentStarted("Read docs", "web-fetch", null, null, null, null), 1, "a1"));
+        session.Apply(Ev(new ToolCallStarted("c1", "WebFetch", "x"), 2, "a1"));
+
+        var agent = Assert.Single(session.Agents);
+        Assert.Equal("Read docs", agent.Description);
+        Assert.True(agent.Finished);
+        Assert.Null(agent.CurrentTool);
+    }
+
+    [Fact]
+    public void A_session_restarted_from_its_log_keeps_its_sub_agents_and_their_reports()
+    {
+        var session = Started();
+        session.Apply(Ev(new TitleChanged("Before"), 1));
+        session.Apply(Ev(new SubAgentStarted("Review", null, null, null, null, null), 2, "a1"));
+        session.Apply(Ev(new ReportReceived([new ReportField("AGENT", "review")]), 3, "a1"));
+        session.Apply(Ev(new ReportReceived([new ReportField("AGENT", "main")]), 4));
+
+        var restarted = session.Restarted();
+
+        Assert.Equal(Id, restarted.Id);
+        Assert.Null(restarted.Title);
+        Assert.Equal("Review", Assert.Single(restarted.Agents).Description);
+        Assert.Equal("a1", Assert.Single(restarted.ToSnapshot().Reports).AgentId);
+    }
+
+    [Fact]
+    public void A_forgotten_sub_agent_goes_with_its_reports_and_the_rest_stays()
+    {
+        var session = Started();
+        session.Apply(Ev(new SubAgentStarted("Review", null, null, null, null, null), 1, "a1"));
+        session.Apply(Ev(new SubAgentStarted("Build", null, null, null, null, null), 1, "a2"));
+        session.Apply(Ev(new ReportReceived([new ReportField("AGENT", "review")]), 2, "a1"));
+        session.Apply(Ev(new ReportReceived([new ReportField("AGENT", "main")]), 3));
+
+        session.ForgetAgent("a1");
+        session.ForgetAgent("unknown");
+
+        Assert.Equal("Build", Assert.Single(session.Agents).Description);
+        Assert.Null(Assert.Single(session.ToSnapshot().Reports).AgentId);
+        Assert.Equal(AgentKind.ClaudeCode, session.Kind);
+    }
+
+    [Fact]
     public void A_finished_turn_of_a_sub_agent_does_not_need_Simon()
     {
         var session = Started();

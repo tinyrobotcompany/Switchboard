@@ -115,6 +115,36 @@ public sealed class SessionCatalogTests
     }
 
     [Fact]
+    public void Replace_keeps_the_sub_agents_read_from_their_own_files()
+    {
+        var catalog = new SessionCatalog();
+        catalog.Receive(Title("s1", "Before"));
+        catalog.Receive(new SessionEvent("s1", "a1", Noon, "{}", new SubAgentStarted("Review", null, null, null, null, null)));
+
+        catalog.Replace("s1");
+
+        var session = Assert.Single(catalog.Snapshot());
+        Assert.Null(session.Title);
+        Assert.Equal("Review", Assert.Single(session.Agents).Description);
+    }
+
+    [Fact]
+    public void Replacing_a_sub_agent_forgets_only_that_sub_agent()
+    {
+        var catalog = new SessionCatalog();
+        catalog.Receive(Title("s1", "Kept"));
+        catalog.Receive(new SessionEvent("s1", "a1", Noon, "{}", new SubAgentStarted("Review", null, null, null, null, null)));
+        catalog.Receive(new SessionEvent("s1", "a2", Noon, "{}", new SubAgentStarted("Build", null, null, null, null, null)));
+
+        catalog.ReplaceAgent("s1", "a1");
+        catalog.ReplaceAgent("unknown", "a1");
+
+        var session = Assert.Single(catalog.Snapshot());
+        Assert.Equal("Kept", session.Title);
+        Assert.Equal("Build", Assert.Single(session.Agents).Description);
+    }
+
+    [Fact]
     public void Replace_of_an_unknown_session_adds_an_empty_one()
     {
         var catalog = new SessionCatalog();

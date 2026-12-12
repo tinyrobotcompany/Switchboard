@@ -12,6 +12,7 @@ import { EndAgent } from './EndAgent'
 import { NewAgent } from './NewAgent'
 import { loadOlderPage, olderRemaining as readOlderRemaining } from './older'
 import { SessionDetails } from './SessionDetails'
+import { SubAgents } from './SubAgents'
 import { useSeen } from './seen'
 import { SessionSidebar } from './SessionSidebar'
 import { readTerminals, type OwnedTerminal } from './terminals'
@@ -227,7 +228,8 @@ export function OverviewView({
   const shownCard = details === null ? undefined : allCards.find((c) => c.id === details)
   // A terminal whose session is known can also show that session's details, while staying connected (Simon's test of
   // 2026-12-08: "once in the terminal screen, I don't see how to come back to this screen").
-  const [detailsTabOf, setDetailsTabOf] = useState<string | null>(null)
+  // The tab shown in one terminal's pane other than its terminal: its details, or its sub-agents (issue #30).
+  const [paneTab, setPaneTab] = useState<{ terminal: string; tab: 'details' | 'agents' } | null>(null)
   const sessionOf = (terminalId: string) => {
     const sessionId = terminals.find((t) => t.id === terminalId)?.sessionId
     const session = sessionId ? sessions.find((s) => s.id === sessionId) : undefined
@@ -364,13 +366,15 @@ export function OverviewView({
 
         {selected === null && shownSession && shownCard && (
           <div className="min-w-0 flex-1 overflow-y-auto px-8 pb-10 pt-6">
-            <SessionDetails key={shownSession.id} session={shownSession} card={shownCard} onStarted={onStarted} />
+            <SessionDetails key={shownSession.id} session={shownSession} card={shownCard} onStarted={onStarted} now={now} />
           </div>
         )}
 
         {opened.map((id) => {
           const known = sessionOf(id)
-          const onDetailsTab = known !== null && detailsTabOf === id
+          const shownTab = known !== null && paneTab?.terminal === id ? paneTab.tab : null
+          const onDetailsTab = shownTab !== null
+          const hasSubAgents = known?.session.kind === 'claudeCode'
           const tab = (label: string, active: boolean, choose: () => void) => (
             <button type="button" role="tab" aria-selected={active} onClick={choose}
               className={`border-b-2 px-3 py-2 text-[13px] font-semibold ${active ? 'border-accent text-text' : 'border-transparent text-muted hover:text-text'}`}>
@@ -392,9 +396,11 @@ export function OverviewView({
               className={`flex min-w-0 flex-1 flex-col ${isBeside ? 'order-2 border-l-2 border-line' : 'order-1'}`}>
               {known && (
                 <div className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
-                  <div role="tablist" aria-label="Terminal or details" className="flex flex-1 gap-1">
-                    {tab('Terminal', !onDetailsTab, () => setDetailsTabOf(null))}
-                    {tab('Details', onDetailsTab, () => setDetailsTabOf(id))}
+                  <div role="tablist" aria-label="Terminal, details or sub-agents" className="flex flex-1 gap-1">
+                    {tab('Terminal', shownTab === null, () => setPaneTab(null))}
+                    {tab('Details', shownTab === 'details', () => setPaneTab({ terminal: id, tab: 'details' }))}
+                    {hasSubAgents && tab(`Sub-agents (${known.session.agents.length})`, shownTab === 'agents',
+                      () => setPaneTab({ terminal: id, tab: 'agents' }))}
                   </div>
                   {closeSplit}
                 </div>
@@ -410,9 +416,14 @@ export function OverviewView({
                     </>
                   )} />
               </div>
-              {onDetailsTab && known && (
+              {shownTab === 'details' && known && (
                 <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-6">
-                  <SessionDetails key={known.session.id} session={known.session} card={known.card} runningHere />
+                  <SessionDetails key={known.session.id} session={known.session} card={known.card} runningHere now={now} />
+                </div>
+              )}
+              {shownTab === 'agents' && known && (
+                <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-6">
+                  <SubAgents agents={known.session.agents} now={now} />
                 </div>
               )}
             </div>

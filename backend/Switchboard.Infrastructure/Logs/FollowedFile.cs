@@ -113,7 +113,18 @@ internal sealed class FollowedFile
 
     private void Clear(ISessionEventSink sink)
     {
-        ToSink(() => sink.Replace(file.SessionId));
+        // A sub-agent's file holds that sub-agent only: its session and the other sub-agents stay.
+        ToSink(() =>
+        {
+            if (file.SubAgent is { } agent)
+            {
+                sink.ReplaceAgent(file.SessionId, agent.AgentId);
+            }
+            else
+            {
+                sink.Replace(file.SessionId);
+            }
+        });
         cleared = true;
     }
 

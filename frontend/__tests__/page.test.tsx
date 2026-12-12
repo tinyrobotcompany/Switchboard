@@ -329,6 +329,38 @@ describe('the overview page', () => {
     expect(screen.getByTestId('terminal t1').dataset.visible).toBe('true')
   })
 
+  test('a Claude Code session running here has a Sub-agents tab with what each one does (issue #30)', () => {
+    const tokens = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, reasoning: 0, total: 5000 }
+    const sub = {
+      id: 'a1', description: 'review:0', agentType: 'workflow-subagent', model: 'claude-opus-5-5', workflowRunId: 'wf_1',
+      workflowPhase: 'Review', workflowName: 'skill-audit', startedAt: now.toISOString(), lastActivityAt: now.toISOString(), tokens,
+      currentTool: { name: 'Read', summary: 'SKILL.md' }, lastMessage: null, attention: null, finished: false,
+    }
+    const withAgents = sessions.map((x) => x.id === 'w' ? { ...x, agents: [sub, { ...sub, id: 'a2', description: 'judge:0', finished: true }] } : x)
+    const terminals = [
+      { id: 't1', agent: 'claudeCode' as const, projectDirectory: '/p/Weather_Station', startedAt: '2026-12-04T11:00:00Z', sessionId: 'w' },
+      { id: 't2', agent: 'codex' as const, projectDirectory: '/p/Voxa', startedAt: '2026-12-04T11:00:00Z', sessionId: 'v' },
+    ]
+    render(<OverviewView overview={buildOverview(withAgents, now)} now={now} sessions={withAgents} status="live" terminals={terminals}
+      opened={['t1', 't2']} selected="t1" beside="t2" />)
+    const codexPane = screen.getByRole('region', { name: 'Codex · Voxa, beside' })
+    expect(within(codexPane).queryByRole('tab', { name: /Sub-agents/ })).toBeNull() // Codex has none to show.
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Sub-agents (2)' }))
+
+    expect(screen.getByTestId('terminal t1').dataset.visible).toBe('false') // Hidden, still connected.
+    const run = screen.getByRole('region', { name: 'Workflow skill-audit' })
+    expect(within(run).getByText('Read: SKILL.md')).toBeDefined()
+    expect(screen.getByRole('tab', { name: 'Sub-agents (2)' }).getAttribute('aria-selected')).toBe('true')
+
+    const [details] = screen.getAllByRole('tab', { name: 'Details' }) // The main pane's, before the one beside.
+    fireEvent.click(details)
+    expect(details.getAttribute('aria-selected')).toBe('true')
+    expect(within(screen.getByRole('region', { name: 'Weather_Station' })).getByRole('region', { name: 'Workflow skill-audit' })).toBeDefined()
+    fireEvent.click(screen.getAllByRole('tab', { name: 'Terminal' })[0])
+    expect(screen.getByTestId('terminal t1').dataset.visible).toBe('true')
+  })
+
   test('a session active in the last 10 minutes cannot be continued until Simon says it is closed elsewhere', () => {
     render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" details="v" />)
     const details = screen.getByRole('region', { name: 'Voxa' })

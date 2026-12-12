@@ -428,6 +428,31 @@ public sealed class ClaudeTranscriptReaderTests
         Assert.Contains(new ToolCallStarted("background:a62d9d7da16cf9918", Background, "waiting for a sub-agent it runs in the background"), Payloads(TurnEnd));
     }
 
+    // The parent's log says when a sub-agent of the Agent tool ends, even one stopped before its last line (issue #30).
+
+    [Fact]
+    public void The_answer_of_a_sub_agent_finishes_that_sub_agent()
+    {
+        var events = reader.Read(User(
+            "[{\"type\":\"tool_result\",\"tool_use_id\":\"t1\",\"content\":[{\"type\":\"text\",\"text\":\"The page says…\"}]}]",
+            "\"toolUseResult\":{\"status\":\"completed\",\"agentId\":\"abc52e1554c14f6e0\",\"agentType\":\"web-fetch\"}"));
+
+        var finished = Assert.Single(events, e => e.Payload is SubAgentFinished);
+        Assert.Equal("abc52e1554c14f6e0", finished.AgentId);
+        Assert.Equal(Id, finished.SessionId);
+        Assert.All(events.Where(e => e.Payload is not SubAgentFinished), e => Assert.Null(e.AgentId));
+    }
+
+    [Fact]
+    public void A_sub_agent_sent_to_the_background_finishes_with_its_notice_only()
+    {
+        Assert.DoesNotContain(reader.Read(BackgroundAgent("t1", "a62d9d7da16cf9918")), e => e.Payload is SubAgentFinished);
+        Assert.DoesNotContain(reader.Read(Notification("bjz6f6tf5")), e => e.Payload is SubAgentFinished); // Not a sub-agent.
+
+        var finished = Assert.Single(reader.Read(Notification("a62d9d7da16cf9918")), e => e.Payload is SubAgentFinished);
+        Assert.Equal("a62d9d7da16cf9918", finished.AgentId);
+    }
+
     [Fact]
     public void Once_every_background_task_has_finished_a_turn_end_is_simply_finished()
     {

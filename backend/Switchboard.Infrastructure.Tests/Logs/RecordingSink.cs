@@ -11,7 +11,7 @@ internal sealed class RecordingSink : ISessionEventSink
     private readonly List<string> log = [];
     private readonly List<(SessionEvent Event, long ArrivedAt)> events = [];
 
-    /// <summary>Everything delivered, in order: "event:&lt;session&gt;:&lt;raw&gt;" or "replace:&lt;session&gt;".</summary>
+    /// <summary>Everything delivered, in order: "event:&lt;session&gt;:&lt;raw&gt;" or "replace:&lt;session&gt;", or "replace:&lt;session&gt;:&lt;agent&gt;" for one sub-agent.</summary>
     public IReadOnlyList<string> Log
     {
         get
@@ -59,6 +59,14 @@ internal sealed class RecordingSink : ISessionEventSink
         lock (gate)
         {
             log.Add($"replace:{sessionId}");
+        }
+    }
+
+    public void ReplaceAgent(string sessionId, string agentId)
+    {
+        lock (gate)
+        {
+            log.Add($"replace:{sessionId}:{agentId}");
         }
     }
 

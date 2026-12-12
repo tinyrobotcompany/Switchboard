@@ -118,6 +118,8 @@ public sealed class ScreenApprovalsTests
 
         public void Replace(string sessionId) => throw new NotSupportedException();
 
+        public void ReplaceAgent(string sessionId, string agentId) => throw new NotSupportedException();
+
         public List<string?> Prompts(string session) =>
             [.. Received.Where(e => e.SessionId == session).Select(e => ((ScreenRead)e.Payload).Question)];
 

@@ -149,7 +149,10 @@ need from you, read first from what each agent's screen shows (ADR-0008): Needs 
 for your next message; a dot marks a reply you have not opened yet), Working, and Idle (nothing for over ten minutes, or
 never given a first message). Opening an agent marks its reply as read, in this browser only. Each one shows its terminal
 live beside the sidebar, where you can type into it, with a Details tab, and it stays connected while you look at
-another. Sessions running elsewhere, and those quiet for over a day under Earlier, are on the overview: their
+another. A Claude Code agent also has a Sub-agents tab: each sub-agent of the Agent tool and each agent of a workflow
+run, grouped by run with its workflow name and phase, says whether it needs you, works (with the tool it runs), is idle
+(silent for over 10 minutes without finishing) or is done, with its type, model and tokens. Details shows the same list
+for sessions running elsewhere. Sessions running elsewhere, and those quiet for over a day under Earlier, are on the overview: their
 "Details" offer "Continue in terminal" to resume them in a terminal here. "New agent" starts Claude Code or Codex in a
 folder inside your home folder and shows its terminal; Tab completes the folder as in a shell. "Appearance", in a
 terminal's header, sets the theme (Midnight, Daylight, Ember or Neon), the text size, the font (JetBrains Mono, Fira Code

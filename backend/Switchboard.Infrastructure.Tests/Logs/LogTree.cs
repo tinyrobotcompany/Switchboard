@@ -24,6 +24,12 @@ internal sealed class LogTree : IDisposable
     public string ClaudeSubAgentFile(string sessionId, string agentId, string project = "-Users-example-demo") =>
         Path.Combine(ClaudeRoot, project, sessionId, "subagents", $"agent-{agentId}.jsonl");
 
+    public string ClaudeWorkflowAgentFile(string sessionId, string runId, string agentId, string project = "-Users-example-demo") =>
+        Path.Combine(ClaudeRoot, project, sessionId, "subagents", "workflows", runId, $"agent-{agentId}.jsonl");
+
+    public string ClaudeWorkflowScript(string sessionId, string name, string runId, string project = "-Users-example-demo") =>
+        Path.Combine(ClaudeRoot, project, sessionId, "workflows", "scripts", $"{name}-{runId}.js");
+
     public string CodexFile(string uuid, string day = "2026/12/03", string time = "2026-12-03T10-00-00") =>
         Path.Combine(CodexRoot, day, $"rollout-{time}-{uuid}.jsonl");
 

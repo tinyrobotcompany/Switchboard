@@ -9,19 +9,27 @@ namespace Switchboard.Infrastructure.Claude;
 /// Turns the lines of one Claude Code main-session transcript (<c>~/.claude/projects/&lt;folder&gt;/&lt;id&gt;.jsonl</c>)
 /// into session events, one line at a time and in file order. It does no file I/O and never throws on
 /// input: a line it cannot read becomes an <see cref="UnrecognisedLine"/> and leaves its state unchanged.
-/// Sub-agent (sidechain) lines are ignored until sub-agents are read (#30).
+/// Sub-agent (sidechain) lines are ignored here: each sub-agent is read from its own file (<see cref="ClaudeSubAgentReader"/>).
 /// </summary>
 public sealed class ClaudeTranscriptReader
 {
     private readonly string sessionId;
+    private readonly string? agentId;
     private readonly HashSet<string> countedMessages = new(StringComparer.Ordinal);
     private readonly GitLocator git;
     private ReaderState state = ReaderState.Initial;
 
     public ClaudeTranscriptReader(string sessionId, GitLocator? git = null)
+        : this(sessionId, null, git)
+    {
+    }
+
+    /// <summary>Reads the log of the sub-agent <paramref name="agentId"/>, whose lines are all sidechain lines.</summary>
+    internal ClaudeTranscriptReader(string sessionId, string? agentId, GitLocator? git)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         this.sessionId = sessionId;
+        this.agentId = agentId;
         this.git = git ?? new GitLocator();
     }
 
@@ -54,9 +62,11 @@ public sealed class ClaudeTranscriptReader
             var timestamp = TimestampOf(root);
             try
             {
-                var interpreter = new ClaudeLineInterpreter(state, countedMessages, git);
+                var interpreter = new ClaudeLineInterpreter(state, countedMessages, git, readSidechain: agentId is not null);
                 var events = interpreter.Interpret(root)
-                    .Select(payload => new SessionEvent(sessionId, null, timestamp, line, payload))
+                    .Select(payload => payload is AgentPayload forAgent
+                        ? new SessionEvent(sessionId, forAgent.AgentId, timestamp, line, forAgent.Payload)
+                        : new SessionEvent(sessionId, agentId, timestamp, line, payload))
                     .ToList();
                 state = interpreter.State;
                 if (interpreter.CountedMessage is { } messageId)
@@ -74,7 +84,7 @@ public sealed class ClaudeTranscriptReader
     }
 
     private SessionEvent[] Unrecognised(string line, DateTimeOffset? timestamp, string reason) =>
-        [new SessionEvent(sessionId, null, timestamp, line, new UnrecognisedLine(reason))];
+        [new SessionEvent(sessionId, agentId, timestamp, line, new UnrecognisedLine(reason))];
 
     /// <summary>The errors a malformed line can cause: wrong JSON shapes, missing fields, refused payload values.</summary>
     private static bool IsInputError(Exception ex) =>
