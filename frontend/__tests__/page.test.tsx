@@ -610,3 +610,21 @@ describe('split view: two terminals side by side (Simon, 2026-12-12)', () => {
     expect(screen.queryByRole('button', { name: 'Close split' })).toBeNull()
   })
 })
+
+test('Close split stays at hand while the pane beside shows its details (Codex review of #151)', () => {
+  const terminals = [
+    { id: 't1', agent: 'claudeCode' as const, projectDirectory: '/p/Weather_Station', startedAt: '2026-12-04T11:00:00Z', sessionId: 'w' },
+    { id: 't2', agent: 'codex' as const, projectDirectory: '/p/Voxa', startedAt: '2026-12-04T11:00:00Z', sessionId: 'v' },
+  ]
+  const closed = vi.fn()
+  render(<OverviewView overview={buildOverview(sessions, now)} now={now} sessions={sessions} status="live" terminals={terminals}
+    opened={['t1', 't2']} selected="t1" beside="t2" onCloseBeside={closed} />)
+  const pane = screen.getByRole('region', { name: 'Codex · Voxa, beside' })
+
+  fireEvent.click(within(pane).getByRole('tab', { name: 'Details' }))
+  fireEvent.click(within(pane).getByRole('button', { name: 'Close split' }))
+
+  expect(closed).toHaveBeenCalledTimes(1)
+  expect(within(pane).getAllByRole('button', { name: 'Close split' })).toHaveLength(1) // One, not one per tab.
+  cleanup()
+})

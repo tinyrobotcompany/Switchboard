@@ -373,14 +373,24 @@ export function OverviewView({
           )
           const isBeside = id === beside && selected !== null
           const title = terminalTitle(terminals.find((t) => t.id === id))
+          // In the tab row when there is one, so it stays at hand on Details too (Codex review of #151).
+          const closeSplit = isBeside && (
+            <button type="button" onClick={onCloseBeside}
+              className="whitespace-nowrap rounded-md border border-line px-3 py-1 text-[13px] font-semibold text-muted hover:bg-raised hover:text-text">
+              Close split
+            </button>
+          )
           return (
             <div key={id} hidden={id !== selected && !isBeside}
               {...(isBeside ? { role: 'region', 'aria-label': `${title}, beside` } : {})}
               className={`flex min-w-0 flex-1 flex-col ${isBeside ? 'order-2 border-l-2 border-line' : 'order-1'}`}>
               {known && (
-                <div role="tablist" aria-label="Terminal or details" className="flex shrink-0 gap-1 border-b border-line bg-surface px-4">
-                  {tab('Terminal', !onDetailsTab, () => setDetailsTabOf(null))}
-                  {tab('Details', onDetailsTab, () => setDetailsTabOf(id))}
+                <div className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
+                  <div role="tablist" aria-label="Terminal or details" className="flex flex-1 gap-1">
+                    {tab('Terminal', !onDetailsTab, () => setDetailsTabOf(null))}
+                    {tab('Details', onDetailsTab, () => setDetailsTabOf(id))}
+                  </div>
+                  {closeSplit}
                 </div>
               )}
               <div className="min-h-0 flex-1" hidden={onDetailsTab}>
@@ -389,12 +399,7 @@ export function OverviewView({
                   visible={(id === selected || isBeside) && !onDetailsTab}
                   onEnded={() => onEnded(id)} actions={(
                     <>
-                      {isBeside && (
-                        <button type="button" onClick={onCloseBeside}
-                          className="rounded-md border border-line px-3 py-1 text-[13px] font-semibold text-muted hover:bg-raised hover:text-text">
-                          Close split
-                        </button>
-                      )}
+                      {!known && closeSplit}
                       <EndAgent terminalId={id} onEnded={onTerminalsChanged} />
                     </>
                   )} />
