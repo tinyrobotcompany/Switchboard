@@ -7,8 +7,8 @@ import type { SessionSnapshot } from '../app/_overview/types'
 
 // The live terminal is tested on its own (terminal-view.test.tsx); here it only shows what the page asks of it.
 vi.mock('../app/_terminal/TerminalView', () => ({
-  default: ({ id, title, visible, onEnded, actions }: { id: string; title: string; visible: boolean; onEnded: () => void; actions?: React.ReactNode }) => (
-    <div data-testid={`terminal ${id}`} data-visible={String(visible)}>
+  default: ({ id, title, agent, needsYou, visible, onEnded, actions }: { id: string; title: string; agent?: string; needsYou?: boolean; visible: boolean; onEnded: () => void; actions?: React.ReactNode }) => (
+    <div data-testid={`terminal ${id}`} data-visible={String(visible)} data-agent={agent} data-needs-you={String(Boolean(needsYou))}>
       {title}
       {actions}
       <button type="button" onClick={onEnded}>End {id}</button>
@@ -506,5 +506,18 @@ describe('the overview page', () => {
     render(<OverviewView overview={buildOverview([], now)} status="live" />)
 
     expect(screen.getByText('No sessions in the last 24 hours.')).toBeDefined()
+  })
+
+  test('each terminal is told its agent and whether it needs Simon, and the tab title counts those that do (Simon, 2026-12-12)', () => {
+    const terminals = [
+      { id: 't1', agent: 'claudeCode' as const, projectDirectory: '/p/Weather_Station', startedAt: '2026-12-04T11:00:00Z', sessionId: 'w' },
+      { id: 't2', agent: 'codex' as const, projectDirectory: '/p/Voxa', startedAt: '2026-12-04T11:00:00Z', sessionId: 'v' },
+    ]
+    render(<OverviewView overview={buildOverview(sessions, now)} now={now} sessions={sessions} status="live" terminals={terminals} opened={['t1', 't2']} selected="t1" />)
+
+    expect([screen.getByTestId('terminal t1').dataset.agent, screen.getByTestId('terminal t1').dataset.needsYou]).toEqual(['claudeCode', 'false'])
+    expect([screen.getByTestId('terminal t2').dataset.agent, screen.getByTestId('terminal t2').dataset.needsYou]).toEqual(['codex', 'true'])
+    expect(document.title).toBe('(1) Switchboard')
+    expect(screen.getByRole('button', { name: 'Alerts' })).toBeDefined()
   })
 })

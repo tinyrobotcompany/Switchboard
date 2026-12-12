@@ -11,9 +11,13 @@ import { openTerminal, type TerminalStatus } from './socket'
  * One agent terminal, live and typeable (PRD CTL-02), shown beside the sidebar. A hidden terminal stays connected, so
  * Simon can move between agents without losing any; `onEnded` tells the page when the agent has ended.
  */
-export default function TerminalView({ id, title, visible, onEnded, actions }: {
+export default function TerminalView({ id, title, agent, needsYou = false, visible, onEnded, actions }: {
   id: string
   title: string
+  /** Which agent runs here, shown by its colour on the header (Simon, 2026-12-12). */
+  agent?: 'claudeCode' | 'codex'
+  /** The agent is waiting for Simon: said in words, and the terminal frame pulses. */
+  needsYou?: boolean
   visible: boolean
   onEnded: () => void
   /** What the page offers for this agent, shown in the terminal's header (for example, ending it). */
@@ -156,8 +160,13 @@ export default function TerminalView({ id, title, visible, onEnded, actions }: {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center gap-4 border-b border-line bg-surface px-5 py-2">
+      <div
+        data-testid="terminal-header"
+        data-agent={agent}
+        className={`flex items-center gap-4 border-b border-line bg-surface px-5 py-2 ${agent ? `border-t-[3px] ${agentBorder[agent]}` : ''}`}
+      >
         <span className="font-semibold">{title}</span>
+        {needsYou && <span className="rounded-md bg-attn-tint px-2 py-0.5 text-[13px] font-semibold text-attn">Needs you</span>}
         <div className="flex-auto" />
         {dropProblem && <span role="alert" className="text-[13px] text-attn">{dropProblem}</span>}
         <StatusText status={status} />
@@ -166,7 +175,8 @@ export default function TerminalView({ id, title, visible, onEnded, actions }: {
       </div>
       <div
         data-testid="terminal-drop-area"
-        className="relative min-h-0 flex-1 p-2"
+        data-needs-you={needsYou}
+        className={`relative min-h-0 flex-1 p-2 ${needsYou ? 'outline outline-2 -outline-offset-2 outline-attn motion-safe:animate-frame-attention' : ''}`}
         style={{ backgroundColor: background }}
         onDragOver={dragOver}
         onDragLeave={dragLeave}
@@ -182,6 +192,8 @@ export default function TerminalView({ id, title, visible, onEnded, actions }: {
     </div>
   )
 }
+
+const agentBorder = { claudeCode: 'border-t-claude', codex: 'border-t-codex' } as const
 
 function StatusText({ status }: { status: TerminalStatus }) {
   if (typeof status === 'object') return <span className="text-[13px] text-attn">{status.closed}</span>

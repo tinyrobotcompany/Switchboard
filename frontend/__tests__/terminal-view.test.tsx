@@ -568,3 +568,40 @@ describe('the terminal appearance (Simon, 2026-12-12)', () => {
     expect(key({ key: '=', metaKey: true }).passed).toBe(true)
   })
 })
+
+describe('which agent a terminal is, and when it needs Simon (Simon, 2026-12-12)', () => {
+  beforeEach(() => {
+    xterm.terminals.length = 0
+    FakeSocket.instances = []
+    vi.stubGlobal('WebSocket', FakeSocket)
+    localStorage.clear()
+    forgetAppearance()
+  })
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  test("the header carries the agent's colour: Claude Code warm, Codex cool", () => {
+    const { rerender } = render(<TerminalView id="6f1c" title="Claude Code · Voxa" agent="claudeCode" visible onEnded={() => {}} />)
+    expect(screen.getByTestId('terminal-header').dataset.agent).toBe('claudeCode')
+    expect(screen.getByTestId('terminal-header').className).toContain('border-t-claude')
+
+    rerender(<TerminalView id="6f1c" title="Codex · Voxa" agent="codex" visible onEnded={() => {}} />)
+    expect(screen.getByTestId('terminal-header').className).toContain('border-t-codex')
+  })
+
+  test('an agent that needs Simon says so in words, and its terminal frame pulses unless motion is reduced', () => {
+    const { rerender } = render(<TerminalView id="6f1c" title="Claude Code · Voxa" agent="claudeCode" visible onEnded={() => {}} />)
+    expect(screen.queryByText('Needs you')).toBeNull()
+
+    rerender(<TerminalView id="6f1c" title="Claude Code · Voxa" agent="claudeCode" needsYou visible onEnded={() => {}} />)
+
+    expect(screen.getByText('Needs you')).toBeDefined()
+    const frame = screen.getByTestId('terminal-drop-area')
+    expect(frame.dataset.needsYou).toBe('true')
+    // The frame is an outline, so the pulse (a shadow drawn inwards, never clipped) cannot wipe it out.
+    expect(frame.className).toContain('outline-attn')
+    expect(frame.className).toContain('motion-safe:animate-frame-attention')
+  })
+})
