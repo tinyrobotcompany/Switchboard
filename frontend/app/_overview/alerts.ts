@@ -93,9 +93,11 @@ export function showNotification(title: string, body: string, clicked: () => voi
  * Keeps the tab title counting the agents in `items` (those that need Simon), and alerts him, as he chose, about each
  * one that newly needs him, unless it is the terminal he is looking at in a visible tab.
  */
-export function useAttentionAlerts({ items, selected, onOpen, notify = showNotification }: {
+export function useAttentionAlerts({ items, selected, beside = null, onOpen, notify = showNotification }: {
   items: SidebarItem[]
   selected: string | null
+  /** The terminal beside the selected one in split view: on screen too. */
+  beside?: string | null
   onOpen: (terminalId: string) => void
   notify?: (title: string, body: string, clicked: () => void) => void
 }) {
@@ -106,7 +108,7 @@ export function useAttentionAlerts({ items, selected, onOpen, notify = showNotif
   useEffect(() => {
     document.title = tabTitle(items.length)
     const arrived = newArrivals(before.current, items)
-      .filter((item) => document.hidden || item.terminalId !== selected)
+      .filter((item) => document.hidden || (item.terminalId !== selected && item.terminalId !== beside))
     before.current = new Set(items.map((item) => item.terminalId))
     if (arrived.length === 0) return
     if (settings.sound) playChime()

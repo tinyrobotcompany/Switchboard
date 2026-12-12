@@ -110,6 +110,19 @@ describe('useAttentionAlerts', () => {
     expect(notify).not.toHaveBeenCalled()
   })
 
+  test('nor about the terminal open beside it in split view', () => {
+    localStorage.setItem('switchboard.alerts', JSON.stringify({ notify: true, sound: true }))
+    const notify = vi.fn()
+    const { rerender } = renderHook(({ items }) => useAttentionAlerts({ items, selected: 'a', beside: 'b', onOpen: vi.fn(), notify }), {
+      initialProps: { items: [] as SidebarItem[] },
+    })
+
+    rerender({ items: [item('b')] })
+
+    expect(notify).not.toHaveBeenCalled()
+    expect(chimes.played).toBe(0)
+  })
+
   test('says nothing about the terminal Simon is looking at', () => {
     localStorage.setItem('switchboard.alerts', JSON.stringify({ notify: true, sound: true }))
     const { notify, rerender } = alerts([], 'a')
