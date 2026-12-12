@@ -722,6 +722,21 @@ describe('links, search and emoji in the terminal (Simon, 2026-12-12)', () => {
     expect(search.calls.slice(-2).map((call) => call[0])).toEqual(['previous', 'next'])
   })
 
+  test('emptying the find field clears the highlights and the count (Codex review of #150)', async () => {
+    const { search } = await opened()
+    press({ key: 'f', metaKey: true })
+    const field = screen.getByRole('searchbox', { name: 'Find in terminal' })
+    fireEvent.change(field, { target: { value: 'error' } })
+    act(() => search.results?.({ resultIndex: 0, resultCount: 3 }))
+
+    fireEvent.change(field, { target: { value: '' } })
+
+    expect(search.cleared).toBe(1)
+    expect(screen.queryByText('1 of 3')).toBeNull()
+    act(() => search.results?.({ resultIndex: 0, resultCount: 3 })) // A late result of the old search shows nothing.
+    expect(screen.queryByText('1 of 3')).toBeNull()
+  })
+
   test('says when nothing matches', async () => {
     const { search } = await opened()
     search.found = false

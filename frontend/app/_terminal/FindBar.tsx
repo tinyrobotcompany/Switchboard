@@ -8,9 +8,11 @@ export type Matches = { resultIndex: number; resultCount: number } | null
  * The find bar over a terminal (Simon, 2026-12-12): searches the scrollback as Simon types; Enter goes to the next
  * match, Shift+Enter to the previous one; Escape closes it and gives the keys back to the terminal.
  */
-export default function FindBar({ matches, onFind, onClose }: {
+export default function FindBar({ matches, onFind, onClear, onClose }: {
   matches: Matches
   onFind: (term: string, direction: 'next' | 'previous', typing?: boolean) => void
+  /** The field was emptied: no highlights, no count. */
+  onClear: () => void
   onClose: () => void
 }) {
   const [term, setTerm] = useState('')
@@ -35,6 +37,7 @@ export default function FindBar({ matches, onFind, onClose }: {
         onChange={(event) => {
           setTerm(event.target.value)
           if (event.target.value !== '') onFind(event.target.value, 'next', true)
+          else onClear()
         }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {

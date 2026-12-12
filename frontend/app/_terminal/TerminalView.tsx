@@ -225,6 +225,10 @@ export default function TerminalView({ id, title, agent, needsYou = false, visib
           <FindBar
             matches={matches}
             onFind={(term, direction, typing = false) => searcher.current?.find(term, direction, typing)}
+            onClear={() => {
+              setMatches(null)
+              searcher.current?.clear()
+            }}
             onClose={() => {
               setFinding(false)
               setMatches(null)
