@@ -44,6 +44,8 @@ export default function SessionOverview() {
   // of one session running elsewhere, is shown at a time; neither shows the overview.
   const [opened, setOpened] = useState<string[]>([])
   const [selected, setSelected] = useState<string | null>(null)
+  // Split view: a second terminal on screen beside the selected one (Simon, 2026-12-12).
+  const [beside, setBeside] = useState<string | null>(null)
   const [details, setDetails] = useState<string | null>(null)
   const [olderRemaining, setOlderRemaining] = useState(0)
   const [loadingOlder, setLoadingOlder] = useState(false)
@@ -94,8 +96,15 @@ export default function SessionOverview() {
 
   const open = useCallback((id: string | null) => {
     if (id !== null) setOpened((current) => (current.includes(id) ? current : [...current, id]))
+    // The overview closes the split; choosing the terminal beside swaps the two.
+    if (id === null) setBeside(null)
+    else if (id === beside) setBeside(selected)
     setSelected(id)
     setDetails(null)
+  }, [beside, selected])
+  const openBeside = useCallback((id: string) => {
+    setOpened((current) => (current.includes(id) ? current : [...current, id]))
+    setBeside(id)
   }, [])
   // A page of older sessions: they arrive over the event stream; only the count left is kept here (issue #72).
   const loadOlder = useCallback(() => {
@@ -108,6 +117,7 @@ export default function SessionOverview() {
   }, [])
   const showDetails = useCallback((id: string) => {
     setSelected(null)
+    setBeside(null)
     setDetails(id)
   }, [])
   const started = useCallback((id: string) => {
@@ -116,9 +126,13 @@ export default function SessionOverview() {
   }, [refreshTerminals, open])
   const ended = useCallback((id: string) => {
     setOpened((current) => current.filter((other) => other !== id))
-    setSelected((current) => (current === id ? null : current))
+    // When the main terminal ends, the one beside it takes the whole width.
+    if (selected === id) {
+      setSelected(beside)
+      setBeside(null)
+    } else if (beside === id) setBeside(null)
     refreshTerminals()
-  }, [refreshTerminals])
+  }, [refreshTerminals, selected, beside])
 
   const overview = useMemo(() => buildOverview([...sessions.values()], now), [sessions, now])
   return (
@@ -131,8 +145,11 @@ export default function SessionOverview() {
       onTerminalsChanged={refreshTerminals}
       opened={opened}
       selected={selected}
+      beside={beside}
       details={details}
       onOpen={open}
+      onBeside={openBeside}
+      onCloseBeside={() => setBeside(null)}
       onDetails={showDetails}
       olderRemaining={olderRemaining}
       update={update}
@@ -145,8 +162,8 @@ export default function SessionOverview() {
 }
 
 export function OverviewView({
-  overview, now = new Date(), sessions = [], status, terminals = [], onTerminalsChanged = () => {}, opened = [], selected = null, details = null,
-  onOpen = () => {}, onDetails = () => {}, onStarted = onOpen, onEnded = () => {}, olderRemaining = 0, loadingOlder = false,
+  overview, now = new Date(), sessions = [], status, terminals = [], onTerminalsChanged = () => {}, opened = [], selected = null, beside = null, details = null,
+  onOpen = () => {}, onBeside, onCloseBeside = () => {}, onDetails = () => {}, onStarted = onOpen, onEnded = () => {}, olderRemaining = 0, loadingOlder = false,
   onLoadOlder = () => {}, update = null,
 }: {
   overview: OverviewData
@@ -161,9 +178,14 @@ export function OverviewView({
   opened?: string[]
   /** The terminal shown, or null. */
   selected?: string | null
+  /** The terminal shown beside the selected one in split view, or null. */
+  beside?: string | null
   /** The session whose details are shown, or null. */
   details?: string | null
   onOpen?: (id: string | null) => void
+  /** Opens a terminal beside the one on screen; without it, the sidebar offers no split. */
+  onBeside?: (id: string) => void
+  onCloseBeside?: () => void
   onDetails?: (id: string) => void
   onStarted?: (id: string) => void
   onEnded?: (id: string) => void
@@ -180,7 +202,7 @@ export function OverviewView({
   const [seen, markSeen] = useSeen(terminals.flatMap((t) => (t.sessionId ? [t.sessionId] : [])))
   const sidebar = buildSidebar(overview, terminals, seen, now)
   // The tab title counts the agents waiting for Simon, and he is alerted as he chose (Simon, 2026-12-12).
-  useAttentionAlerts({ items: sidebar.needsYou, selected, onOpen: (terminalId) => onOpen(terminalId) })
+  useAttentionAlerts({ items: sidebar.needsYou, selected, beside, onOpen: (terminalId) => onOpen(terminalId) })
   const waiting = new Set(sidebar.needsYou.map((item) => item.terminalId))
   // A session Switchboard runs opens its terminal (Simon's test of 2026-12-07, point 3); any other, its details.
   const terminalOf = new Map(terminals.flatMap((t) => (t.sessionId ? [[t.sessionId, t.id] as const] : [])))
@@ -251,6 +273,8 @@ export function OverviewView({
         <SessionSidebar
           sidebar={sidebar}
           current={selected}
+          beside={beside}
+          onBeside={onBeside && selected !== null ? (item) => onBeside(item.terminalId) : undefined}
           overviewShown={selected === null && details === null}
           onOverview={() => onOpen(null)}
           onChoose={(item) => onOpen(item.terminalId)}
@@ -347,18 +371,38 @@ export function OverviewView({
               {label}
             </button>
           )
+          const isBeside = id === beside && selected !== null
+          const title = terminalTitle(terminals.find((t) => t.id === id))
+          // In the tab row when there is one, so it stays at hand on Details too (Codex review of #151).
+          const closeSplit = isBeside && (
+            <button type="button" onClick={onCloseBeside}
+              className="whitespace-nowrap rounded-md border border-line px-3 py-1 text-[13px] font-semibold text-muted hover:bg-raised hover:text-text">
+              Close split
+            </button>
+          )
           return (
-            <div key={id} className="flex min-w-0 flex-1 flex-col" hidden={id !== selected}>
+            <div key={id} hidden={id !== selected && !isBeside}
+              {...(isBeside ? { role: 'region', 'aria-label': `${title}, beside` } : {})}
+              className={`flex min-w-0 flex-1 flex-col ${isBeside ? 'order-2 border-l-2 border-line' : 'order-1'}`}>
               {known && (
-                <div role="tablist" aria-label="Terminal or details" className="flex shrink-0 gap-1 border-b border-line bg-surface px-4">
-                  {tab('Terminal', !onDetailsTab, () => setDetailsTabOf(null))}
-                  {tab('Details', onDetailsTab, () => setDetailsTabOf(id))}
+                <div className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
+                  <div role="tablist" aria-label="Terminal or details" className="flex flex-1 gap-1">
+                    {tab('Terminal', !onDetailsTab, () => setDetailsTabOf(null))}
+                    {tab('Details', onDetailsTab, () => setDetailsTabOf(id))}
+                  </div>
+                  {closeSplit}
                 </div>
               )}
               <div className="min-h-0 flex-1" hidden={onDetailsTab}>
-                <TerminalView id={id} title={terminalTitle(terminals.find((t) => t.id === id))}
-                  agent={terminals.find((t) => t.id === id)?.agent} needsYou={waiting.has(id)} visible={id === selected && !onDetailsTab}
-                  onEnded={() => onEnded(id)} actions={<EndAgent terminalId={id} onEnded={onTerminalsChanged} />} />
+                <TerminalView id={id} title={title}
+                  agent={terminals.find((t) => t.id === id)?.agent} needsYou={waiting.has(id)}
+                  visible={(id === selected || isBeside) && !onDetailsTab}
+                  onEnded={() => onEnded(id)} actions={(
+                    <>
+                      {!known && closeSplit}
+                      <EndAgent terminalId={id} onEnded={onTerminalsChanged} />
+                    </>
+                  )} />
               </div>
               {onDetailsTab && known && (
                 <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-6">

@@ -100,6 +100,9 @@ export default function TerminalView({ id, title, agent, needsYou = false, visib
         if (isVisible.current) fit.fit() // A hidden terminal is fitted when it is shown again.
       }
       window.addEventListener('resize', refit)
+      // Its own space changes without the window, as when a second terminal opens beside it (split view).
+      const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(refit)
+      resized?.observe(container.current)
       terminal.focus()
       const mac = onMac()
       terminal.attachCustomKeyEventHandler((event) => {
@@ -140,6 +143,7 @@ export default function TerminalView({ id, title, agent, needsYou = false, visib
         restyle.current = () => {}
         searcher.current = null
         window.removeEventListener('resize', refit)
+        resized?.disconnect()
         close()
         terminal.dispose()
       }
@@ -201,9 +205,9 @@ export default function TerminalView({ id, title, agent, needsYou = false, visib
       <div
         data-testid="terminal-header"
         data-agent={agent}
-        className={`flex items-center gap-4 border-b border-line bg-surface px-5 py-2 ${agent ? `border-t-[3px] ${agentBorder[agent]}` : ''}`}
+        className={`flex items-center gap-3 whitespace-nowrap border-b border-line bg-surface px-5 py-2 ${agent ? `border-t-[3px] ${agentBorder[agent]}` : ''}`}
       >
-        <span className="font-semibold">{title}</span>
+        <span className="min-w-0 truncate font-semibold" title={title}>{title}</span>
         {needsYou && <span className="rounded-md bg-attn-tint px-2 py-0.5 text-[13px] font-semibold text-attn">Needs you</span>}
         <div className="flex-auto" />
         {dropProblem && <span role="alert" className="text-[13px] text-attn">{dropProblem}</span>}

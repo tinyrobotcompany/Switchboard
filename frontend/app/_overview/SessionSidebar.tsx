@@ -9,10 +9,14 @@ type Need = keyof Sidebar
  * (Simon, 2026-12-10: "really unclear which sessions I am actively working on"). Agents running elsewhere stay on the
  * overview. Each line opens its agent's terminal in one click.
  */
-export function SessionSidebar({ sidebar, current, overviewShown = current === null, onOverview, onChoose, needsYouCount = sidebar.needsYou.length }: {
+export function SessionSidebar({ sidebar, current, beside = null, onBeside, overviewShown = current === null, onOverview, onChoose, needsYouCount = sidebar.needsYou.length }: {
   sidebar: Sidebar
   /** The terminal shown, or null. */
   current: string | null
+  /** The terminal beside the current one in split view. */
+  beside?: string | null
+  /** Opens an agent beside the one on screen; absent when nothing is on screen. */
+  onBeside?: (item: SidebarItem) => void
   /** Whether the overview is on screen: not while a terminal or a session's details are (Codex review of #129). */
   overviewShown?: boolean
   onOverview: () => void
@@ -44,9 +48,10 @@ export function SessionSidebar({ sidebar, current, overviewShown = current === n
     const isCurrent = item.terminalId === current && highlighted === current
     const word = needWords(item)[need]
     const wordId = `need-${item.terminalId}`
+    const besideOffered = onBeside && item.terminalId !== current && item.terminalId !== beside
     return (
+      <div key={item.terminalId} className="group relative shrink-0">
       <button
-        key={item.terminalId}
         type="button"
         aria-current={item.terminalId === current ? 'page' : undefined}
         data-terminal={item.terminalId}
@@ -54,11 +59,12 @@ export function SessionSidebar({ sidebar, current, overviewShown = current === n
         aria-describedby={wordId}
         data-current={isCurrent ? 'true' : undefined}
         data-need={need}
+        data-beside={item.terminalId === beside ? 'true' : undefined}
         onClick={() => {
           setHighlighted(item.terminalId)
           onChoose(item)
         }}
-        className={`${row} ${need === 'idle' ? 'py-1.5' : 'py-2'} ${isCurrent ? 'bg-accent text-bg' : looks[need]}`}
+        className={`${row} ${need === 'idle' ? 'py-1.5' : 'py-2'} ${isCurrent ? 'bg-accent text-bg' : looks[need]} ${item.terminalId === beside ? 'outline outline-1 -outline-offset-1 outline-accent' : ''}`}
       >
         <span className="flex h-5 w-[18px] shrink-0 items-center justify-center">
           {(need === 'needsYou' || need === 'working') && <StateMark state={item.state} />}
@@ -82,6 +88,16 @@ export function SessionSidebar({ sidebar, current, overviewShown = current === n
             className="absolute inset-x-0 bottom-0 h-0.5 bg-[linear-gradient(90deg,transparent_35%,var(--working)_50%,transparent_65%)] bg-size-[250%_100%] motion-safe:animate-sweep motion-reduce:hidden" />
         )}
       </button>
+      {besideOffered && (
+        <button type="button" aria-label={`Open ${item.agent} in ${item.name} beside`} title="Open beside"
+          onClick={() => onBeside(item)}
+          className="absolute right-1.5 top-1.5 flex size-7 items-center justify-center rounded-md border border-line bg-surface text-muted opacity-0 hover:text-text focus-visible:opacity-100 group-hover:opacity-100">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M12 4v16" />
+          </svg>
+        </button>
+      )}
+      </div>
     )
   }
 
