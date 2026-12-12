@@ -100,7 +100,16 @@ internal sealed partial class ClaudeLineInterpreter(ReaderState state, IReadOnly
         var texts = new List<string>();
         foreach (var block in SplitContent(content, texts).Where(b => OptionalString(b, "type") == "tool_result"))
         {
-            payloads.Add(new ToolCallFinished(block.GetProperty("tool_use_id").GetString()!, IsTrue(block, "is_error")));
+            var call = block.GetProperty("tool_use_id").GetString()!;
+            payloads.Add(new ToolCallFinished(call, IsTrue(block, "is_error")));
+            if (State.Stopping?.TryGetValue(call, out var stopped) == true)
+            {
+                State = State with { Stopping = State.Stopping.Remove(call) };
+                if (!IsTrue(block, "is_error"))
+                {
+                    Forget(stopped);
+                }
+            }
         }
 
         NoteBackgroundStart(root);
@@ -147,7 +156,9 @@ internal sealed partial class ClaudeLineInterpreter(ReaderState state, IReadOnly
                 payloads.Add(new ToolCallStarted(block.GetProperty("id").GetString()!, name, ToolSummary.For(name, input)));
                 if (StopsTask(name, input) is { } stopped)
                 {
-                    Forget(stopped); // Stopped by the agent: no notification will come.
+                    // Stopped by the agent, no notice will come: it ends once the stop succeeds (Codex review of #152).
+                    var call = block.GetProperty("id").GetString()!;
+                    State = State with { Stopping = (State.Stopping ?? System.Collections.Immutable.ImmutableDictionary<string, string>.Empty).SetItem(call, stopped) };
                 }
 
                 if (name == AskUserQuestion)
