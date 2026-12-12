@@ -232,6 +232,13 @@ export function forgetTerminalAppearance(terminal: string) {
   save({ ...now, own: rest })
 }
 
+/** Keeps the own appearance of these terminals only: the others' agents have ended. */
+export function keepTerminalAppearances(running: readonly string[]) {
+  const now = state()
+  const kept = new Map([...now.own].filter(([terminal]) => running.includes(terminal)))
+  if (kept.size !== now.own.size) save({ ...now, own: kept })
+}
+
 /** For tests: forget the appearance read, as a reload does. */
 export function forgetAppearance() {
   current = null

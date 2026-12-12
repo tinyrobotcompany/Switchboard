@@ -11,11 +11,16 @@ export interface OwnedTerminal {
 
 /** The terminals Switchboard started; none when the list cannot be read. */
 export async function loadTerminals(): Promise<OwnedTerminal[]> {
+  return (await readTerminals()) ?? []
+}
+
+/** The terminals, or null when they could not be read: an empty list then says nothing about which ended. */
+export async function readTerminals(): Promise<OwnedTerminal[] | null> {
   try {
     const response = await fetch('/api/terminals', { credentials: 'same-origin' })
-    return response.ok ? ((await response.json()) as OwnedTerminal[]) : []
+    return response.ok ? ((await response.json()) as OwnedTerminal[]) : null
   } catch {
-    return []
+    return null
   }
 }
 
