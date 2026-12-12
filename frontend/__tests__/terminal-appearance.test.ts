@@ -181,6 +181,20 @@ describe('each terminal its own appearance (Simon, 2026-12-12: "one setting impa
     expect(JSON.parse(localStorage.getItem(OwnKey) ?? '{}')).toEqual({})
   })
 
+  test('a terminal id that names a built-in property is a terminal like any other (Codex review of #153)', () => {
+    for (const id of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      const hook = renderHook(() => useAppearance(id))
+      expect(hook.result.current[0]).toEqual(DefaultAppearance)
+      expect(hook.result.current[2].own).toBe(false)
+      act(() => hook.result.current[1]({ theme: 'ember' }))
+      expect(hook.result.current[0].theme).toBe('ember')
+      act(() => forgetTerminalAppearance(id))
+      expect(hook.result.current[0]).toEqual(DefaultAppearance)
+      hook.unmount()
+    }
+    expect(renderHook(() => useAppearance('t1')).result.current[0]).toEqual(DefaultAppearance)
+  })
+
   test('an unreadable saved list is ignored, and a bad entry falls back to the default field by field', () => {
     localStorage.setItem(OwnKey, JSON.stringify({ t1: { theme: 'nope', fontSize: 99, cursor: 'bar' }, t2: 'junk' }))
     expect(renderHook(() => useAppearance('t1')).result.current[0]).toEqual({ ...DefaultAppearance, cursor: 'bar' })

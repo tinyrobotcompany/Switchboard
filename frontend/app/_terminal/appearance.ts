@@ -131,19 +131,20 @@ function luminance(hex: string): number {
 const StorageKey = 'switchboard.appearance'
 const OwnKey = 'switchboard.appearance.terminals'
 const listeners = new Set<() => void>()
-let current: { fallback: Appearance; own: Record<string, Appearance> } | null = null
+// A Map, not an object: a terminal id such as "constructor" is a key like any other (Codex review of #153).
+let current: { fallback: Appearance; own: ReadonlyMap<string, Appearance> } | null = null
 
-function readOwn(saved: string | null): Record<string, Appearance> {
+function readOwn(saved: string | null): ReadonlyMap<string, Appearance> {
   let value: unknown
   try {
     value = JSON.parse(saved ?? '')
   } catch {
-    return {}
+    return new Map()
   }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
-  const own: Record<string, Appearance> = {}
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return new Map()
+  const own = new Map<string, Appearance>()
   for (const [terminal, entry] of Object.entries(value)) {
-    if (entry && typeof entry === 'object' && !Array.isArray(entry)) own[terminal] = readAppearance(JSON.stringify(entry))
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) own.set(terminal, readAppearance(JSON.stringify(entry)))
   }
   return own
 }
@@ -153,7 +154,7 @@ function state() {
   try {
     current = { fallback: readAppearance(localStorage.getItem(StorageKey)), own: readOwn(localStorage.getItem(OwnKey)) }
   } catch {
-    current = { fallback: DefaultAppearance, own: {} } // Blocked storage.
+    current = { fallback: DefaultAppearance, own: new Map() } // Blocked storage.
   }
   return current
 }
@@ -172,12 +173,12 @@ function subscribe(listener: () => void) {
   }
 }
 
-function save(next: { fallback: Appearance; own: Record<string, Appearance> }) {
+function save(next: { fallback: Appearance; own: ReadonlyMap<string, Appearance> }) {
   const before = state()
   current = next
   try {
     if (next.fallback !== before.fallback) localStorage.setItem(StorageKey, JSON.stringify(next.fallback))
-    if (next.own !== before.own) localStorage.setItem(OwnKey, JSON.stringify(next.own))
+    if (next.own !== before.own) localStorage.setItem(OwnKey, JSON.stringify(Object.fromEntries(next.own)))
   } catch {
     // Storage full or blocked: it still applies until the page reloads.
   }
@@ -202,19 +203,19 @@ export function useAppearance(terminal?: string): [
 ] {
   const appearance = useSyncExternalStore(
     subscribe,
-    () => (terminal === undefined ? undefined : state().own[terminal]) ?? state().fallback,
+    () => (terminal === undefined ? undefined : state().own.get(terminal)) ?? state().fallback,
     () => DefaultAppearance,
   )
-  const own = useSyncExternalStore(subscribe, () => terminal !== undefined && terminal in state().own, () => false)
+  const own = useSyncExternalStore(subscribe, () => terminal !== undefined && state().own.has(terminal), () => false)
   const change = useCallback((next: Partial<Appearance> | ((now: Appearance) => Appearance)) => {
     const now = state()
-    const before = (terminal === undefined ? undefined : now.own[terminal]) ?? now.fallback
+    const before = (terminal === undefined ? undefined : now.own.get(terminal)) ?? now.fallback
     const after = typeof next === 'function' ? next(before) : { ...before, ...next }
-    save(terminal === undefined ? { ...now, fallback: after } : { ...now, own: { ...now.own, [terminal]: after } })
+    save(terminal === undefined ? { ...now, fallback: after } : { ...now, own: new Map(now.own).set(terminal, after) })
   }, [terminal])
   const useForAll = useCallback(() => {
     const now = state()
-    save({ fallback: (terminal === undefined ? undefined : now.own[terminal]) ?? now.fallback, own: {} })
+    save({ fallback: (terminal === undefined ? undefined : now.own.get(terminal)) ?? now.fallback, own: new Map() })
   }, [terminal])
   const useDefault = useCallback(() => {
     if (terminal !== undefined) forgetTerminalAppearance(terminal)
@@ -225,9 +226,9 @@ export function useAppearance(terminal?: string): [
 /** Forgets a terminal's own appearance, as when its agent ends. */
 export function forgetTerminalAppearance(terminal: string) {
   const now = state()
-  if (!(terminal in now.own)) return
-  const rest = { ...now.own }
-  delete rest[terminal]
+  if (!now.own.has(terminal)) return
+  const rest = new Map(now.own)
+  rest.delete(terminal)
   save({ ...now, own: rest })
 }
 
