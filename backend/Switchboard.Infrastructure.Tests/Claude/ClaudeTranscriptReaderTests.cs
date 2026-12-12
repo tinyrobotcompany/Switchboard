@@ -458,6 +458,43 @@ public sealed class ClaudeTranscriptReaderTests
     }
 
     [Fact]
+    public void A_task_stopped_after_its_wait_was_shown_ends_that_wait_too_Codex_review_of_152()
+    {
+        Payloads(BackgroundShell("t1", "b1"));
+        Payloads(BackgroundShell("t2", "b2"));
+        Payloads(TurnEnd);
+
+        Assert.Contains(new ToolCallFinished("background:b1", false),
+            Payloads(Assistant("m1", "[{\"type\":\"tool_use\",\"id\":\"t3\",\"name\":\"TaskStop\",\"input\":{\"task_id\":\"b1\"}}]")));
+        Assert.Contains(new ToolCallFinished("background:b2", false),
+            Payloads(Assistant("m2", "[{\"type\":\"tool_use\",\"id\":\"t4\",\"name\":\"KillShell\",\"input\":{\"shell_id\":\"b2\"}}]")));
+    }
+
+    [Fact]
+    public void A_task_that_ends_within_its_turn_reports_no_wait_it_never_started_Codex_review_of_152()
+    {
+        Payloads(BackgroundShell("t1", "b1"));
+
+        var noticed = Payloads("{\"type\":\"queue-operation\",\"operation\":\"enqueue\",\"content\":\"<task-notification>\\n<task-id>b1</task-id>\\n</task-notification>\"}");
+
+        Assert.DoesNotContain(noticed, p => p is ToolCallFinished);
+        Assert.Equal([new AttentionRaised(AttentionKind.Finished, null)], Payloads(TurnEnd));
+    }
+
+    [Fact]
+    public void A_task_still_running_over_two_turns_is_one_wait_ended_once()
+    {
+        Payloads(BackgroundShell("t1", "b1"));
+        Payloads(TurnEnd);
+        Payloads(TurnEnd);
+
+        var noticed = Payloads(Notification("b1"));
+
+        Assert.Single(noticed.OfType<ToolCallFinished>(), c => c.ToolCallId == "background:b1");
+        Assert.Equal([new AttentionRaised(AttentionKind.Finished, null)], Payloads(TurnEnd));
+    }
+
+    [Fact]
     public void Two_shells_still_running_are_two_waits()
     {
         Payloads(BackgroundShell("t1", "b1"));

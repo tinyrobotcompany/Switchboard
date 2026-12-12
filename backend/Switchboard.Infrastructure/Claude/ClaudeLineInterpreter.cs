@@ -250,10 +250,13 @@ internal sealed partial class ClaudeLineInterpreter(ReaderState state, IReadOnly
         {
             payloads.Add(new AttentionRaised(AttentionKind.Finished, null));
             // Work left running in the background goes on after the turn: the agent still works until it hears back.
+            // Finished clears the running tools, so each is reported again, once per turn end.
             foreach (var (id, what) in State.Background ?? [])
             {
                 payloads.Add(new ToolCallStarted(BackgroundCall(id), BackgroundTool, what));
             }
+
+            State = State with { Announced = [.. (State.Background ?? []).Keys] };
         }
         else if (!ClaudeLineTypes.IsIgnored(lineType))
         {
@@ -307,11 +310,7 @@ internal sealed partial class ClaudeLineInterpreter(ReaderState state, IReadOnly
             foreach (System.Text.RegularExpressions.Match notice in TaskNotification().Matches(text))
             {
                 var id = notice.Groups[1].Value;
-                if (State.Background?.ContainsKey(id) == true)
-                {
-                    Forget(id);
-                    payloads.Add(new ToolCallFinished(BackgroundCall(id), false));
-                }
+                Forget(id);
             }
         }
     }
@@ -325,12 +324,15 @@ internal sealed partial class ClaudeLineInterpreter(ReaderState state, IReadOnly
     private void Remember(string id, string what) =>
         State = State with { Background = (State.Background ?? System.Collections.Immutable.ImmutableDictionary<string, string>.Empty).SetItem(id, what) };
 
+    /// <summary>Its wait ends; only a wait reported at a turn's end is reported as ended (Codex review of #152).</summary>
     private void Forget(string id)
     {
-        if (State.Background is { } running)
+        if (State.Announced?.Contains(id) == true)
         {
-            State = State with { Background = running.Remove(id) };
+            payloads.Add(new ToolCallFinished(BackgroundCall(id), false));
         }
+
+        State = State with { Background = State.Background?.Remove(id), Announced = State.Announced?.Remove(id) };
     }
 
     [System.Text.RegularExpressions.GeneratedRegex(@"<task-notification>\s*<task-id>([^<\s]+)</task-id>")]
