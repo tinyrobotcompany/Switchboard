@@ -151,7 +151,10 @@ never given a first message). Opening an agent marks its reply as read, in this 
 live beside the sidebar, where you can type into it, with a Details tab, and it stays connected while you look at
 another. Sessions running elsewhere, and those quiet for over a day under Earlier, are on the overview: their
 "Details" offer "Continue in terminal" to resume them in a terminal here. "New agent" starts Claude Code or Codex in a
-folder inside your home folder and shows its terminal; Tab completes the folder as in a shell. Leaving an agent keeps it running; "End agent", in its
+folder inside your home folder and shows its terminal; Tab completes the folder as in a shell. "Appearance", in a
+terminal's header, sets the theme (Midnight, Daylight, Ember or Neon), the text size, the font (JetBrains Mono, Fira Code
+or IBM Plex Mono) and the cursor of every terminal, remembered in this browser; in the terminal, ⌘ + and ⌘ − (Ctrl on
+Linux) change the text size and ⌘ 0 restores it. Any colour an agent draws too faintly for the theme is lifted to 4.5:1. Leaving an agent keeps it running; "End agent", in its
 terminal, ends it after you confirm. Ctrl+C in
 the window running Switchboard stops the server. A second start while one is running fails because the port is taken, and opens nothing.
 Optional: `Switchboard__Port` and `Switchboard__StateDirectory` change the port and the token folder.
