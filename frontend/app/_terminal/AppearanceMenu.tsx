@@ -10,12 +10,12 @@ import {
 const CursorNames: Record<CursorStyle, string> = { block: 'Block', bar: 'Bar', underline: 'Underline' }
 
 /**
- * The Appearance button of a terminal's header and the panel it opens (Simon, 2026-12-12). Every change applies at
- * once to every terminal, and is kept in this browser.
+ * The Appearance button of a terminal's header and the panel it opens (Simon, 2026-12-12). A change applies at once to
+ * this terminal alone; Use for all terminals makes its look the default for every one. Kept in this browser.
  */
-export default function AppearanceMenu() {
+export default function AppearanceMenu({ terminal }: { terminal: string }) {
   const { open, toggle, button, panel } = usePopover()
-  const [appearance, change] = useAppearance()
+  const [appearance, change, { own, useForAll, useDefault }] = useAppearance(terminal)
   const id = useId()
 
   // The panel opens only in the browser, after a click, so the pre-rendered page never needs this.
@@ -41,7 +41,7 @@ export default function AppearanceMenu() {
           role="dialog"
           aria-label="Terminal appearance"
           tabIndex={-1}
-          className="absolute right-0 top-full z-20 mt-2 w-80 space-y-4 rounded-lg border border-line bg-surface p-4 text-[13px] shadow-xl"
+          className="absolute right-0 top-full z-20 mt-2 w-80 space-y-4 whitespace-normal rounded-lg border border-line bg-surface p-4 text-[13px] shadow-xl"
         >
           <fieldset>
             <legend className="mb-2 font-semibold">Theme</legend>
@@ -112,7 +112,16 @@ export default function AppearanceMenu() {
             </div>
           </fieldset>
 
-          <p className="text-muted">For every terminal, in this browser.</p>
+          {/* Simon, 2026-12-12: each terminal its own appearance, with one to use for all. */}
+          <div className="space-y-2 border-t border-line pt-3">
+            <p className="m-0 text-muted">
+              {own ? 'This terminal has its own appearance.' : 'Uses the default appearance.'} Kept in this browser.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={sizeButton} disabled={!own} onClick={useForAll}>Use for all terminals</button>
+              <button type="button" className={sizeButton} disabled={!own} onClick={useDefault}>Use the default</button>
+            </div>
+          </div>
         </div>
       )}
     </div>

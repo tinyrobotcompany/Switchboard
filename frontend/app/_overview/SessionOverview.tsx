@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import TerminalView from '../_terminal/TerminalView'
+import { forgetTerminalAppearance, keepTerminalAppearances } from '../_terminal/appearance'
 import AlertsMenu from './AlertsMenu'
 import { useAttentionAlerts } from './alerts'
 import { applyMessage, connect, signIn, type Sessions, type StreamStatus } from './live'
@@ -13,7 +14,7 @@ import { loadOlderPage, olderRemaining as readOlderRemaining } from './older'
 import { SessionDetails } from './SessionDetails'
 import { useSeen } from './seen'
 import { SessionSidebar } from './SessionSidebar'
-import { loadTerminals, type OwnedTerminal } from './terminals'
+import { readTerminals, type OwnedTerminal } from './terminals'
 import type { SessionSnapshot } from './types'
 import { readUpdate, type Update } from './update'
 
@@ -52,8 +53,12 @@ export default function SessionOverview() {
   const [update, setUpdate] = useState<Update | null>(null)
   const mounted = useRef(false)
   const refreshTerminals = useCallback(() => {
-    loadTerminals().then((list) => {
-      if (mounted.current) setTerminals(list) // A refresh that answers after the page closed changes nothing.
+    readTerminals().then((list) => {
+      if (!mounted.current) return // A refresh that answers after the page closed changes nothing.
+      setTerminals(list ?? [])
+      // An agent that ended while its terminal was not on this page takes its own appearance with it (Codex review
+      // of #153); a list that could not be read forgets nothing.
+      if (list !== null) keepTerminalAppearances(list.map((terminal) => terminal.id))
     })
   }, [])
 
@@ -126,6 +131,7 @@ export default function SessionOverview() {
   }, [refreshTerminals, open])
   const ended = useCallback((id: string) => {
     setOpened((current) => current.filter((other) => other !== id))
+    forgetTerminalAppearance(id) // Its own appearance goes with it; a new terminal starts from the default.
     // When the main terminal ends, the one beside it takes the whole width.
     if (selected === id) {
       setSelected(beside)

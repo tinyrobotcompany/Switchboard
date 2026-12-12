@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import Page from '../app/page'
 import { OverviewView } from '../app/_overview/SessionOverview'
+import { forgetAppearance } from '../app/_terminal/appearance'
 import { buildOverview } from '../app/_overview/overview'
 import type { SessionSnapshot } from '../app/_overview/types'
 
@@ -627,4 +628,62 @@ test('Close split stays at hand while the pane beside shows its details (Codex r
   expect(closed).toHaveBeenCalledTimes(1)
   expect(within(pane).getAllByRole('button', { name: 'Close split' })).toHaveLength(1) // One, not one per tab.
   cleanup()
+})
+
+test("an agent that ends takes its terminal's own appearance with it (Simon, 2026-12-12)", async () => {
+  localStorage.setItem('switchboard.appearance.terminals', JSON.stringify({ t1: { theme: 'neon', fontSize: 13, font: 'jetbrains-mono', cursor: 'block' } }))
+  forgetAppearance() // As a reload does: earlier tests read the store before.
+  vi.stubGlobal('EventSource', class { addEventListener() {} close() {} })
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([
+    { id: 't1', agent: 'codex', projectDirectory: '/p/Voxa', startedAt: '2026-12-06T08:00:00+00:00' },
+  ]) }))
+  window.history.pushState(null, '', '/')
+  render(<Page />)
+  const sidebar = await screen.findByRole('navigation', { name: 'Sessions' })
+  fireEvent.click(await within(sidebar).findByRole('button', { name: 'Codex in Voxa' }))
+
+  fireEvent.click(screen.getByRole('button', { name: 'End t1' }))
+
+  expect(JSON.parse(localStorage.getItem('switchboard.appearance.terminals') ?? '{}')).toEqual({})
+  cleanup()
+  vi.unstubAllGlobals()
+  localStorage.clear()
+})
+
+describe("a terminal's own appearance is dropped once its agent is gone (Codex review of #153)", () => {
+  const OwnKey = 'switchboard.appearance.terminals'
+  const look = { theme: 'neon', fontSize: 13, font: 'jetbrains-mono', cursor: 'block' }
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    localStorage.clear()
+    forgetAppearance()
+  })
+
+  test('even when its terminal was never opened on this page: the list of terminals says it ended', async () => {
+    localStorage.setItem(OwnKey, JSON.stringify({ gone: look, t1: look }))
+    forgetAppearance()
+    vi.stubGlobal('EventSource', class { addEventListener() {} close() {} })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([
+      { id: 't1', agent: 'codex', projectDirectory: '/p/Voxa', startedAt: '2026-12-06T08:00:00+00:00' },
+    ]) }))
+    window.history.pushState(null, '', '/')
+    render(<Page />)
+
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(OwnKey) ?? '{}')).toEqual({ t1: look }))
+  })
+
+  test('but not when the list could not be read: nothing is forgotten on a failed request', async () => {
+    localStorage.setItem(OwnKey, JSON.stringify({ t1: look }))
+    forgetAppearance()
+    vi.stubGlobal('EventSource', class { addEventListener() {} close() {} })
+    const fetchMock = vi.fn().mockResolvedValueOnce({ ok: false, json: () => Promise.resolve([]) }).mockRejectedValue(new Error('offline'))
+    vi.stubGlobal('fetch', fetchMock)
+    window.history.pushState(null, '', '/')
+    render(<Page />)
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(JSON.parse(localStorage.getItem(OwnKey) ?? '{}')).toEqual({ t1: look })
+  })
 })
