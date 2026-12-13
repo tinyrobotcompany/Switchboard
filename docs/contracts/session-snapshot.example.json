@@ -43,7 +43,8 @@
       "fields": [
         { "name": "AGENT", "value": "tests" },
         { "name": "Risks and readiness", "value": "ready for AiC review" }
-      ]
+      ],
+      "partial": true
     }
   ],
   "pullRequests": [{ "number": 64, "url": "https://github.com/example/demo/pull/64" }],
