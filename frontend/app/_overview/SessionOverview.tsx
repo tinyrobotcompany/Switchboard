@@ -406,7 +406,7 @@ export function OverviewView({
                 </div>
               )}
               <div className="min-h-0 flex-1" hidden={onDetailsTab}>
-                <TerminalView id={id} title={title}
+                <TerminalView id={id} title={title} directory={terminals.find((t) => t.id === id)?.projectDirectory}
                   agent={terminals.find((t) => t.id === id)?.agent} needsYou={waiting.has(id)}
                   visible={(id === selected || isBeside) && !onDetailsTab}
                   onEnded={() => onEnded(id)} actions={(

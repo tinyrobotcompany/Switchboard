@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import TerminalView from '../app/_terminal/TerminalView'
 import { DefaultAppearance, Themes, forgetAppearance } from '../app/_terminal/appearance'
+import { forgetEditor } from '../app/_terminal/fileLinks'
 
 /** The terminal as the page shows it: chosen in the sidebar, so it is visible. */
-function View({ visible = true, onEnded = () => {} }: { visible?: boolean; onEnded?: () => void }) {
-  return <TerminalView id="6f1c" title="Codex · Voxa" visible={visible} onEnded={onEnded} />
+function View({ visible = true, onEnded = () => {}, directory }: { visible?: boolean; onEnded?: () => void; directory?: string }) {
+  return <TerminalView id="6f1c" title="Codex · Voxa" directory={directory} visible={visible} onEnded={onEnded} />
 }
 
 const xterm = vi.hoisted(() => ({
@@ -50,6 +51,10 @@ vi.mock('@xterm/xterm', () => ({
     pasted: string[] = []
     keys?: (event: KeyboardEvent) => boolean
     unicode = { activeVersion: '6' }
+    lines: string[] = []
+    linkProviders: { provideLinks(y: number, callback: (links: { text: string; range: unknown; activate(event: MouseEvent, text: string): void }[] | undefined) => void): void }[] = []
+    buffer = { active: { getLine: (y: number) => (y in this.lines ? { translateToString: () => this.lines[y] } : undefined) } }
+    registerLinkProvider(provider: never) { this.linkProviders.push(provider); return { dispose() {} } }
     attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean) { this.keys = handler }
     constructor(public options: Record<string, unknown>) { xterm.terminals.push(this) }
     loadAddon(addon: unknown) {
@@ -818,5 +823,71 @@ describe('links, search and emoji in the terminal (Simon, 2026-12-12)', () => {
     expect(screen.queryByRole('searchbox')).toBeNull()
     expect(press({ key: 'F', ctrlKey: true, shiftKey: true }).passed).toBe(false)
     expect(screen.getByRole('searchbox', { name: 'Find in terminal' })).toBeDefined()
+  })
+})
+
+describe('file paths open in the chosen editor (issue #156; Simon, 2026-12-13)', () => {
+  type Link = { text: string; range: unknown; activate(event: MouseEvent, text: string): void }
+  beforeEach(() => {
+    xterm.terminals.length = 0
+    xterm.searches.length = 0
+    FakeSocket.instances = []
+    vi.stubGlobal('WebSocket', FakeSocket)
+    localStorage.clear()
+    forgetAppearance()
+    forgetEditor()
+  })
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  const opened = async () => {
+    render(<View directory="/Users/example/demo" />)
+    await waitFor(() => expect(xterm.searches).toHaveLength(1))
+    return xterm.terminals[0] as unknown as { lines: string[]; linkProviders: { provideLinks(y: number, callback: (links: Link[] | undefined) => void): void }[] }
+  }
+  const linksOn = (terminal: Awaited<ReturnType<typeof opened>>, text: string) => {
+    terminal.lines[0] = text
+    let links: Link[] | undefined
+    terminal.linkProviders[0].provideLinks(1, (found) => { links = found })
+    return links
+  }
+
+  test("a path relative to the agent's folder is a link that opens the file at its line", async () => {
+    localStorage.setItem('switchboard.editor', '"vscode"')
+    const terminal = await opened()
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+
+    const [link] = linksOn(terminal, '⏺ Update(src/a.ts:3)')!
+    expect(link.text).toBe('src/a.ts:3')
+    expect(link.range).toEqual({ start: { x: 10, y: 1 }, end: { x: 19, y: 1 } }) // Cells, counted from 1, end included.
+    link.activate(new MouseEvent('click'), link.text)
+
+    expect(open).toHaveBeenCalledWith('vscode://file/Users/example/demo/src/a.ts:3', '_self')
+    open.mockRestore()
+  })
+
+  test("with Don't open, which is the default, no path is a link", async () => {
+    const terminal = await opened()
+    expect(linksOn(terminal, 'Edited src/a.ts and /Users/example/b.md')).toBeUndefined()
+  })
+
+  test('an editor chosen while the terminal is open applies at once', async () => {
+    const terminal = await opened()
+    fireEvent.click(screen.getByRole('button', { name: 'Appearance' }))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Open file paths in' }), { target: { value: 'zed' } })
+
+    expect(localStorage.getItem('switchboard.editor')).toBe('"zed"')
+    expect(linksOn(terminal, 'see /Users/example/b.md')?.map((link) => link.text)).toEqual(['/Users/example/b.md'])
+  })
+
+  test('a line with no path, or past the end of the screen, has no links', async () => {
+    localStorage.setItem('switchboard.editor', '"cursor"')
+    const terminal = await opened()
+    expect(linksOn(terminal, 'All 412 tests pass in 3.5 s')).toBeUndefined()
+    let links: Link[] | undefined = []
+    terminal.linkProviders[0].provideLinks(5, (found) => { links = found })
+    expect(links).toBeUndefined()
   })
 })
