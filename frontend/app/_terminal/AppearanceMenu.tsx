@@ -6,6 +6,7 @@ import {
   CursorStyles, DefaultAppearance, Fonts, MaxFontSize, MinFontSize, Themes, biggerText, onMac, smallerText, useAppearance,
   type CursorStyle, type FontId,
 } from './appearance'
+import { Editors, useEditor, type EditorId } from './fileLinks'
 
 const CursorNames: Record<CursorStyle, string> = { block: 'Block', bar: 'Bar', underline: 'Underline' }
 
@@ -16,6 +17,7 @@ const CursorNames: Record<CursorStyle, string> = { block: 'Block', bar: 'Bar', u
 export default function AppearanceMenu({ terminal }: { terminal: string }) {
   const { open, toggle, button, panel } = usePopover()
   const [appearance, change, { own, useForAll, useDefault }] = useAppearance(terminal)
+  const [editor, chooseEditor] = useEditor()
   const id = useId()
 
   // The panel opens only in the browser, after a click, so the pre-rendered page never needs this.
@@ -111,6 +113,24 @@ export default function AppearanceMenu({ terminal }: { terminal: string }) {
               ))}
             </div>
           </fieldset>
+
+          {/* Issue #156 (Simon, 2026-12-13): each user chooses the editor; the same for every terminal. */}
+          <div>
+            <label className="block">
+              <span className="mb-2 block font-semibold">Open file paths in</span>
+              <select
+                value={editor}
+                onChange={(event) => chooseEditor(event.target.value as EditorId)}
+                aria-describedby={`${id}-editor`}
+                className="w-full rounded border border-line bg-raised px-2 py-1.5 text-text"
+              >
+                {Editors.map((choice) => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
+              </select>
+            </label>
+            <p id={`${id}-editor`} className="mt-1.5 text-muted">
+              Click a file path in any terminal to open it at its line. The browser asks once before opening an editor.
+            </p>
+          </div>
 
           {/* Simon, 2026-12-12: each terminal its own appearance, with one to use for all. */}
           <div className="space-y-2 border-t border-line pt-3">

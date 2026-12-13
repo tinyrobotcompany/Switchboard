@@ -167,7 +167,7 @@ Linux) change the text size and ⌘ 0 restores it. Any colour an agent draws too
 (still, when the system asks to reduce motion). The tab title counts the agents waiting for you, for example
 "(2) Switchboard". "Alerts", in the page header, adds a desktop notification (with the question; click it to open the
 agent) and a soft chime, both off until you turn them on, and only for agents you are not looking at. In a terminal, a web address an agent prints opens in a new tab when clicked
-(http and https only, never back-linked to Switchboard), ⌘ F (Ctrl+Shift+F on Linux) finds text in its scrollback with
+(http and https only, never back-linked to Switchboard), and a file path (absolute, `~/`, or relative to the agent's folder, with an optional `:line` or `:line:col`) opens at that line in the editor chosen under "Open file paths in" in Appearance: VS Code, Cursor, Zed or IntelliJ IDEA, through the editor's own link, the same for every terminal and kept in this browser ("Don't open" until you choose); ⌘ F (Ctrl+Shift+F on Linux) finds text in its scrollback with
 Enter and Shift+Enter for the next and previous match, and emoji take the width agents expect, so lines stay aligned. With one terminal open, the split button on another agent in the
 sidebar opens it beside the first, so two agents can be watched side by side; click a pane to type in it, choose the one
 beside in the sidebar to swap them, and Close split goes back to one. Leaving an agent keeps it running; "End agent", in its

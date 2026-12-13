@@ -8,14 +8,17 @@ import { findKey, openLink, searchDecorations } from './tools'
 import { fontOf, onMac, terminalOptions, textSizeKey, themeOf, useAppearance, type Appearance } from './appearance'
 import { dropImages, sendImage } from './drop'
 import { openTerminal, type TerminalStatus } from './socket'
+import { chosenEditor, editorLink, filePathsIn, resolvePath } from './fileLinks'
 
 /**
  * One agent terminal, live and typeable (PRD CTL-02), shown beside the sidebar. A hidden terminal stays connected, so
  * Simon can move between agents without losing any; `onEnded` tells the page when the agent has ended.
  */
-export default function TerminalView({ id, title, agent, needsYou = false, visible, onEnded, actions }: {
+export default function TerminalView({ id, title, agent, directory, needsYou = false, visible, onEnded, actions }: {
   id: string
   title: string
+  /** The agent's folder: paths it prints relative to it open from there (issue #156). */
+  directory?: string
   /** Which agent runs here, shown by its colour on the header (Simon, 2026-12-12). */
   agent?: 'claudeCode' | 'codex'
   /** The agent is waiting for Simon: said in words, and the terminal frame pulses. */
@@ -33,6 +36,7 @@ export default function TerminalView({ id, title, agent, needsYou = false, visib
   const [dropProblem, setDropProblem] = useState<string | null>(null)
   const isVisible = useRef(visible)
   const ended = useRef(onEnded)
+  const folder = useRef(directory)
   const [appearance, changeAppearance] = useAppearance(id)
   const opensWith = useRef(appearance)
   // The open terminal, given the appearance Simon chooses while it runs.
@@ -44,7 +48,8 @@ export default function TerminalView({ id, title, agent, needsYou = false, visib
   const decorations = useRef(searchDecorations(themeOf(appearance).colors))
   useEffect(() => {
     ended.current = onEnded
-  }, [onEnded])
+    folder.current = directory
+  }, [onEnded, directory])
 
   useEffect(() => {
     // A hidden terminal has no size, so it is fitted to its space again, and takes the keys, when it is shown.
@@ -77,6 +82,7 @@ export default function TerminalView({ id, title, agent, needsYou = false, visib
       terminal.loadAddon(new Unicode11Addon())
       terminal.unicode.activeVersion = '11'
       terminal.loadAddon(new WebLinksAddon(openLink))
+      terminal.registerLinkProvider(fileLinks(terminal, () => folder.current))
       const search = new SearchAddon()
       terminal.loadAddon(search)
       search.onDidChangeResults(setMatches)
@@ -285,4 +291,32 @@ function fontLoaded(font: string): Promise<unknown> {
     return Promise.resolve() // For example a font name the browser cannot read.
   }
   return Promise.race([loading, new Promise((resolve) => setTimeout(resolve, FontWaitMs))])
+}
+
+type LinkRange = { start: { x: number; y: number }; end: { x: number; y: number } }
+
+/**
+ * The file paths on a line of the terminal, as links that open in the editor chosen in Appearance (issue #156). The
+ * choice is read when the line is hovered, so a change applies at once; with Don't open, nothing is a link. A path
+ * relative to the agent's folder needs that folder.
+ */
+function fileLinks(
+  terminal: { buffer: { active: { getLine(y: number): { translateToString(trimRight?: boolean): string } | undefined } } },
+  folderOf: () => string | undefined,
+) {
+  return {
+    provideLinks(y: number, callback: (links: { text: string; range: LinkRange; activate(): void }[] | undefined) => void) {
+      const editor = chosenEditor()
+      const directory = folderOf()
+      const text = editor === 'none' ? undefined : terminal.buffer.active.getLine(y - 1)?.translateToString(true)
+      const links = filePathsIn(text ?? '').flatMap((found) => {
+        const file = found.path.startsWith('/') || directory ? resolvePath(found.path, directory ?? '/') : null
+        const link = file && editorLink(editor, file, found.line, found.column)
+        if (!link) return []
+        // The editor's own link: the browser hands it to the editor and the page stays.
+        return [{ text: found.text, range: { start: { x: found.start + 1, y }, end: { x: found.end, y } }, activate: () => window.open(link, '_self') }]
+      })
+      callback(links.length > 0 ? links : undefined)
+    },
+  }
 }
