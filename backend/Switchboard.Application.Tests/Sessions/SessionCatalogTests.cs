@@ -62,6 +62,16 @@ public sealed class SessionCatalogTests
     }
 
     [Fact]
+    public void A_sessions_recent_conversation_is_read_with_its_secrets_hidden()
+    {
+        var catalog = new SessionCatalog();
+        var key = "gh" + "p_" + string.Concat(Enumerable.Repeat("aB3xK9", 6)); // Built so the secret scan sees no key.
+        catalog.Receive(new SessionEvent("s1", null, Noon, "{}", new MessageAdded(MessageRole.User, $"Use {key}")));
+
+        Assert.Equal([new RecentMessage(MessageRole.User, $"Use {SecretMask.Hidden}", Noon)], catalog.MessagesOf("s1"));
+    }
+
+    [Fact]
     public void Later_events_apply_to_the_same_session()
     {
         var catalog = new SessionCatalog();

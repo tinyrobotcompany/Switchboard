@@ -60,6 +60,12 @@ nulls included). [session-snapshot.example.json](session-snapshot.example.json) 
 built from one sample of every payload; `SessionContractTests` (in `Switchboard.Api.Tests`) fails if the output differs from it, or if
 a payload type has no sample.
 
+Secrets are hidden on the server before any text from the logs is sent (issue #108): titles, messages, the current
+tool, what an agent asks, reports, sub-agent descriptions, diagnostics lines, the screen activity and the recent
+conversation. A secret is replaced by `[hidden]` (`SecretMask` in `Switchboard.Domain`); the name of an assigned secret,
+such as `PASSWORD=`, is kept. The session keeps what it read, so only what is shown changes, and the logs are never
+changed.
+
 ## Event stream (SWB-041, #35)
 
 `GET /api/events` (session cookie required) is a server-sent event stream, read in the browser with
