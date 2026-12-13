@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Switchboard.Domain.Sessions;
 
 namespace Switchboard.Domain.Tests.Sessions;
@@ -125,5 +126,22 @@ public sealed class ReturnFormatTests
     {
         var report = Assert.Single(ReturnFormat.ReportsIn("AGENT: tests\nChanges:\nUnresolved findings: none"));
         Assert.Equal(("Changes", ""), Fields(report)[1]);
+    }
+}
+
+/// <summary>Codex review of #158: a line too tangled to check in time loses nothing else.</summary>
+public sealed class ReturnFormatTimeoutTests
+{
+    [Fact]
+    public void A_line_that_times_out_is_plain_text_and_the_reports_around_it_are_kept()
+    {
+        const string text = "AGENT: one\nChanges: a\nTANGLED\nRisks and readiness: ready\n\nAGENT: two\nChanges: b\nRisks and readiness: ready";
+        Match Tangled(string line) =>
+            line == "TANGLED" ? throw new RegexMatchTimeoutException(line, "pattern", TimeSpan.FromMilliseconds(250)) : ReturnFormat.FieldOf(line);
+
+        var reports = ReturnFormat.ReportsIn(text, Tangled);
+
+        Assert.Equal(["one", "two"], reports.Select(report => report[0].Value));
+        Assert.Equal("a\nTANGLED", reports[0][1].Value);
     }
 }

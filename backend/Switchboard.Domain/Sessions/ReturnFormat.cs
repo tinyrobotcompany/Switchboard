@@ -19,19 +19,12 @@ public static partial class ReturnFormat
     private const int FewestFields = 3;
 
     /// <summary>The reports in a text, in order; none when it holds none.</summary>
-    public static IReadOnlyList<IReadOnlyList<ReportField>> ReportsIn(string text)
-    {
-        try
-        {
-            return Read(text);
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            return []; // A line too tangled to read in time is not taken for a report.
-        }
-    }
+    public static IReadOnlyList<IReadOnlyList<ReportField>> ReportsIn(string text) => ReportsIn(text, FieldOf);
 
-    private static List<IReadOnlyList<ReportField>> Read(string text)
+    /// <summary>Reads a line as a field; the tests pass a reader that times out.</summary>
+    internal static Match FieldOf(string line) => FieldLine().Match(line);
+
+    internal static IReadOnlyList<IReadOnlyList<ReportField>> ReportsIn(string text, Func<string, Match> fieldOf)
     {
         var reports = new List<IReadOnlyList<ReportField>>();
         List<(string Name, List<string> Lines)>? report = null;
@@ -54,7 +47,16 @@ public static partial class ReturnFormat
                 continue;
             }
 
-            var field = FieldLine().Match(line);
+            Match field;
+            try
+            {
+                field = fieldOf(line);
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                field = Match.Empty; // A line too tangled to check in time is plain text; the rest is still read.
+            }
+
             if (field.Success && field.Groups["name"].Value == "AGENT")
             {
                 End();
