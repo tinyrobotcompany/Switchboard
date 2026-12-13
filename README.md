@@ -28,6 +28,10 @@ Codex sessions, and the points where they wait for you. It runs on your own Mac 
   page. Switching away keeps it running; "End agent" ends it.
 - **Continue any session here:** a session running elsewhere shows its details (formatted), and "Continue in
   terminal" resumes it in a terminal of Switchboard's own.
+- **Secrets stay hidden:** API keys (OpenAI, Anthropic, GitHub, AWS, Azure), tokens, private keys and
+  `password=` / `secret:` values in what agents wrote show as `[hidden]` in every card, line and detail. The server
+  hides them before the text reaches the browser; the logs are never changed, and the live terminal shows the
+  agent's own screen as it is.
 
 > **Status:** watch and control slices built; Simon's acceptance runs are under way. Next: older sessions on
 > demand ([#72](https://github.com/tinyrobotcompany/Switchboard/issues/72)), session detail with the recent

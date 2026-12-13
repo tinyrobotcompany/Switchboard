@@ -32,6 +32,9 @@ public sealed class Session : Activity
 
     /// <summary>The session's own last messages, oldest first; a sub-agent's are not part of it.</summary>
     public IReadOnlyList<RecentMessage> RecentMessages => recentMessages.AsReadOnly();
+
+    /// <summary>The recent conversation as the browser is shown it, with secrets hidden (issue #108).</summary>
+    public IReadOnlyList<RecentMessage> ShownMessages() => [.. recentMessages.Select(Shown.Of)];
     public Diagnostics Diagnostics { get; } = new();
 
     public TokenUsage TotalTokens => agents.Aggregate(Tokens, (sum, agent) => sum.Add(agent.Tokens));
@@ -212,9 +215,9 @@ public sealed class Session : Activity
     }
 
     public SessionSnapshot ToSnapshot() => new(
-        Id, Kind, Title, ProjectDirectory, WorktreePath, GitBranch, Model, StartedAt, LastActivityAt, Tokens,
-        TotalTokens, CurrentTool, LastMessage, Waiting, NeedsAttention,
-        [.. agents.Select(a => a.ToSnapshot())], [.. reports], [.. pullRequests],
-        new DiagnosticsSnapshot(Diagnostics.Ignored, Diagnostics.Unrecognised, Diagnostics.RecentUnrecognised),
-        ScreenActivity);
+        Id, Kind, SecretMask.Hide(Title), ProjectDirectory, WorktreePath, GitBranch, Model, StartedAt, LastActivityAt, Tokens,
+        TotalTokens, Shown.Of(CurrentTool), Shown.Of(LastMessage), Shown.Of(Waiting), NeedsAttention,
+        [.. agents.Select(a => a.ToSnapshot())], [.. reports.Select(Shown.Of)], [.. pullRequests],
+        new DiagnosticsSnapshot(Diagnostics.Ignored, Diagnostics.Unrecognised, [.. Diagnostics.RecentUnrecognised.Select(Shown.Of)]),
+        SecretMask.Hide(ScreenActivity));
 }

@@ -64,7 +64,7 @@ public sealed class SubAgent : Activity
     }
 
     internal SubAgentSnapshot ToSnapshot() => new(
-        Id, Description, AgentType, Model, ParentAgentId, WorkflowRunId, WorkflowPhase, WorkflowName, ProjectDirectory, WorktreePath,
-        GitBranch,
-        StartedAt, LastActivityAt, Tokens, CurrentTool, LastMessage, Attention, Finished);
+        Id, Shown.Text(Description), AgentType, Model, ParentAgentId, WorkflowRunId, WorkflowPhase, WorkflowName, ProjectDirectory,
+        WorktreePath, GitBranch, StartedAt, LastActivityAt, Tokens, Shown.Of(CurrentTool), Shown.Of(LastMessage), Shown.Of(Attention),
+        Finished);
 }

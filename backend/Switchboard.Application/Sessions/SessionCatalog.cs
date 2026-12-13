@@ -106,7 +106,7 @@ public sealed class SessionCatalog : ISessionEventSink
     {
         lock (gate)
         {
-            return sessions.TryGetValue(sessionId, out var entry) ? [.. entry.Session.RecentMessages] : null;
+            return sessions.TryGetValue(sessionId, out var entry) ? [.. entry.Session.ShownMessages()] : null;
         }
     }
 
