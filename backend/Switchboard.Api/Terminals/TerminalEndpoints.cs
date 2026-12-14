@@ -40,7 +40,8 @@ public static class TerminalEndpoints
             TypedResults.Json(new { folders = ProjectFolder.Completions(options.Value.HomeDirectory, path ?? "") }, SessionContract.JsonOptions));
         app.MapPost("/api/terminals", StartAsync);
         app.MapDelete("/api/terminals/{id}", StopAsync);
-        app.Map("/api/terminals/{id}/socket", (HttpContext context, string id, ITerminalHost terminals) => TerminalSocket.RunAsync(context, id, terminals));
+        app.MapPost("/api/terminals/{id}/shells/{taskId}/stop", StopShellAsync);
+        app.Map("/api/terminals/{id}/socket", (HttpContext context, string id, ITerminalHost terminals, TerminalInputGate input) => TerminalSocket.RunAsync(context, id, terminals, input));
     }
 
     private static async Task<IResult> StartAsync(
@@ -84,6 +85,19 @@ public static class TerminalEndpoints
         catch (Exception error) when (error is TerminalHostException or InvalidOperationException)
         {
             return Error(StatusCodes.Status500InternalServerError, $"The agent could not be started: {error.Message}");
+        }
+    }
+
+    private static async Task<IResult> StopShellAsync(string id, string taskId, BackgroundShellControl shells, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var reason = await shells.StopAsync(id, taskId, cancellationToken);
+            return reason is null ? TypedResults.StatusCode(StatusCodes.Status202Accepted) : Error(StatusCodes.Status409Conflict, reason);
+        }
+        catch (TerminalHostException)
+        {
+            return Error(StatusCodes.Status503ServiceUnavailable, "The terminal is unavailable. Check the shell before trying again.");
         }
     }
 

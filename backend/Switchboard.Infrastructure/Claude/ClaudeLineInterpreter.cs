@@ -114,6 +114,11 @@ internal sealed partial class ClaudeLineInterpreter(
         }
 
         NoteBackgroundStart(root);
+        // Finished foreground calls no longer need their command retained for a future background result.
+        foreach (var call in payloads.OfType<ToolCallFinished>())
+        {
+            State = State with { ShellCommands = State.ShellCommands?.Remove(call.ToolCallId) };
+        }
         NoteBackgroundEnd(texts);
 
         if (injected)
@@ -155,6 +160,12 @@ internal sealed partial class ClaudeLineInterpreter(
                 var name = block.GetProperty("name").GetString()!;
                 var input = block.TryGetProperty("input", out var value) ? value : default;
                 payloads.Add(new ToolCallStarted(block.GetProperty("id").GetString()!, name, ToolSummary.For(name, input)));
+                if (name is "Bash" or "PowerShell")
+                {
+                    var call = block.GetProperty("id").GetString()!;
+                    State = State with { ShellCommands = (State.ShellCommands ?? System.Collections.Immutable.ImmutableDictionary<string, string>.Empty)
+                        .SetItem(call, OptionalString(input, "command") ?? "Background shell") };
+                }
                 if (StopsTask(name, input) is { } stopped)
                 {
                     // Stopped by the agent, no notice will come: it ends once the stop succeeds (Codex review of #152).
@@ -261,7 +272,7 @@ internal sealed partial class ClaudeLineInterpreter(
         if (lineType == "system/turn_duration")
         {
             payloads.Add(new AttentionRaised(AttentionKind.Finished, null));
-            // Work left running in the background goes on after the turn: the agent still works until it hears back.
+            // A sub-agent wait goes on after the turn. Shells have their own lifecycle and never restart a turn.
             // Finished clears the running tools, so each is reported again, once per turn end.
             foreach (var (id, what) in State.Background ?? [])
             {
@@ -306,7 +317,20 @@ internal sealed partial class ClaudeLineInterpreter(
 
         if (OptionalString(result, "backgroundTaskId") is { } shell)
         {
-            Remember(shell, "waiting for a command it runs in the background");
+            var command = "Background shell";
+            if (root.TryGetProperty("message", out var message) && message.TryGetProperty("content", out var content)
+                && content.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var block in content.EnumerateArray())
+                {
+                    if (OptionalString(block, "tool_use_id") is { } call && State.ShellCommands?.GetValueOrDefault(call) is { } original)
+                    {
+                        command = original;
+                    }
+                }
+            }
+            State = State with { Shells = (State.Shells ?? []).Add(shell) };
+            payloads.Add(new BackgroundShellStarted(shell, command));
         }
         else if (IsTrue(result, "isAsync") && OptionalString(result, "agentId") is { } agent)
         {
@@ -345,6 +369,11 @@ internal sealed partial class ClaudeLineInterpreter(
     /// <summary>Its wait ends; only a wait reported at a turn's end is reported as ended (Codex review of #152).</summary>
     private void Forget(string id)
     {
+        if (State.Shells?.Contains(id) == true)
+        {
+            payloads.Add(new BackgroundShellFinished(id));
+            State = State with { Shells = State.Shells.Remove(id) };
+        }
         if (State.Announced?.Contains(id) == true)
         {
             payloads.Add(new ToolCallFinished(BackgroundCall(id), false));

@@ -60,5 +60,6 @@
       }
     ]
   },
-  "screenActivity": "Waiting for 1 dynamic workflow to finish"
+  "screenActivity": "Waiting for 1 dynamic workflow to finish",
+  "backgroundShells": []
 }

@@ -21,7 +21,7 @@ public static class TerminalSocket
 
     private static readonly TimeSpan CloseHandshake = TimeSpan.FromSeconds(2);
 
-    public static async Task RunAsync(HttpContext context, string id, ITerminalHost terminals)
+    public static async Task RunAsync(HttpContext context, string id, ITerminalHost terminals, TerminalInputGate inputGate)
     {
         if (!context.WebSockets.IsWebSocketRequest)
         {
@@ -42,7 +42,7 @@ public static class TerminalSocket
         await SendAsync(socket, sending, terminal.Screen, stopping.Token);
 
         var output = ForwardOutputAsync(socket, sending, terminal, stopping.Token);
-        var input = ForwardInputAsync(socket, sending, terminal, stopping.Token);
+        var input = ForwardInputAsync(socket, sending, terminal, inputGate, id, stopping.Token);
         if (await Task.WhenAny(output, input) == output)
         {
             // The terminal ended and the close was sent: give the browser a moment to answer it.
@@ -63,7 +63,7 @@ public static class TerminalSocket
         await CloseAsync(socket, sending, WebSocketCloseStatus.NormalClosure, "The terminal ended.", stopping);
     }
 
-    private static async Task ForwardInputAsync(WebSocket socket, SemaphoreSlim sending, ITerminalConnection terminal, CancellationToken stopping)
+    private static async Task ForwardInputAsync(WebSocket socket, SemaphoreSlim sending, ITerminalConnection terminal, TerminalInputGate inputGate, string id, CancellationToken stopping)
     {
         var buffer = new byte[16 * 1024];
         var message = new MemoryStream();
@@ -99,6 +99,13 @@ public static class TerminalSocket
 
             try
             {
+                using var inputLease = inputGate.TryEnter(id);
+                if (inputLease is null)
+                {
+                    await CloseAsync(socket, sending, WebSocketCloseStatus.PolicyViolation,
+                        "Input paused for shell control. Reload the page to reconnect before typing again.", stopping);
+                    return;
+                }
                 await (resize is var (columns, rows)
                     ? terminal.ResizeAsync(columns, rows, stopping)
                     : terminal.SendAsync(bytes, stopping));

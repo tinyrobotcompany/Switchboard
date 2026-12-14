@@ -3,7 +3,7 @@ import type { Attention, AttentionKind, SessionSnapshot } from './types'
 
 // What the overview shows (PRD UI-01, UI-02): sessions that need Simon first, the rest grouped by project.
 
-export type CardState = 'needsYou' | 'working' | 'finished' | 'idle'
+export type CardState = 'needsYou' | 'working' | 'background' | 'finished' | 'idle'
 
 export interface Card {
   id: string
@@ -105,15 +105,15 @@ export function cardFor(session: SessionSnapshot, now: Date): Card {
   // The screen of an agent Switchboard runs shows the work its log cannot, such as a workflow still running after the
   // turn ended (Simon, 2026-12-10; ADR-0008).
   const screenWork = session.screenActivity ?? null
+  const shellCount = session.backgroundShells?.length ?? 0
+  const foreground = screenWork || (session.attention?.kind !== 'finished' && (session.currentTool || midTurn))
   const state: CardState = waiting
     ? 'needsYou'
-    : screenWork
+    : foreground
       ? 'working'
-      : session.attention?.kind === 'finished'
-      ? 'finished' // Shown in its project, not in "Needs you" (Simon, 2026-12-04); never working, whatever tool was left.
-      : session.currentTool || midTurn
-        ? 'working'
-        : 'idle'
+      : shellCount > 0
+        ? 'background'
+        : session.attention?.kind === 'finished' ? 'finished' : 'idle'
   const detail = waiting?.detail ?? null
   // A tool still running in this turn says more than a spinner; one left over from a finished turn says nothing (Codex
   // review of #134), so the screen's line is shown instead.
@@ -126,7 +126,7 @@ export function cardFor(session: SessionSnapshot, now: Date): Card {
     state,
     stateLabel: waiting ? attentionLabels[waiting.kind] : plainLabels[state],
     attentionDetail: waiting?.who && detail ? `${waiting.who}: ${detail}` : detail,
-    activity: liveTool ? `${liveTool.name}: ${liveTool.summary}` : state === 'working' ? screenWork ?? 'Thinking…' : '—',
+    activity: state === 'background' ? `${shellCount} background ${shellCount === 1 ? 'shell' : 'shells'} · ready for your next instruction` : liveTool ? `${liveTool.name}: ${liveTool.summary}` : state === 'working' ? screenWork ?? 'Thinking…' : '—',
     lastMessage: session.lastMessage?.text ?? '',
     replied: session.lastMessage?.role === 'assistant',
     tokens: formatTokens(session.totalTokens.total),
@@ -136,7 +136,7 @@ export function cardFor(session: SessionSnapshot, now: Date): Card {
   }
 }
 
-const plainLabels: Record<CardState, string> = { needsYou: 'Needs you', working: 'Working', finished: 'Finished', idle: 'Idle' }
+const plainLabels: Record<CardState, string> = { needsYou: 'Needs you', working: 'Working', background: 'Background', finished: 'Finished', idle: 'Idle' }
 
 const mostRecentFirst = (a: Card, b: Card) => b.lastActivityAt - a.lastActivityAt
 
@@ -151,7 +151,7 @@ export function buildOverview(sessions: SessionSnapshot[], now: Date): Overview 
       continue
     }
 
-    if (card.lastActivityAt > 0 && now.getTime() - card.lastActivityAt > RecentMs) {
+    if (card.state !== 'background' && card.lastActivityAt > 0 && now.getTime() - card.lastActivityAt > RecentMs) {
       earlier.push(card) // Still waiting for Simon is never Earlier: it stays in Needs you.
       continue
     }
@@ -201,6 +201,7 @@ export interface Sidebar {
   /** It stopped (finished, interrupted or silent) and waits for his next message, read or not. */
   yourTurn: SidebarItem[]
   working: SidebarItem[]
+  background: SidebarItem[]
   /** Idle: nothing for over ten minutes, or never given a first message (Simon, 2026-12-10). */
   idle: SidebarItem[]
 }
@@ -215,7 +216,7 @@ const agentNames: Record<OwnedTerminal['agent'], string> = { claudeCode: 'Claude
 
 export function buildSidebar(overview: Overview, terminals: OwnedTerminal[], seen: Seen, now: Date): Sidebar {
   const cards = new Map([...overview.needsYou, ...overview.groups.flatMap((g) => g.sessions), ...overview.earlier].map((c) => [c.id, c]))
-  const sidebar: Sidebar = { needsYou: [], yourTurn: [], working: [], idle: [] }
+  const sidebar: Sidebar = { needsYou: [], yourTurn: [], working: [], background: [], idle: [] }
   for (const terminal of terminals) {
     const card = terminal.sessionId ? cards.get(terminal.sessionId) : undefined
     if (!card) {
@@ -228,10 +229,10 @@ export function buildSidebar(overview: Overview, terminals: OwnedTerminal[], see
     // Stopped: its turn finished or was interrupted (both finished), or went silent (idle after a first message).
     const stopped = card.state === 'finished' || (card.state === 'idle' && card.lastMessage !== '')
     const recent = card.lastActivityAt > 0 && now.getTime() - card.lastActivityAt <= YourTurnMs
-    const section = card.state === 'needsYou' ? 'needsYou' : card.state === 'working' ? 'working'
+    const section = card.state === 'needsYou' ? 'needsYou' : card.state === 'working' ? 'working' : card.state === 'background' ? 'background'
       : stopped && recent ? 'yourTurn' : 'idle'
     const label = section === 'needsYou' ? card.attentionDetail ?? card.stateLabel
-      : section === 'working' ? card.activity
+      : section === 'working' || section === 'background' ? card.activity
         : reply || card.stateLabel
     sidebar[section].push({ id: card.id, name: card.project, agent: card.agent, label, age: card.age, state: card.state, unread: section === 'yourTurn' && unread, terminalId: terminal.id })
   }

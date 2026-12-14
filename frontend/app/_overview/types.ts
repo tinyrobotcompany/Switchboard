@@ -48,7 +48,10 @@ export interface Report {
   partial: boolean
 }
 
+export interface BackgroundShell { id: string; command: string }
+
 export interface SessionSnapshot {
+  backgroundShells?: BackgroundShell[]
   id: string
   kind: 'claudeCode' | 'codex'
   title: string | null
