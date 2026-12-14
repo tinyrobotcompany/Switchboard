@@ -17,7 +17,11 @@ public sealed record ReportField(string Name, string Value)
 }
 
 /// <summary>A return-format report. <see cref="AgentId"/> is null when the main session wrote it.</summary>
-public sealed record Report(string? AgentId, DateTimeOffset? Timestamp, IReadOnlyList<ReportField> Fields);
+public sealed record Report(string? AgentId, DateTimeOffset? Timestamp, IReadOnlyList<ReportField> Fields)
+{
+    /// <summary>The report lacks some of the return format's fields (issue #33); what it has is kept as written.</summary>
+    public bool Partial => ReturnFormat.IsPartial(Fields);
+}
 
 public sealed record PullRequest(int Number, string Url)
 {

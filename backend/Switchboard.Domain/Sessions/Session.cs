@@ -98,13 +98,22 @@ public sealed class Session : Activity
 
                 return;
             case ReportReceived report:
-                reports.Add(new Report(e.AgentId, e.Timestamp, report.Fields));
+                Keep(new Report(e.AgentId, e.Timestamp, report.Fields));
                 if (e.AgentId is not null)
                 {
                     AgentFor(e.AgentId).Touch(e.Timestamp);
                 }
 
                 return;
+        }
+
+        if (e.Payload is MessageAdded { Role: MessageRole.Assistant } written)
+        {
+            // An agent's return-format report, as it wrote it (issue #33).
+            foreach (var fields in ReturnFormat.ReportsIn(written.Text))
+            {
+                Keep(new Report(e.AgentId, e.Timestamp, fields));
+            }
         }
 
         if (e.AgentId is null)
@@ -123,6 +132,23 @@ public sealed class Session : Activity
         else
         {
             ApplyToAgent(AgentFor(e.AgentId), e);
+        }
+    }
+
+    /// <summary>
+    /// Keeps a report once: the same report quoted again, as the AiC shows an agent's report, is not another. It is the
+    /// agent's, even when the AiC's copy was read first, as the main log is read before the sub-agents' logs.
+    /// </summary>
+    private void Keep(Report report)
+    {
+        var same = reports.FindIndex(kept => kept.Fields.SequenceEqual(report.Fields));
+        if (same < 0)
+        {
+            reports.Add(report);
+        }
+        else if (reports[same].AgentId is null && report.AgentId is not null)
+        {
+            reports[same] = report;
         }
     }
 
