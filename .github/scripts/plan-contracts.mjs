@@ -20,6 +20,11 @@ export function planProblems(plan, workflow, files) {
     if (step.status === 'notApplicable' && (!step.notApplicableReason || !step.decidedBy)) problems.push(`${step.id} needs a reason`);
     if (step.status !== 'notApplicable' && step.notApplicableReason !== null) problems.push(`${step.id} has a reason but is not "not applicable"`);
   }
+  // WF-02: steps start in order, so the steps not started yet are the last ones. A change approved
+  // in A7 may reopen an earlier step while later ones stay done, so only this much is checked.
+  const firstNotStarted = plan.steps.find((s) => s.status === 'notStarted');
+  const startedAfter = firstNotStarted && plan.steps.slice(plan.steps.indexOf(firstNotStarted) + 1).find((s) => ['working', 'waitingForSimon', 'done'].includes(s.status));
+  if (startedAfter) problems.push(`${startedAfter.id} has started, but the earlier step ${firstNotStarted.id} has not`);
   for (const id of twice(plan.questions.map((q) => q.id))) problems.push(`question ${id} appears twice`);
   const base = new Set(workflow.questions.map((q) => q.id));
   for (const q of plan.questions) {
@@ -38,9 +43,18 @@ export function planProblems(plan, workflow, files) {
   for (const id of twice(plan.outputs.map((o) => o.id))) problems.push(`output ${id} appears twice`);
   for (const output of plan.outputs) if (!files.includes(output.file)) problems.push(`output file ${output.file} is missing`);
   const waiting = plan.waitingFor;
+  for (const step of plan.steps) {
+    if (step.status !== 'waitingForSimon' || step.id === waiting?.step) continue;
+    problems.push(waiting ? `${step.id} is waitingForSimon, but the plan waits for ${waiting.step}` : `${step.id} is waitingForSimon, but the plan waits for nothing`);
+  }
   if (waiting) {
     const step = plan.steps.find((s) => s.id === waiting.step);
     if (step?.status !== 'waitingForSimon') problems.push(`${waiting.step} must be waitingForSimon`);
+    if (waiting.kind === 'answers') {
+      if (waiting.step !== 'S3' && waiting.step !== 'S4') problems.push('answers are only waited for in S3 or S4');
+      else if (!plan.questions.some((q) => q.step === waiting.step && (q.status === 'open' || q.status === 'later'))) problems.push(`waiting for answers in ${waiting.step}, but it has no open question`);
+    }
+    if (waiting.kind === 'followUpsDone' && waiting.step !== 'S4') problems.push('the end of the follow-up questions is only waited for in S4');
     if (waiting.kind === 'approval') {
       const closes = workflow.steps.find((s) => s.id === waiting.step)?.approval;
       if (closes !== waiting.approval) problems.push(`${waiting.approval} does not close ${waiting.step}`);
@@ -59,14 +73,16 @@ export function replyProblems(reply, plan) {
     const question = plan.questions.find((q) => q.id === reply.target);
     if (!question) return [`there is no question ${reply.target}`];
     if (question.status === 'answered' || question.status === 'notApplicable') return [`${reply.target} is already answered`];
+    if (reply.kind === 'later' && question.status === 'later') return [`${reply.target} is already left for later`];
     if (waiting?.kind !== 'answers' || waiting.step !== question.step) return [`the plan is not waiting for an answer to ${reply.target}`];
     return [];
   }
-  if (reply.kind === 'followUpsDone') return waiting?.kind === 'followUpsDone' ? [] : ['the plan is not waiting for the follow-up questions to end'];
+  if (reply.kind === 'followUpsDone') return waiting?.kind === 'followUpsDone' && reply.target === waiting.step ? [] : ['the plan is not waiting for the follow-up questions to end'];
   if (waiting?.kind !== 'approval' || waiting.approval !== reply.target) return [`the plan is not waiting for ${reply.target}`];
   if (reply.part) {
     const output = plan.outputs.find((o) => o.id === reply.part.output);
     if (!output) return [`there is no output ${reply.part.output}`];
+    if (!waiting.outputs.includes(reply.part.output)) return [`${reply.target} is not for output ${reply.part.output}`];
     if (!output.parts.some((p) => p.id === reply.part.id)) return [`there is no part ${reply.part.id} in ${output.id}`];
   }
   return [];
@@ -78,19 +94,4 @@ export function replyFileName(reply, suffix) {
   if (ONCE.has(reply.kind)) return `${reply.target}-r${reply.revision}.json`;
   if (!/^[0-9a-f]{8}$/.test(suffix ?? '')) throw new Error('a comment needs a random suffix of 8 hex digits');
   return `comment-${reply.at.replace(/\D/g, '')}-${suffix}.json`;
-}
-
-/** Problems with a board copy, for the plan it belongs to. */
-export function boardProblems(board, plan) {
-  if (board.planId !== plan.id) return ['the board copy is for another plan'];
-  const problems = [];
-  const numbers = board.issues.map((i) => i.number);
-  for (const n of twice(numbers)) problems.push(`issue #${n} appears twice`);
-  const gates = new Set(board.gates.map((g) => g.id));
-  for (const issue of board.issues) {
-    for (const n of issue.blockedBy) if (!numbers.includes(n)) problems.push(`#${issue.number} is blocked by unknown issue #${n}`);
-    if (issue.parent !== null && !numbers.includes(issue.parent)) problems.push(`#${issue.number} has unknown parent #${issue.parent}`);
-    if (issue.gate !== null && !gates.has(issue.gate)) problems.push(`#${issue.number} has unknown gate ${issue.gate}`);
-  }
-  return problems;
 }

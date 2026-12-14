@@ -7,11 +7,11 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validate } from './json-schema-lite.mjs';
-import { LIMITS, planProblems, replyFileName, replyProblems, boardProblems, workflowFileName } from './plan-contracts.mjs';
+import { LIMITS, planProblems, replyFileName, replyProblems, workflowFileName } from './plan-contracts.mjs';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const read = (file) => JSON.parse(readFileSync(path.join(repo, file), 'utf8'));
-const schema = { plan: read('docs/contracts/plan-state.schema.json'), reply: read('docs/contracts/plan-reply.schema.json'), board: read('docs/contracts/board-copy.schema.json') };
+const schema = { plan: read('docs/contracts/plan-state.schema.json'), reply: read('docs/contracts/plan-reply.schema.json') };
 const fixtures = path.join(repo, 'test/fixtures/plan');
 const workflow = read('test/fixtures/plan/workflows/standard-1.json');
 const goodPlans = readdirSync(path.join(fixtures, 'good'));
@@ -31,8 +31,8 @@ test('the fixture copy of the workflow is the one in docs/plan/PRD.md, word for 
     rows('### 5.2 Base questions', 'Changing the base questions').map(([id, group, text]) => [id, group, clean(text)]));
 });
 
-test('there are good fixtures for a plan answering questions, one waiting for an approval, and one building', () => {
-  assert.deepEqual(goodPlans.sort(), ['plant-care-a2', 'plant-care-s3', 'switchboard-build']);
+test('there are good fixtures for a plan answering questions and one waiting for an approval', () => {
+  assert.deepEqual(goodPlans.sort(), ['plant-care-a2', 'plant-care-s3']);
 });
 
 for (const name of goodPlans) {
@@ -43,12 +43,6 @@ for (const name of goodPlans) {
     assert.deepEqual(planProblems(plan, workflow, readdirSync(folder)), []);
     assert.ok(statSync(path.join(folder, 'plan.json')).size <= LIMITS.planFile);
     for (const output of plan.outputs) assert.ok(statSync(path.join(folder, output.file)).size <= LIMITS.outputFile);
-    if (existsSync(path.join(folder, 'board.json'))) {
-      const board = JSON.parse(readFileSync(path.join(folder, 'board.json'), 'utf8'));
-      assert.deepEqual(validate(schema.board, board), []);
-      assert.deepEqual(boardProblems(board, plan), []);
-      assert.ok(statSync(path.join(folder, 'board.json')).size <= LIMITS.boardFile);
-    }
     const replies = path.join(folder, 'replies');
     for (const file of existsSync(replies) ? readdirSync(replies).filter((f) => f.endsWith('.json')) : []) {
       const reply = JSON.parse(readFileSync(path.join(replies, file), 'utf8'));
@@ -74,7 +68,6 @@ const badFiles = {
   'plan-output-outside-folder.json': [schema.plan, '/outputs/0/file: must match'],
   'plan-approval-without-outputs.json': [schema.plan, 'must match exactly one'],
   'reply-changes-without-comment.json': [schema.reply, 'must match exactly one'],
-  'board-script-link.json': [schema.board, '/issues/0/url: must match'],
 };
 
 test('every bad fixture is refused by its schema, for the expected reason', () => {
@@ -157,6 +150,51 @@ test('replies: an open question is answered only while the plan waits for answer
   assert.notDeepEqual(kindFor('answer', 'A2'), [], 'an answer cannot target an approval');
 });
 
+test('plan rules: no step has started while an earlier one has not (WF-02), though an approved change may reopen a step', () => {
+  const plan = loadPlan('plant-care-a2');
+  const files = readdirSync(planFolder('plant-care-a2'));
+  const broken = (change) => { const p = clone(plan); change(p); return planProblems(p, workflow, files); };
+  const step = (p, id) => p.steps.find((st) => st.id === id);
+  assert.ok(broken((p) => { step(p, 'S8').status = 'working'; }).some((e) => e.includes('S8 has started, but the earlier step S7 has not')));
+  assert.deepEqual(broken((p) => { for (const id of ['S7', 'S8', 'S9', 'S10']) step(p, id).status = 'done'; }), [], 'A7 may send a change back to S6 while later steps stay done');
+  assert.ok(!broken((p) => { Object.assign(step(p, 'S12'), { status: 'notApplicable', notApplicableReason: 'No feedback round', decidedBy: 'simon' }); }).some((e) => e.includes('has started')), 'a later step may be marked not applicable ahead of time');
+});
+
+test('plan rules: what the plan waits for belongs to the right step', () => {
+  const s3 = loadPlan('plant-care-s3');
+  const files = readdirSync(planFolder('plant-care-s3'));
+  const waitingIn = (step, waitingFor, change = () => {}) => {
+    const p = clone(s3);
+    for (const st of p.steps) if (st.status === 'waitingForSimon') st.status = 'working';
+    p.steps.find((st) => st.id === step).status = 'waitingForSimon';
+    p.waitingFor = waitingFor;
+    change(p);
+    return planProblems(p, workflow, files);
+  };
+  assert.ok(waitingIn('S6', { kind: 'answers', step: 'S6', approval: null, outputs: [] }).some((e) => e.includes('answers are only waited for in S3 or S4')));
+  assert.ok(waitingIn('S6', { kind: 'followUpsDone', step: 'S6', approval: null, outputs: [] }).some((e) => e.includes('the end of the follow-up questions is only waited for in S4')));
+  assert.ok(waitingIn('S4', { kind: 'answers', step: 'S4', approval: null, outputs: [] }).some((e) => e.includes('waiting for answers in S4, but it has no open question')));
+  assert.ok(waitingIn('S3', s3.waitingFor, (p) => { p.steps.find((st) => st.id === 'S5').status = 'waitingForSimon'; }).some((e) => e.includes('S5 is waitingForSimon, but the plan waits for S3')));
+  assert.ok(waitingIn('S3', null, () => {}).some((e) => e.includes('S3 is waitingForSimon, but the plan waits for nothing')));
+});
+
+test('replies: each kind acts only on the step, question or output the plan waits for', () => {
+  const s3 = loadPlan('plant-care-s3');
+  const a2 = loadPlan('plant-care-a2');
+  const reply = (plan, fields) => ({ schemaVersion: 1, planId: plan.id, revision: plan.revision, at: '2026-12-14T10:00:00Z', source: 'tab', text: null, part: null, ...fields });
+  const open = s3.questions.find((q) => q.status === 'open').id;
+  const leftForLater = { ...clone(s3) };
+  leftForLater.questions.find((q) => q.id === open).status = 'later';
+  Object.assign(leftForLater.questions.find((q) => q.id === open), { answer: '', answeredAt: '2026-12-14T09:59:00Z', source: 'tab' });
+  assert.ok(replyProblems(reply(leftForLater, { kind: 'later', target: open }), leftForLater).some((e) => e.includes(`${open} is already left for later`)));
+  assert.deepEqual(replyProblems(reply(leftForLater, { kind: 'answer', target: open, text: 'iPhone only' }), leftForLater), []);
+  const waitingFollowUps = { ...clone(s3), waitingFor: { kind: 'followUpsDone', step: 'S4', approval: null, outputs: [] } };
+  assert.ok(replyProblems(reply(waitingFollowUps, { kind: 'followUpsDone', target: 'S3' }), waitingFollowUps).some((e) => e.includes('the plan is not waiting for the follow-up questions to end')));
+  const twoOutputs = clone(a2);
+  twoOutputs.outputs.push({ ...clone(twoOutputs.outputs[0]), id: 'other', file: 'prd.md' });
+  assert.ok(replyProblems(reply(twoOutputs, { kind: 'comment', target: 'A2', text: 'x', part: { output: 'other', id: twoOutputs.outputs[0].parts[0].id } }), twoOutputs).some((e) => e.includes('A2 is not for output other')));
+});
+
 test('a reply that acts has one fixed file name per target and revision, so a second one cannot be created', () => {
   const base = { schemaVersion: 1, planId: 'p', revision: 12, at: '2026-12-14T10:42:05.120Z', source: 'tab', text: null, part: null };
   assert.equal(replyFileName({ ...base, kind: 'approve', target: 'A2' }), 'A2-r12.json');
@@ -165,15 +203,4 @@ test('a reply that acts has one fixed file name per target and revision, so a se
   assert.equal(replyFileName({ ...base, kind: 'comment', target: 'A2', text: 'x' }, '0a1b2c3d'), 'comment-20261214104205120-0a1b2c3d.json');
   assert.throws(() => replyFileName({ ...base, kind: 'comment', target: 'A2', text: 'x' }), /comment needs a random suffix/);
   assert.throws(() => replyFileName({ ...base, kind: 'comment', target: 'A2', text: 'x' }, '../x'), /comment needs a random suffix/);
-});
-
-test('board rules: it belongs to its plan, and issues it links to exist', () => {
-  const plan = loadPlan('switchboard-build');
-  const board = JSON.parse(readFileSync(path.join(planFolder('switchboard-build'), 'board.json'), 'utf8'));
-  const broken = (change) => { const b = clone(board); change(b); return boardProblems(b, plan); };
-  assert.ok(broken((b) => { b.planId = 'other'; }).some((e) => e.includes('another plan')));
-  assert.ok(broken((b) => { b.issues[1].blockedBy = [9999]; }).some((e) => e.includes('blocked by unknown issue #9999')));
-  assert.ok(broken((b) => { b.issues[1].parent = 9999; }).some((e) => e.includes('unknown parent #9999')));
-  assert.ok(broken((b) => { b.issues[1].gate = 'PL9'; }).some((e) => e.includes('unknown gate PL9')));
-  assert.ok(broken((b) => { b.issues.push(clone(b.issues[0])); }).some((e) => e.includes('appears twice')));
 });
