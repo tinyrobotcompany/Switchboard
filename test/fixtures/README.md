@@ -46,3 +46,19 @@ node .github/scripts/sanitise-fixtures.mjs --home "$HOME" \
 
 See `docs/spike/session-formats.md`, "Still unverified": interactive permission prompts and the
 `Notification` hook, a Claude **workflow run**, and Codex sub-agents.
+
+## Plan files (`plan/`)
+
+Hand-made, not captured: Plan's file contracts (`docs/contracts/plan-state.md`, `board-copy.md`,
+SWB-085) are tested against these. Paths use `/Users/example/demo-project` and owners use `example`.
+
+| Fixture | What it shows |
+|---|---|
+| `workflows/standard-1.json` | A copy of `plan/workflow.json` v1 from `tinyrobotcompany/custom-skills`, as kept under `<state>/plans/_workflows/` (ADR-0014). A test checks it against `docs/plan/PRD.md` §5 word for word |
+| `good/plant-care-s3/` | A new plan answering its base questions in S3 (mockup screen 2), with one answer from the Plan tab in `replies/` |
+| `good/plant-care-a2/` | The same plan waiting for approval A2 of its PRD (`prd.md`, mockup screen 3), with an approval and a comment on one part in `replies/` |
+| `hostile/` | Valid files full of HTML, `javascript:` links and control characters, which every reader must show as text |
+| `bad/` | One file per reason a file is refused; the test names each reason |
+
+Secret masking is tested where it is implemented, with keys built at run time, so no file here holds
+anything a secret scanner would flag.
