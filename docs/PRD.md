@@ -7,6 +7,7 @@
 | Backlog | [Switchboard project](https://github.com/orgs/tinyrobotcompany/projects/2) (IDs `SWB-NNN`) |
 | Decisions | [`docs/adr/`](adr/) |
 | UI mockups | [Switchboard UI mockups](https://claude.ai/artifact/5BJQYtUU7LejS23EdAHGrD) (SWB-012; private until shared, approval in SWB-020) |
+| Features | [Plan](plan/PRD.md): from idea to agent-ready plan, and the agents working on it |
 
 ## 1. Problem
 
