@@ -159,3 +159,8 @@ public sealed record ScreenRead(string? Question, string? Activity, AttentionKin
 {
     public AttentionKind Kind { get; } = Guard.Defined(Kind, nameof(Kind));
 }
+
+/// <summary>A shell continues independently of the agent's foreground turn.</summary>
+public sealed record BackgroundShellStarted(string Id, string Command) : EventPayload;
+public sealed record BackgroundShellFinished(string Id) : EventPayload;
+public sealed record BackgroundShell(string Id, string Command);

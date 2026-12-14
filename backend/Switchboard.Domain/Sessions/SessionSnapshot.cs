@@ -21,7 +21,8 @@ public sealed record SessionSnapshot(
     IReadOnlyList<Report> Reports,
     IReadOnlyList<PullRequest> PullRequests,
     DiagnosticsSnapshot Diagnostics,
-    string? ScreenActivity);
+    string? ScreenActivity,
+    IReadOnlyList<BackgroundShell>? BackgroundShells = null);
 
 public sealed record SubAgentSnapshot(
     string Id,

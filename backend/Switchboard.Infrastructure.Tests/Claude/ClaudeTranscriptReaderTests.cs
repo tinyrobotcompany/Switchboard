@@ -388,8 +388,7 @@ public sealed class ClaudeTranscriptReaderTests
         Assert.Contains(payloads, p => p is UnrecognisedLine { Reason: "unknown assistant content block 'new_block'" });
     }
 
-    // A turn that ends with work left in the background still works (Simon, 2026-12-12: "CI is still running" and
-    // "2 shells still running" were shown as Your turn).
+    // Shells survive independently of turns (Simon, 2026-12-14); sub-agent waits still describe agent work.
 
     private const string Background = "Background";
 
@@ -408,16 +407,29 @@ public sealed class ClaudeTranscriptReaderTests
     private const string TurnEnd = "{\"type\":\"system\",\"subtype\":\"turn_duration\",\"durationMs\":1200}";
 
     [Fact]
-    public void A_turn_that_ends_with_a_background_shell_running_still_works_until_it_finishes()
+    public void A_finished_agent_with_a_background_shell_still_waits_for_instructions()
+    {
+        var session = new Session(Id);
+        foreach (var line in new[] { BackgroundShell("t1", "b1"), TurnEnd })
+        {
+            foreach (var e in reader.Read(line)) session.Apply(e);
+        }
+
+        Assert.Equal(AttentionKind.Finished, session.Attention?.Kind);
+        Assert.Null(session.CurrentTool);
+    }
+
+    [Fact]
+    public void A_turn_that_ends_with_a_background_shell_keeps_its_finished_state()
     {
         Payloads(BackgroundShell("t1", "bjz6f6tf5"));
 
         var ended = Payloads(TurnEnd);
         Assert.Equal(
-            [new AttentionRaised(AttentionKind.Finished, null), new ToolCallStarted("background:bjz6f6tf5", Background, "waiting for a command it runs in the background")],
+            [new AttentionRaised(AttentionKind.Finished, null)],
             ended);
 
-        Assert.Contains(new ToolCallFinished("background:bjz6f6tf5", false), Payloads(Notification("bjz6f6tf5")));
+        Assert.Contains(new BackgroundShellFinished("bjz6f6tf5"), Payloads(Notification("bjz6f6tf5")));
     }
 
     [Fact]
@@ -492,9 +504,9 @@ public sealed class ClaudeTranscriptReaderTests
         Payloads(TurnEnd);
 
         Payloads(Assistant("m1", "[{\"type\":\"tool_use\",\"id\":\"t3\",\"name\":\"TaskStop\",\"input\":{\"task_id\":\"b1\"}}]"));
-        Assert.Contains(new ToolCallFinished("background:b1", false), Payloads(Stopped("t3")));
+        Assert.Contains(new BackgroundShellFinished("b1"), Payloads(Stopped("t3")));
         Payloads(Assistant("m2", "[{\"type\":\"tool_use\",\"id\":\"t4\",\"name\":\"KillShell\",\"input\":{\"shell_id\":\"b2\"}}]"));
-        Assert.Contains(new ToolCallFinished("background:b2", false), Payloads(Stopped("t4")));
+        Assert.Contains(new BackgroundShellFinished("b2"), Payloads(Stopped("t4")));
     }
 
     [Fact]
@@ -517,7 +529,7 @@ public sealed class ClaudeTranscriptReaderTests
 
         var noticed = Payloads(Notification("b1"));
 
-        Assert.Single(noticed.OfType<ToolCallFinished>(), c => c.ToolCallId == "background:b1");
+        Assert.Single(noticed.OfType<BackgroundShellFinished>(), c => c.Id == "b1");
         Assert.Equal([new AttentionRaised(AttentionKind.Finished, null)], Payloads(TurnEnd));
     }
 
@@ -531,19 +543,18 @@ public sealed class ClaudeTranscriptReaderTests
         Payloads(TurnEnd);
         Payloads(Assistant("m1", "[{\"type\":\"tool_use\",\"id\":\"t3\",\"name\":\"TaskStop\",\"input\":{\"task_id\":\"b1\"}}]"));
 
-        Assert.DoesNotContain(new ToolCallFinished("background:b1", false), Payloads(Stopped("t3", failed: true)));
-        Assert.Contains(new ToolCallStarted("background:b1", Background, "waiting for a command it runs in the background"), Payloads(TurnEnd));
+        Assert.DoesNotContain(new BackgroundShellFinished("b1"), Payloads(Stopped("t3", failed: true)));
+        Assert.Equal([new AttentionRaised(AttentionKind.Finished, null)], Payloads(TurnEnd));
+        Assert.Contains(new BackgroundShellFinished("b1"), Payloads(Notification("b1")));
     }
 
     [Fact]
     public void Two_shells_still_running_are_two_waits()
     {
-        Payloads(BackgroundShell("t1", "b1"));
-        Payloads(BackgroundShell("t2", "b2"));
-
-        var ended = Payloads(TurnEnd);
-
-        Assert.Equal(["background:b1", "background:b2"], ended.OfType<ToolCallStarted>().Select(c => c.ToolCallId).Order());
+        var first = Payloads(BackgroundShell("t1", "b1"));
+        var second = Payloads(BackgroundShell("t2", "b2"));
+        Assert.Contains(new BackgroundShellStarted("b1", "Background shell"), first);
+        Assert.Contains(new BackgroundShellStarted("b2", "Background shell"), second);
     }
 
     private static string User(string content, string fields = "") =>

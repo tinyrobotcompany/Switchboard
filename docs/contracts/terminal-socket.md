@@ -75,3 +75,14 @@ that is not a WebSocket upgrade gets 400.
 | 1011 Internal error, "The terminal did not accept the input." | tmux refused the keys or the resize, or the terminal ended while they were sent. The browser should not keep typing into this view. |
 
 Closing the socket closes only this view; the agent keeps running in tmux.
+
+## Stop one background shell
+
+`POST /api/terminals/{id}/shells/{taskId}/stop` uses the existing cookie and same-origin guards. It accepts no command
+or process ID from the caller. The task must be a known shell of that Switchboard-owned Claude session. `202` means
+Claude's native stop control was invoked, not that completion has been observed. The session stream removes the
+shell only after its task notification. `409` with `{ error }` means the terminal/task/state cannot safely be controlled;
+`503` means the terminal is unavailable. The UI shows the error and retains the shell.
+
+Control requires an empty input prompt and no pending question or foreground work. Browser input and resizes are rejected while the short control transaction owns the terminal; the socket closes with a visible reload instruction rather than replaying input into a changed dialog. Unexpected dialogs, unknown commands and changed task frames
+fail closed. Do not retry automatically: inspect the session first after an uncertain result.

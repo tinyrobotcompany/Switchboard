@@ -17,3 +17,4 @@ when Simon merges the pull request that adds it. Later changes supersede a recor
 | [0010](0010-plan-reaches-github-only-through-agents.md) | Plan reaches GitHub only through agents; Switchboard never contacts GitHub | Accepted |
 | [0011](0011-plan-state-file.md) | A plan state file joins the planner and the Plan tab | Accepted |
 | [0012](0012-plan-workflow-definition.md) | One workflow definition, in custom-skills, as JSON | Accepted |
+| [0013](0013-background-shells-and-individual-stop.md) | Background shells are tracked independently, with individual stop controls | Accepted |

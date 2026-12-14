@@ -312,3 +312,22 @@ test('a session waiting for permission still shows the tool it waits on', () => 
   expect(card).toMatchObject({ state: 'needsYou', activity: 'Bash: gh pr create' })
 })
 
+
+describe('background shells', () => {
+  const shells = [{ id: 'b1', command: 'npm run dev' }, { id: 'b2', command: 'sleep 600' }]
+  test('a finished agent with shells has its own Background section even after ten minutes', () => {
+    const s = session({ id: 's1', attention: { kind: 'finished', detail: null }, lastMessage: { role: 'assistant', text: 'Ready for your decision' }, lastActivityAt: '2026-12-04T10:00:00Z', backgroundShells: shells })
+    const card = cardFor(s, now)
+    expect(card.state).toBe('background')
+    expect(card.activity).toBe('2 background shells · ready for your next instruction')
+    const sidebar = buildSidebar(buildOverview([s], now), [{ id: 't1', sessionId: 's1', agent: 'claudeCode', projectDirectory: '/demo', startedAt: now.toISOString() }], {}, now)
+    expect(sidebar.background.map(item => item.id)).toEqual(['s1'])
+    expect(sidebar.working).toEqual([])
+    expect(sidebar.idle).toEqual([])
+  })
+  test('a question or foreground work takes priority over background shells', () => {
+    expect(cardFor(session({ id: 's1', backgroundShells: shells, needsAttention: true, attention: { kind: 'questionToSimon', detail: 'Proceed?' } }), now).state).toBe('needsYou')
+    expect(cardFor(session({ id: 's1', backgroundShells: shells, currentTool: { name: 'Bash', summary: 'git status' } }), now).state).toBe('working')
+    expect(cardFor(session({ id: 's1', backgroundShells: shells, screenActivity: 'Thinking…' }), now).state).toBe('working')
+  })
+})

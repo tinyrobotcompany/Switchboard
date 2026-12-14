@@ -109,3 +109,15 @@ Switchboard's own `Origin` (ADR-0004).
 time). A sub-agent's messages are not part of it. 404 for a session Switchboard does not show. The page reads it
 when a session's details open and again whenever that session changes; the event stream does not carry it, so it
 stays small.
+
+### Background shells
+
+`backgroundShells` is an additive snapshot array of `{ id, command }` for Claude's top-level background shells.
+Commands use the same secret masking as other displayed text. Missing arrays in older snapshots mean no known shells.
+`backgroundShellStarted` and `backgroundShellFinished` update this list without changing attention, foreground tools
+or the reply timestamp. Repeated starts replace the matching ID; completion of an unknown ID does nothing.
+Shells survive turn ends, questions and new instructions. Replaying a transcript rebuilds the list.
+
+The sidebar orders Needs you, Your turn, Background, Working and Idle. A question takes precedence over all work;
+foreground work takes precedence over Background. An agent with only background shells remains in Background
+regardless of its age. Its last reply is still available in Details.

@@ -48,6 +48,17 @@ public sealed class TerminalSocketTests : IDisposable
     }
 
     [Fact]
+    public async Task Input_during_shell_control_is_not_queued_into_a_changed_dialog()
+    {
+        using var socket = await ConnectAsync(FakeTerminalHost.KnownId);
+        await ReceiveTextAsync(socket);
+        using var control = await app.Input.EnterAsync(FakeTerminalHost.KnownId, CancellationToken.None);
+        await socket.SendAsync("next instruction"u8.ToArray(), WebSocketMessageType.Binary, true, CancellationToken.None);
+        Assert.Equal(WebSocketCloseStatus.PolicyViolation, await ReceiveCloseAsync(socket));
+        Assert.Empty(terminals.Terminal.Typed);
+    }
+
+    [Fact]
     public async Task A_resize_message_resizes_the_terminal()
     {
         using var socket = await ConnectAsync(FakeTerminalHost.KnownId);

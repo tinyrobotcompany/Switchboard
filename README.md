@@ -150,8 +150,8 @@ foreground on `http://127.0.0.1:4820`. Once the server is listening and has writ
 token to `~/.switchboard/token`, Chrome opens the start-up link, which signs the page in. The
 sidebar lists the overview, then only the agents running here (in Switchboard's own terminals), by what they
 need from you, read first from what each agent's screen shows (ADR-0008): Needs you (a question or an approval), Your turn (it stopped, finished or was interrupted, and waits
-for your next message; a dot marks a reply you have not opened yet), Working, and Idle (nothing for over ten minutes, or
-never given a first message). Opening an agent marks its reply as read, in this browser only. Each one shows its terminal
+for your next message; a dot marks a reply you have not opened yet), Background (its turn ended but shells still run), Working, and Idle (nothing for over ten minutes, or
+never given a first message). Opening an agent marks its reply as read, in this browser only. Its Shells tab lists each background command with a Stop button and confirmation. Stopping a shell keeps its agent open. A stop requires an empty terminal prompt and no pending question or foreground work; unsupported screens show an error. The shell stays listed until Claude confirms it ended. Questions and approvals always take priority over background work (ADR-0013). Each one shows its terminal
 live beside the sidebar, where you can type into it, with a Details tab, and it stays connected while you look at
 another. A Claude Code agent also has a Sub-agents tab: each sub-agent of the Agent tool and each agent of a workflow
 run, grouped by run with its workflow name and phase, says whether it needs you, works (with the tool it runs), is idle

@@ -26,7 +26,7 @@ export function SessionSidebar({ sidebar, current, beside = null, onBeside, over
 }) {
   // shrink-0: in a list longer than the panel, the column would otherwise squeeze each line and clip its second line.
   const row = 'relative flex w-full shrink-0 items-start gap-2 overflow-hidden rounded-lg px-2.5 text-left'
-  const empty = sections.every(({ need }) => sidebar[need].length === 0)
+  const empty = sections.every(({ need }) => (sidebar[need] ?? []).length === 0)
   // The line on screen is highlighted when chosen; a click anywhere else takes the highlight away, and the line shows its
   // section's colour again, while its terminal stays on screen (Simon, 2026-12-10).
   const [highlighted, setHighlighted] = useState(current)
@@ -119,7 +119,7 @@ export function SessionSidebar({ sidebar, current, beside = null, onBeside, over
           <h2 className={`m-0 mt-4 mb-1 px-2.5 text-[11px] font-bold uppercase tracking-[0.07em] ${colour}`}>
             {title} ({sidebar[need].length})
           </h2>
-          {sidebar[need].map((item) => line(item, need))}
+          {(sidebar[need] ?? []).map((item) => line(item, need))}
         </section>
       ))}
 
@@ -135,6 +135,7 @@ export function SessionSidebar({ sidebar, current, beside = null, onBeside, over
 const sections: { need: Need; title: string; colour: string }[] = [
   { need: 'needsYou', title: 'Needs you', colour: 'text-attn' },
   { need: 'yourTurn', title: 'Your turn', colour: 'text-ok' },
+  { need: 'background', title: 'Background', colour: 'text-muted' },
   { need: 'working', title: 'Working', colour: 'text-working' },
   { need: 'idle', title: 'Idle', colour: 'text-muted' },
 ]
@@ -144,15 +145,17 @@ const looks: Record<Need, string> = {
   needsYou: 'bg-attn-tint shadow-[inset_4px_0_0_var(--attn)] hover:bg-attn/20',
   yourTurn: 'bg-ok/10 shadow-[inset_4px_0_0_var(--ok)] hover:bg-ok/20',
   working: 'bg-working/15 shadow-[inset_4px_0_0_var(--working)] hover:bg-working/25',
+  background: 'bg-raised shadow-[inset_4px_0_0_var(--muted)] hover:bg-working/10',
   idle: 'hover:bg-raised',
 }
-const names: Record<Need, string> = { needsYou: 'font-bold text-text', yourTurn: 'font-semibold text-text', working: 'font-semibold text-text', idle: 'font-medium text-muted' }
-const wordColours: Record<Need, string> = { needsYou: 'font-semibold text-attn', yourTurn: 'font-semibold text-ok', working: '', idle: '' }
+const names: Record<Need, string> = { needsYou: 'font-bold text-text', yourTurn: 'font-semibold text-text', working: 'font-semibold text-text', background: 'font-semibold text-text', idle: 'font-medium text-muted' }
+const wordColours: Record<Need, string> = { needsYou: 'font-semibold text-attn', yourTurn: 'font-semibold text-ok', working: '', background: '', idle: '' }
 
 /** What each line needs from Simon, in words as well as colour (WCAG 1.4.1). */
 const needWords = (item: SidebarItem): Record<Need, string> => ({
   needsYou: `Needs you · ${item.age}`,
   yourTurn: `${item.unread ? 'New reply' : 'Your turn'} · ${item.age}`,
   working: 'Working',
+  background: 'Background',
   idle: `Idle · ${item.age}`,
 })

@@ -44,6 +44,8 @@ read-only) and applies one rule to Claude Code and Codex alike:
 - **Hooks or notifications from the agents:** Codex has none for its approvals, and they would not show background
   work either.
 
+Background shells are tracked independently of the foreground turn and controlled as described in [ADR-0013](0013-background-shells-and-individual-stop.md). A shell alone does not mean the agent is working.
+
 ## Consequences
 
 - Positive: one rule for both agents, based on what Simon himself sees; new kinds of approval are caught as long as

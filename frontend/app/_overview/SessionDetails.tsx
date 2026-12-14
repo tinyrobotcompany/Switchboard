@@ -6,6 +6,7 @@ import { Markdown } from './Markdown'
 import { ReportCards } from './ReportCards'
 import { loadMessages, type RecentMessage } from './messages'
 import type { Card } from './overview'
+import { BackgroundShells } from './BackgroundShells'
 import { SubAgents } from './SubAgents'
 import { resumeSession } from './terminals'
 import type { SessionSnapshot } from './types'
@@ -14,12 +15,13 @@ import type { SessionSnapshot } from './types'
  * A session's details (Simon's review, points 1 and 6): what it is doing or waiting for. One running elsewhere can be
  * continued in a terminal here, which runs `claude --resume` or `codex resume` in its start folder.
  */
-export function SessionDetails({ session, card, onStarted = () => {}, runningHere = false, now = new Date() }: {
+export function SessionDetails({ session, card, onStarted = () => {}, runningHere = false, terminalId, now = new Date() }: {
   session: SessionSnapshot
   card: Card
   onStarted?: (terminalId: string) => void
   /** It already runs in a terminal here, so there is nothing to continue. */
   runningHere?: boolean
+  terminalId?: string
   now?: Date
 }) {
   const [starting, setStarting] = useState(false)
@@ -123,6 +125,8 @@ export function SessionDetails({ session, card, onStarted = () => {}, runningHer
           <div className="font-mono text-[13px]">{card.activity}</div>
         </div>
       )}
+
+      {(session.backgroundShells?.length ?? 0) > 0 && <BackgroundShells shells={session.backgroundShells!} terminalId={runningHere ? terminalId : undefined} />}
 
       <ReportCards reports={session.reports ?? []} agents={session.agents} now={now} />
 

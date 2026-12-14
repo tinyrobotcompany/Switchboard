@@ -16,6 +16,7 @@ export function StateMark({ state }: { state: Card['state'] }) {
           <path d="M5 12.5l4.5 4.5L19 7.5" />
         </svg>
       )}
+      {state === 'background' && <span className="size-2.5 rounded-sm border-2 border-muted" />}
       {state === 'idle' && <span className="size-2 rounded-full bg-muted/60" />}
     </span>
   )
