@@ -50,8 +50,10 @@ test('placeholder-home paths use only generic fixture locations', () => {
 });
 
 test('identifiers are zeroed and account state is elided under every sensitive key', () => {
+  // A .jsonl file holds one document per line; a .json file is one document, however it is laid out.
   for (const file of files.filter((f) => /\.jsonl?$/.test(f))) {
-    readFileSync(file, 'utf8').trimEnd().split('\n').forEach((line, index) => {
+    const text = readFileSync(file, 'utf8').trimEnd();
+    (file.endsWith('.jsonl') ? text.split('\n') : [text]).forEach((line, index) => {
       assert.deepEqual(unzeroedIds(JSON.parse(line)), [], `${relative(file)}:${index + 1} has unzeroed identifiers`);
       assert.deepEqual(unelidedAccountState(JSON.parse(line)), [], `${relative(file)}:${index + 1} has account plan, credit or rate-limit state`);
     });

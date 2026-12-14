@@ -1,0 +1,740 @@
+{
+  "schemaVersion": 1,
+  "workflow": {
+    "name": "standard",
+    "version": 1,
+    "steps": [
+      {
+        "id": "S1",
+        "name": "Intake",
+        "does": "Simon gives the idea in a few sentences and names the target repository, new or existing",
+        "output": "Plan record: idea, repository, workflow version",
+        "exit": "Planner confirms it understood the idea in one paragraph",
+        "approval": null,
+        "repeats": false
+      },
+      {
+        "id": "S2",
+        "name": "Repository scan",
+        "does": "The planner reads the repository (IDEA-02). For a new repository, it records \"not applicable: new repository\"",
+        "output": "Scan notes: what exists, conventions found, answers to base questions the repository already gives",
+        "exit": "Automatic",
+        "approval": null,
+        "repeats": false
+      },
+      {
+        "id": "S3",
+        "name": "Base questions",
+        "does": "The planner asks every base question in §5.2, in order. Where S2 already answers one, it shows the answer and asks Simon to confirm",
+        "output": "Dated answers to all base questions",
+        "exit": "All base questions answered or explicitly marked \"not applicable\" by Simon",
+        "approval": null,
+        "repeats": false
+      },
+      {
+        "id": "S4",
+        "name": "Follow-up questions",
+        "does": "The planner asks questions specific to this project, raised by the idea and the answers to S3",
+        "output": "Dated answers. Non-blocking questions become `type:decision` issues",
+        "exit": "Simon says the questions are done",
+        "approval": null,
+        "repeats": false
+      },
+      {
+        "id": "S5",
+        "name": "Tech stack review",
+        "does": "The planner reads the standard stack from the global `AGENTS.md` §11 and reviews it against this project's answers, layer by layer (TCH). For each layer it proposes: keep the standard, change it (with the reason), or not applicable. It also flags any part of the standard that looks out of date",
+        "output": "Stack review: one table, one row per layer, with the proposal, the reason and the trade-offs. Each change from the standard is listed for an ADR in S7",
+        "exit": "A1: Simon approves the stack",
+        "approval": "A1",
+        "repeats": false
+      },
+      {
+        "id": "S6",
+        "name": "PRD",
+        "does": "The planner writes `docs/PRD.md` (SPEC-01, SPEC-02, SPEC-04)",
+        "output": "PRD on a `docs/` branch",
+        "exit": "A2: Simon approves the PRD",
+        "approval": "A2",
+        "repeats": false
+      },
+      {
+        "id": "S7",
+        "name": "Decisions",
+        "does": "The planner writes the ADRs (SPEC-03)",
+        "output": "ADRs and index on the same branch, as one PR (SPEC-05)",
+        "exit": "A3: Simon merges the PR",
+        "approval": "A3",
+        "repeats": false
+      },
+      {
+        "id": "S8",
+        "name": "Repository and agent set-up",
+        "does": "For a new repository, the planner creates it from the standard template (AGT-04). For every repository, it writes or updates the project's agent instructions: `AGENTS.md`, `CLAUDE.md` and project skills (AGT-01 to AGT-03)",
+        "output": "Set-up and instructions on a `chore/` branch, as one PR",
+        "exit": "A4: Simon merges the PR",
+        "approval": "A4",
+        "repeats": false
+      },
+      {
+        "id": "S9",
+        "name": "Backlog draft",
+        "does": "The planner drafts epics, issues, labels, dependencies and gate assignments (BKL, BRF)",
+        "output": "Backlog draft shown to Simon in full",
+        "exit": "A5: Simon approves the backlog",
+        "approval": "A5",
+        "repeats": false
+      },
+      {
+        "id": "S10",
+        "name": "Board",
+        "does": "The planner creates the issues and adds them to the project board (BKL-01 to BKL-08)",
+        "output": "Issues on GitHub, on the board",
+        "exit": "Every approved issue exists once on the board",
+        "approval": null,
+        "repeats": false
+      },
+      {
+        "id": "S11",
+        "name": "Build",
+        "does": "For each ready issue, Simon starts an agent (DSP). The agent works under the instructions from S8",
+        "output": "One PR per issue, ending with a return-format report",
+        "exit": "A6: Simon starts each agent and merges each PR",
+        "approval": "A6",
+        "repeats": true
+      },
+      {
+        "id": "S12",
+        "name": "Feedback",
+        "does": "Questions and plan gaps from agents' reports are shown on the plan (FBK). Lessons that apply to every future issue become proposed changes to the agent instructions",
+        "output": "Proposed plan and instruction changes as diffs",
+        "exit": "A7: Simon approves each change. An approved change goes back to the earliest step it affects (S5 for the stack, S6 for the PRD, S7 for a decision, S8 for agent instructions, S9 for the backlog)",
+        "approval": "A7",
+        "repeats": true
+      }
+    ],
+    "approvals": [
+      {
+        "id": "A1",
+        "step": "S5",
+        "what": "Simon approves the stack"
+      },
+      {
+        "id": "A2",
+        "step": "S6",
+        "what": "Simon approves the PRD"
+      },
+      {
+        "id": "A3",
+        "step": "S7",
+        "what": "Simon merges the PR"
+      },
+      {
+        "id": "A4",
+        "step": "S8",
+        "what": "Simon merges the PR"
+      },
+      {
+        "id": "A5",
+        "step": "S9",
+        "what": "Simon approves the backlog"
+      },
+      {
+        "id": "A6",
+        "step": "S11",
+        "what": "Simon starts each agent and merges each PR"
+      },
+      {
+        "id": "A7",
+        "step": "S12",
+        "what": "Simon approves each change"
+      }
+    ],
+    "questions": [
+      {
+        "id": "Q-01",
+        "group": "Product",
+        "text": "What problem does this solve, and for whom?",
+        "step": "S3"
+      },
+      {
+        "id": "Q-02",
+        "group": "Product",
+        "text": "Who are the users: Simon only, a customer, the public?",
+        "step": "S3"
+      },
+      {
+        "id": "Q-03",
+        "group": "Product",
+        "text": "Who is the customer or owner, if not Simon? Is there a contract or quote behind it?",
+        "step": "S3"
+      },
+      {
+        "id": "Q-04",
+        "group": "Product",
+        "text": "What does \"done\" look like for the first version? How will Simon know it works?",
+        "step": "S3"
+      },
+      {
+        "id": "Q-05",
+        "group": "Product",
+        "text": "What is explicitly out of scope?",
+        "step": "S3"
+      },
+      {
+        "id": "Q-06",
+        "group": "Product",
+        "text": "Is there a fixed date or event it must meet? (Gates stay milestones; a date is recorded as a constraint.)",
+        "step": "S3"
+      },
+      {
+        "id": "Q-07",
+        "group": "Platform",
+        "text": "Which platforms and devices: web, iOS, Android, desktop, command line, hardware?",
+        "step": "S3"
+      },
+      {
+        "id": "Q-08",
+        "group": "Platform",
+        "text": "New repository or existing one? Under which GitHub organisation?",
+        "step": "S3"
+      },
+      {
+        "id": "Q-09",
+        "group": "Tech stack",
+        "text": "Does the standard stack in `AGENTS.md` fit this project as it is? If not, which layers don't fit, and why?",
+        "step": "S3"
+      },
+      {
+        "id": "Q-10",
+        "group": "Tech stack",
+        "text": "Does the customer or the target platform impose any technology (language, cloud, database, identity provider, app stores)?",
+        "step": "S3"
+      },
+      {
+        "id": "Q-11",
+        "group": "Tech stack",
+        "text": "Who will maintain it after delivery: Simon, the customer's team, someone else? Which technologies must they be able to work with?",
+        "step": "S3"
+      },
+      {
+        "id": "Q-12",
+        "group": "Tech stack",
+        "text": "Are there constraints on cost, performance, offline use or scale that the standard stack may not meet?",
+        "step": "S3"
+      },
+      {
+        "id": "Q-13",
+        "group": "Technical",
+        "text": "Where does it run: local only, Azure (which region, if not the default), app stores, the customer's infrastructure?",
+        "step": "S3"
+      },
+      {
+        "id": "Q-14",
+        "group": "Technical",
+        "text": "Which outside services or APIs does it depend on?",
+        "step": "S3"
+      },
+      {
+        "id": "Q-15",
+        "group": "Technical",
+        "text": "Which paid services will it use, and what may it cost to run each month? (Each new paid service needs an ADR.)",
+        "step": "S3"
+      },
+      {
+        "id": "Q-16",
+        "group": "Data and security",
+        "text": "What data does it hold: personal data, children's data, customer content, secrets? Any legal or compliance needs (for example GDPR, or the EU AI Act when it uses AI)?",
+        "step": "S3"
+      },
+      {
+        "id": "Q-17",
+        "group": "Data and security",
+        "text": "Who may see or change what? Are accounts needed?",
+        "step": "S3"
+      },
+      {
+        "id": "Q-18",
+        "group": "Delivery",
+        "text": "Which agents build it: Claude Code, Codex or both?",
+        "step": "S3"
+      },
+      {
+        "id": "Q-19",
+        "group": "Delivery",
+        "text": "The issue ID prefix (for example `SWB`) and the project board to use or create",
+        "step": "S3"
+      },
+      {
+        "id": "Q-20",
+        "group": "Delivery",
+        "text": "Licence and visibility: private, open source, which licence?",
+        "step": "S3"
+      },
+      {
+        "id": "Q-21",
+        "group": "Delivery",
+        "text": "What is the smallest first slice worth using? (It becomes the first build gate)",
+        "step": "S3"
+      }
+    ],
+    "rules": {
+      "stepsInOrder": true,
+      "onceOnly": [
+        "S1",
+        "S2",
+        "S3",
+        "S4",
+        "S5",
+        "S6",
+        "S7",
+        "S8",
+        "S9",
+        "S10"
+      ],
+      "notApplicableNeedsReason": true,
+      "baseQuestionsBeforeFollowUps": true
+    }
+  },
+  "id": "plant-care",
+  "revision": 12,
+  "updatedAt": "2026-12-14T10:40:00Z",
+  "idea": "A small iOS app that reminds me to water my plants, with a photo of each plant.",
+  "repository": {
+    "path": null,
+    "name": "example/plant-care",
+    "isNew": true
+  },
+  "planner": {
+    "agent": "claudeCode",
+    "terminal": "swb-plan-plant-care"
+  },
+  "steps": [
+    {
+      "id": "S1",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S2",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S3",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S4",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S5",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S6",
+      "status": "waitingForSimon",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S7",
+      "status": "notStarted",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S8",
+      "status": "notStarted",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S9",
+      "status": "notStarted",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S10",
+      "status": "notStarted",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S11",
+      "status": "notStarted",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S12",
+      "status": "notStarted",
+      "notApplicableReason": null,
+      "decidedBy": null
+    }
+  ],
+  "waitingFor": {
+    "kind": "approval",
+    "step": "S6",
+    "approval": "A2",
+    "outputs": [
+      "prd"
+    ]
+  },
+  "questions": [
+    {
+      "id": "Q-01",
+      "step": "S3",
+      "text": "What problem does this solve, and for whom?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Simon forgets to water his plants; the app reminds him",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-02",
+      "step": "S3",
+      "text": "Who are the users: Simon only, a customer, the public?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Simon only",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-03",
+      "step": "S3",
+      "text": "Who is the customer or owner, if not Simon? Is there a contract or quote behind it?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Simon; no contract",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-04",
+      "step": "S3",
+      "text": "What does \"done\" look like for the first version? How will Simon know it works?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "A reminder arrives on the due day for each plant",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-05",
+      "step": "S3",
+      "text": "What is explicitly out of scope?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Sharing, accounts, a web version",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-06",
+      "step": "S3",
+      "text": "Is there a fixed date or event it must meet? (Gates stay milestones; a date is recorded as a constraint.)",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "No fixed date",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-07",
+      "step": "S3",
+      "text": "Which platforms and devices: web, iOS, Android, desktop, command line, hardware?",
+      "proposed": null,
+      "options": [
+        "iPhone only",
+        "iPhone and iPad",
+        "iPhone, iPad and web"
+      ],
+      "blocking": true,
+      "status": "answered",
+      "answer": "iPhone only",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-08",
+      "step": "S3",
+      "text": "New repository or existing one? Under which GitHub organisation?",
+      "proposed": "New repository (no repository called plant-care exists yet)",
+      "options": [
+        "New repository",
+        "Existing repository"
+      ],
+      "blocking": true,
+      "status": "answered",
+      "answer": "New repository",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-09",
+      "step": "S3",
+      "text": "Does the standard stack in `AGENTS.md` fit this project as it is? If not, which layers don't fit, and why?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Keep the standard",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-10",
+      "step": "S3",
+      "text": "Does the customer or the target platform impose any technology (language, cloud, database, identity provider, app stores)?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Keep the standard",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-11",
+      "step": "S3",
+      "text": "Who will maintain it after delivery: Simon, the customer's team, someone else? Which technologies must they be able to work with?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Keep the standard",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-12",
+      "step": "S3",
+      "text": "Are there constraints on cost, performance, offline use or scale that the standard stack may not meet?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Keep the standard",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-13",
+      "step": "S3",
+      "text": "Where does it run: local only, Azure (which region, if not the default), app stores, the customer's infrastructure?",
+      "proposed": null,
+      "options": [
+        "Local only",
+        "Azure backend",
+        "App Store with Azure backend"
+      ],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Local only",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-14",
+      "step": "S3",
+      "text": "Which outside services or APIs does it depend on?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "notApplicable",
+      "answer": "No outside services",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-15",
+      "step": "S3",
+      "text": "Which paid services will it use, and what may it cost to run each month? (Each new paid service needs an ADR.)",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Keep the standard",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-16",
+      "step": "S3",
+      "text": "What data does it hold: personal data, children's data, customer content, secrets? Any legal or compliance needs (for example GDPR, or the EU AI Act when it uses AI)?",
+      "proposed": null,
+      "options": [
+        "Plant photos only, on the phone",
+        "Photos synced to Azure",
+        "Personal data of other people"
+      ],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Plant photos only, on the phone",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-17",
+      "step": "S3",
+      "text": "Who may see or change what? Are accounts needed?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Keep the standard",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-18",
+      "step": "S3",
+      "text": "Which agents build it: Claude Code, Codex or both?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Keep the standard",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-19",
+      "step": "S3",
+      "text": "The issue ID prefix (for example `SWB`) and the project board to use or create",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Keep the standard",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-20",
+      "step": "S3",
+      "text": "Licence and visibility: private, open source, which licence?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Keep the standard",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-21",
+      "step": "S3",
+      "text": "What is the smallest first slice worth using? (It becomes the first build gate)",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Keep the standard",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "F-01",
+      "step": "S4",
+      "text": "Should a reminder repeat when a plant is not watered on the day?",
+      "proposed": null,
+      "options": [
+        "Yes, the next day",
+        "No"
+      ],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Yes, the next day",
+      "answeredAt": "2026-12-14T10:08:00Z",
+      "source": "terminal"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "prd",
+      "step": "S6",
+      "title": "Plant care — Product Requirements",
+      "kind": "document",
+      "file": "prd.md",
+      "pullRequest": null,
+      "parts": [
+        {
+          "id": "G-02",
+          "label": "Goal G-02"
+        },
+        {
+          "id": "PLT-01",
+          "label": "PLT-01 Add a plant"
+        },
+        {
+          "id": "PLT-02",
+          "label": "PLT-02 Reminder on the due day"
+        },
+        {
+          "id": "PLT-03",
+          "label": "PLT-03 Mark as watered"
+        }
+      ]
+    }
+  ],
+  "history": [
+    {
+      "at": "2026-12-14T10:09:00Z",
+      "kind": "followUpsDone",
+      "target": "S4",
+      "text": null,
+      "by": "simon",
+      "source": "tab"
+    },
+    {
+      "at": "2026-12-14T10:12:00Z",
+      "kind": "commented",
+      "target": "A1",
+      "text": "Backend: not applicable, the app is local only",
+      "by": "simon",
+      "source": "tab"
+    },
+    {
+      "at": "2026-12-14T10:31:00Z",
+      "kind": "approved",
+      "target": "A1",
+      "text": null,
+      "by": "simon",
+      "source": "tab"
+    },
+    {
+      "at": "2026-12-14T10:40:00Z",
+      "kind": "stepDone",
+      "target": "S6",
+      "text": "PRD drafted on branch docs/plant-care-prd",
+      "by": "planner",
+      "source": "planner"
+    }
+  ]
+}

@@ -1,0 +1,99 @@
+# Plan state contract (SWB-085)
+
+How the planner and the Plan tab share a plan (ADR-0011, ADR-0013). Each plan has its own folder under
+Switchboard's state folder:
+
+```
+<state>/plans/<plan-id>/          0700
+  plan.json                       the plan state, written by the planner only
+  <output>.md | <output>.json     what a step produced (the PRD, …), written by the planner
+  board.json                      the board copy, written by an agent (board-copy.md)
+  replies/<name>.json             Simon's replies, written by Switchboard only
+  replies/done/<name>.json        replies the planner has acted on, moved there by the planner
+```
+
+Files are 0600. `<state>` is `~/.switchboard` unless `Switchboard__StateDirectory` says otherwise.
+
+| File | Schema | Size limit |
+|---|---|---|
+| `plan.json` | [`plan-state.schema.json`](plan-state.schema.json) | 1 MiB |
+| An output file | Markdown for `document`; `stackReview`, `backlog` and `files` formats come with PL3 | 1 MiB |
+| A reply | [`plan-reply.schema.json`](plan-reply.schema.json) | 16 KiB |
+| `board.json` | [`board-copy.schema.json`](board-copy.schema.json), see [board-copy.md](board-copy.md) | 4 MiB |
+
+A file over its limit, not valid JSON, or not matching its schema is refused as a whole: the Plan tab
+shows "This plan's file could not be read" and keeps the last good state. The rules a schema cannot
+express are in `.github/scripts/plan-contracts.mjs` (`planProblems`, `replyProblems`, `replyFileName`,
+`boardProblems`); the backend applies the same rules.
+
+## plan.json
+
+| Field | Meaning |
+|---|---|
+| `schemaVersion` | `1`. |
+| `id` | The folder name: lower case, digits and `-`, at most 64 characters. |
+| `revision` | Raised by the planner on every write. A reply names the revision Simon saw. |
+| `updatedAt` | When the planner last wrote the file. |
+| `idea` | Simon's idea, as he typed it (at most 4,000 characters). |
+| `repository` | `path` (absolute, `null` for a new repository), `name` (`owner/name`, `null` until known), `isNew`. |
+| `planner` | `agent` (`claudeCode` or `codex`) and `terminal`, the Switchboard-owned tmux session it runs in, or `null` when none runs. |
+| `workflow` | The whole workflow definition the plan follows, copied at intake from `custom-skills` `plan/workflow.json` (ADR-0012), without its `$schema`. Switchboard draws the steps and questions from this copy only. |
+| `steps[]` | One per workflow step, in the same order: `status` (`notStarted`, `working`, `waitingForSimon`, `done`, `notApplicable`), and for `notApplicable` its `notApplicableReason` and `decidedBy` (WF-03). |
+| `waitingFor` | What the plan waits for from Simon, or `null`: `answers` (open questions in S3 or S4), `followUpsDone` (S4's exit: Simon says the questions are done), or `approval` with the `approval` id it closes and the `outputs` to read. The named step's status is `waitingForSimon`. |
+| `questions[]` | Base questions (`Q-NN`, step S3, ids from the workflow) and follow-up questions (`F-NN`, step S4): `text`, `proposed` (an answer found in the repository scan, for Simon to confirm), `options` (at most 6 likely answers), `blocking`, `status` (`open`, `answered`, `later`, `notApplicable`), and for any but `open` its `answer`, `answeredAt` and `source` (`tab`, `terminal` or `scan`). |
+| `outputs[]` | What steps produced: `id`, `step`, `title`, `kind` (`document`, `stackReview`, `backlog`, `files`), `file` (a plain name in the plan folder, never a path), `pullRequest` (its URL once opened) and `parts` (the pieces Simon can comment on one by one, PIX-05: requirement IDs, ADRs, issues, stack rows). |
+| `history[]` | Every answer, approval, request for changes, comment and finished step, with its date, `target` (`Q-NN`, `F-NN`, `SN` or `AN`), `text`, `by` (`simon` or `planner`) and `source` (`tab`, `terminal` or `planner`). Never rewritten, only added to. |
+
+## Replies (ADR-0013)
+
+Switchboard never writes `plan.json`. Each reply from Simon is one new file in `replies/`:
+
+| `kind` | `target` | `text` | `part` |
+|---|---|---|---|
+| `answer` | an open or "later" question | the answer, required | `null` |
+| `later` | an open question | `null` | `null` |
+| `notApplicable` | an open or "later" question | the reason, required | `null` |
+| `followUpsDone` | `S4` | `null` | `null` |
+| `approve` | the approval the plan waits for | an optional note | `null` |
+| `requestChanges` | the approval the plan waits for | the comment, required | `null` |
+| `comment` | the approval the plan waits for | the comment, required | `null` (the whole output) or `{ "output", "id" }` (one part) |
+
+Each also carries `schemaVersion`, `planId`, the `revision` Simon saw, `at` and `source` (`tab`).
+
+**Acting once (PIX-09).** Before writing, Switchboard reads `plan.json` and refuses the reply when
+`replyProblems` finds one: another plan, an old revision ("the plan has moved on: reload it"), an
+answered question, or an approval the plan is not waiting for. A reply that acts is then written to
+the fixed name `<target>-r<revision>.json` (`A2-r12.json`, `Q-07-r7.json`) with exclusive create, so
+a double click, a reload or a second tab finds the file already there and gets "already answered".
+Comments may be many: `comment-<at, digits only>-<8 random hex digits>.json`. Each file is written to a
+temporary name in `replies/` first and then linked to its final name, so the planner never reads half
+a reply.
+
+**What the planner does.** It reads `replies/` in the order of `at`, checks each reply again against
+the plan as it now stands, records it in `history` (or a `refused` entry with the reason, when the plan
+had moved on), raises `revision`, writes `plan.json` (write a temporary file, then rename), and moves
+the reply to `replies/done/`. An answer typed in the planner's terminal is recorded the same way, with
+`source: "terminal"`.
+
+**Telling the planner.** After writing a reply that acts, Switchboard sends the planner's own
+Switchboard-owned session the fixed line `Simon replied in the Plan tab. Read the plan state file.`,
+only when it waits for input, and never anything else (ADR-0011).
+
+## Writing outside the repository
+
+The planner writes in its plan folder, outside its repository. Switchboard starts it with that folder
+added as a working directory:
+
+- **Claude Code:** `--add-dir <state>/plans/<plan-id>`. Checked on 2026-12-14 with Claude Code 2.1.346
+  (`claude -p --permission-mode acceptEdits`): without `--add-dir` the write to that folder was refused
+  for want of a permission; with it, the write went through like a write inside the repository. So
+  the plan folder asks for exactly the permissions the repository does, and no more.
+- **Codex:** `--add-dir <DIR>` ("Additional directories that should be writable alongside the primary
+  workspace", codex-cli 0.177.4 `--help`). Not yet tried live; the Codex planner comes in PL5 (D-02).
+
+## Fixtures
+
+`test/fixtures/plan/` (see its README): three good plans (answering questions, waiting for A2,
+building with a board copy), a hostile but valid plan, and bad files each refused for one reason.
+`.github/scripts/plan-contracts.test.mjs` checks them all on every commit, and checks that
+`workflow-v1.json` is the workflow in `docs/plan/PRD.md`, word for word.

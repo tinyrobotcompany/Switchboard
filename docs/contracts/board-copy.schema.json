@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "board-copy.schema.json",
+  "title": "Board copy (<state>/plans/<plan-id>/board.json), written by an agent (ADR-0010)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "planId", "madeAt", "madeBy", "project", "repository", "gates", "issues"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "planId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+    "madeAt": { "type": "string", "format": "date-time" },
+    "madeBy": { "enum": ["plan-board-copy", "plan-backlog"] },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner", "number", "url"],
+      "properties": {
+        "owner": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,100}$" },
+        "number": { "type": "integer", "minimum": 1 },
+        "url": { "type": "string", "pattern": "^https://github\\.com/(orgs|users)/[A-Za-z0-9_.-]+/projects/[0-9]+$" }
+      }
+    },
+    "repository": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" },
+    "gates": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "name"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Z]{1,4}[0-9]{1,2}$" },
+          "label": { "type": "string", "pattern": "^phase:[a-z]{1,4}[0-9]{1,2}$" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 200 }
+        }
+      }
+    },
+    "issues": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["number", "backlogId", "title", "url", "state", "epic", "parent", "status", "priority", "gate", "labels", "blockedBy", "pullRequests", "body"],
+        "properties": {
+          "number": { "type": "integer", "minimum": 1 },
+          "backlogId": { "type": ["string", "null"], "pattern": "^[A-Z]{2,8}-[0-9]{3,5}$" },
+          "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+          "url": { "$ref": "#/$defs/issueUrl" },
+          "state": { "enum": ["open", "closed"] },
+          "epic": { "type": "boolean" },
+          "parent": { "type": ["integer", "null"], "minimum": 1 },
+          "status": { "enum": ["Backlog", "Ready", "In Progress", "Done", null] },
+          "priority": { "enum": ["P0", "P1", "P2", null] },
+          "gate": { "type": ["string", "null"], "pattern": "^[A-Z]{1,4}[0-9]{1,2}$" },
+          "labels": { "type": "array", "maxItems": 30, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 100 } },
+          "blockedBy": { "type": "array", "maxItems": 50, "uniqueItems": true, "items": { "type": "integer", "minimum": 1 } },
+          "pullRequests": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["number", "url", "state", "branch"],
+              "properties": {
+                "number": { "type": "integer", "minimum": 1 },
+                "url": { "type": "string", "pattern": "^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+$" },
+                "state": { "enum": ["open", "merged", "closed"] },
+                "branch": { "type": "string", "minLength": 1, "maxLength": 255 }
+              }
+            }
+          },
+          "body": { "type": "string", "maxLength": 65536 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "issueUrl": { "type": "string", "pattern": "^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[0-9]+$" }
+  }
+}

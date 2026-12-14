@@ -6,7 +6,7 @@
 | Status | Draft for PL0 approval |
 | Parent | [Switchboard PRD](../PRD.md). Plan is a feature of Switchboard and inherits its working model, non-functional targets and security rules unless this document says otherwise |
 | Backlog | [Switchboard project](https://github.com/orgs/tinyrobotcompany/projects/2) (IDs `SWB-NNN`, under a "Plan" epic, gates `phase:pl0`…`phase:pl5`) |
-| Decisions | [`docs/adr/`](../adr/), in particular [ADR-0010](../adr/0010-plan-reaches-github-only-through-agents.md), [ADR-0011](../adr/0011-plan-state-file.md) and [ADR-0012](../adr/0012-plan-workflow-definition.md) |
+| Decisions | [`docs/adr/`](../adr/), in particular [ADR-0010](../adr/0010-plan-reaches-github-only-through-agents.md), [ADR-0011](../adr/0011-plan-state-file.md), [ADR-0012](../adr/0012-plan-workflow-definition.md) and [ADR-0013](../adr/0013-plan-replies-are-separate-files.md). File formats: [`docs/contracts/plan-state.md`](../contracts/plan-state.md), [`board-copy.md`](../contracts/board-copy.md) |
 | UI mockups | [Switchboard Plan mockups](https://claude.ai/artifact/UN3X3BPZ5MuZWWYRoEgKRh) (five screens; private until shared). Approved by Simon on 2026-12-14 |
 | Workflow | Standard workflow v1 (§5), the same for every project |
 | Pilot | Switchboard itself (§8) |
@@ -287,7 +287,7 @@ GitHub. The Plan tab links to the PR and shows when it is merged.
 | PIX-06 | For the backlog draft (A5), Simon can approve, remove or send back single issues as well as the whole backlog. Nothing is created on GitHub until the backlog as a whole is approved (BKL-06). |
 | PIX-07 | Plan changes from S12 (FBK-02) are shown as a diff with the same Approve / Request changes buttons. |
 | PIX-08 | Every answer, approval and request for changes is recorded with its date in the plan's history and passed to the planner (ADR-0011). Whether given in the tab or the terminal, the planner and the tab show the same state within 1 second of the state file changing (Switchboard freshness target). |
-| PIX-09 | A button acts once. Double clicks, a reloaded page or a second open tab never approve twice or approve a step the planner has already moved past (ADR-0011, revision check). |
+| PIX-09 | A button acts once. Double clicks, a reloaded page or a second open tab never approve twice or approve a step the planner has already moved past (ADR-0013: one reply file per target and revision, created once). |
 
 ### Starting agents on issues (DSP)
 
@@ -315,7 +315,7 @@ GitHub. The Plan tab links to the PR and shows when it is merged.
 | PSEC-03 | Session transcript content is never written to GitHub by Switchboard. |
 | PSEC-04 | Briefs never contain secrets. The secret masking used for session text is also applied to everything shown from plan files. |
 | PSEC-05 | Plan files are written by agents and treated as untrusted: they are checked against their schema and size limit before use, shown through the existing safe Markdown view (raw HTML shown as text, unsafe links inert), and never run. |
-| PSEC-06 | Switchboard writes only Simon's answers and approvals, only into the plan state files under its own state folder, and only through the existing authenticated API (ADR-0004, ADR-0011). |
+| PSEC-06 | Switchboard writes only Simon's answers and approvals, only as new reply files in the plan folders under its own state folder (never `plan.json`), and only through the existing authenticated API (ADR-0004, ADR-0013). |
 
 ## 7. Non-functional requirements
 
@@ -400,8 +400,9 @@ Read from the `tinyrobotcompany/Switchboard` repository and GitHub on 2026-12-14
   `~/.claude/CLAUDE.md`.
 - The frontend already renders agent Markdown safely with `react-markdown` 10.1.0 and `remark-gfm`
   4.0.1, with tests that raw HTML is shown as text and unsafe links are inert.
+- Claude Code 2.1.346 writes to a folder outside its repository only when started with `--add-dir` for
+  it, and then exactly as it writes inside the repository (live check, 2026-12-14,
+  `docs/contracts/plan-state.md`). codex-cli 0.177.4 offers the same `--add-dir` flag, not yet tried live.
 
 **Not yet verified:**
 - How Codex skills or prompts would package the planner (D-02, PL5).
-- Whether Claude Code asks for permission each time the planner writes its state file outside the
-  repository (ADR-0011), and how to keep that to one approval.

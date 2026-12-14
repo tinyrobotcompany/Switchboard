@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (on merge of the pull request that adds this record).
+Accepted (on merge of the pull request that adds this record). Its "Who writes what" and "Acts once" parts are superseded by ADR-0013.
 
 ## Context
 
