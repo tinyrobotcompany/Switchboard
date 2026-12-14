@@ -151,7 +151,11 @@ public sealed record UnrecognisedLine(string Reason) : EventPayload
 
 /// <summary>
 /// What the agent's screen shows, read from it (ADR-0008): the approval it asks for, and what it shows it is doing
-/// ("Waiting for 1 dynamic workflow to finish"); each null when none is shown. Approval is false when the question is
-/// one the agent asks Simon rather than an approval.
+/// ("Waiting for 1 dynamic workflow to finish"); each null when none is shown.
+/// Kind says what the screen waits for: an approval (the default), a workflow launch, a question for Simon, or the Large
+/// workflow notice (issue #49).
 /// </summary>
-public sealed record ScreenRead(string? Question, string? Activity, bool Approval = true) : EventPayload;
+public sealed record ScreenRead(string? Question, string? Activity, AttentionKind Kind = AttentionKind.PermissionPrompt) : EventPayload
+{
+    public AttentionKind Kind { get; } = Guard.Defined(Kind, nameof(Kind));
+}

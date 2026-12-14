@@ -47,6 +47,12 @@ Rules:
   `largeWorkflowWarning`, `error`, `finished`. `needsAttention` is true when the session or a
   sub-agent has an attention other than `finished`. A finished turn is shown (as `attention`) but does not
   need Simon (his decision of 2026-12-04: finished sessions stay in their project, out of "Needs you").
+- Where each kind comes from (issues #49 and #51): `permissionPrompt` from an approval dialog on the agent's
+  screen or a Codex command outside the sandbox; `workflowLaunchPrompt` from Claude Code's "Run a dynamic workflow?"
+  dialog, never an ordinary permission; `questionToSimon` from Claude Code's AskUserQuestion (log and screen) or Codex's
+  `request_user_input_async`, which stays open until Simon's next message, so a Codex turn that ends with it unanswered
+  shows the question, not `finished`; `largeWorkflowWarning` from Claude Code's "Large workflow · /workflows to stop"
+  notice below the input box; `error` and `finished` from either log.
 - Payloads refuse missing values when they are created: identifiers, names, directories, models, titles,
   PR URLs and reasons must not be blank; optional values (Git branch, sub-agent type, model, parent,
   workflow run, phase and name) may be null but not blank; enum values must be known, and texts (message, tool summary,

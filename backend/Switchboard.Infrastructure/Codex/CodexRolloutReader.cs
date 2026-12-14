@@ -37,6 +37,7 @@ public sealed partial class CodexRolloutReader
     private LocationChanged? moved; // Set while a line is read, when its command moved the session.
     private readonly CodexApprovals approvals;
     private AttentionRaised? asks; // Set while a line is read, when its command waits for Simon's decision.
+    private (string CallId, string Text)? question; // A question to Simon (request_user_input_async) not yet answered.
 
     public CodexRolloutReader(string sessionId, GitLocator? git = null)
         : this(sessionId, git, approvals: null)
@@ -133,14 +134,17 @@ public sealed partial class CodexRolloutReader
         {
             "session_meta" => SessionStarted(payload),
             "turn_context" => TurnContext(payload),
-            "response_item/message" => Message(payload),
+            "response_item/message" => Answered(Message(payload)),
             "response_item/custom_tool_call" => Command(payload, ToolCalls.SummariseInput(
                 LineFields.RequiredText(payload, "name", "The tool call"), LineFields.Text(payload, "input", "The tool call") ?? "")),
             "response_item/function_call" => Command(payload, ToolCalls.SummariseArguments(
                 LineFields.Text(payload, "arguments", "The tool call"))),
-            "response_item/custom_tool_call_output" or "response_item/function_call_output" => ToolCallFinished(payload),
+            "response_item/custom_tool_call_output" or "response_item/function_call_output" => Accepted(ToolCallFinished(payload)),
             "event_msg/token_count" => TokenCount(payload),
-            "event_msg/task_complete" => new AttentionRaised(AttentionKind.Finished, null),
+            // A turn that ends with Simon's question unanswered waits for him (issue #51).
+            "event_msg/task_complete" => question is { } open
+                ? new AttentionRaised(AttentionKind.QuestionToSimon, open.Text)
+                : new AttentionRaised(AttentionKind.Finished, null),
             // Simon stopped the turn (interrupted, replaced): it waits for his next message, not an error (Simon, 2026-12-10).
             "event_msg/turn_aborted" => new AttentionRaised(AttentionKind.Finished, LineFields.Text(payload, "reason", "The aborted turn")),
             "event_msg/error" => new AttentionRaised(AttentionKind.Error, LineFields.Text(payload, "message", "The error")),
@@ -168,6 +172,11 @@ public sealed partial class CodexRolloutReader
     private ToolCallStarted Command(JsonElement payload, string summary)
     {
         var started = ToolCallStarted(payload, summary);
+        if (LineFields.Text(payload, "name", "The tool call") == AskSimon)
+        {
+            question = (started.ToolCallId, QuestionText(LineFields.Text(payload, "arguments", "The tool call")));
+        }
+
         if (approvals.Request(LineFields.Text(payload, "input", "The tool call") ?? LineFields.Text(payload, "arguments", "The tool call")) is { } request)
         {
             asks = new AttentionRaised(AttentionKind.PermissionPrompt, request);
@@ -183,6 +192,52 @@ public sealed partial class CodexRolloutReader
 
         return started;
     }
+
+    /// <summary>Codex's tool for asking Simon questions; accepted at once, answered in his next message (issue #51).</summary>
+    private const string AskSimon = "request_user_input_async";
+
+    /// <summary>The question, shown once Codex has accepted it, after the call's output, which clears attention.</summary>
+    private ToolCallFinished Accepted(ToolCallFinished finished)
+    {
+        if (question is { } open && open.CallId == finished.ToolCallId)
+        {
+            asks = new AttentionRaised(AttentionKind.QuestionToSimon, open.Text);
+        }
+
+        return finished;
+    }
+
+    /// <summary>Simon's message answers the question.</summary>
+    private EventPayload Answered(EventPayload message)
+    {
+        if (message is MessageAdded { Role: MessageRole.User })
+        {
+            question = null;
+        }
+
+        return message;
+    }
+
+    /// <summary>The questions' titles, one per line; arguments that cannot be read still ask Simon something.</summary>
+    private static string QuestionText(string? arguments)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(arguments ?? "{}");
+            var titles = document.RootElement.TryGetProperty("questions", out var questions) && questions.ValueKind == JsonValueKind.Array
+                ? questions.EnumerateArray()
+                    .Select(item => item.ValueKind == JsonValueKind.Object && item.TryGetProperty("title", out var title) && title.ValueKind == JsonValueKind.String ? title.GetString() : null)
+                    .OfType<string>().ToList()
+                : [];
+            return titles.Count > 0 ? string.Join('\n', titles) : UnreadableQuestion;
+        }
+        catch (JsonException)
+        {
+            return UnreadableQuestion;
+        }
+    }
+
+    private const string UnreadableQuestion = "Codex asks you a question.";
 
     /// <summary>The command's folder; arguments that cannot be read move nothing and are no error.</summary>
     private string? SafeCommandFolder(JsonElement payload)

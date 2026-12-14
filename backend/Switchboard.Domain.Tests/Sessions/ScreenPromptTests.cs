@@ -34,10 +34,23 @@ public sealed class ScreenPromptTests
     {
         var session = Working();
 
-        session.Apply(Ev(new ScreenRead("Which colour do you prefer?", null, Approval: false), null));
+        session.Apply(Ev(new ScreenRead("Which colour do you prefer?", null, AttentionKind.QuestionToSimon), null));
 
         Assert.True(session.NeedsAttention);
         Assert.Equal(new Attention(AttentionKind.QuestionToSimon, "Which colour do you prefer?"), session.ToSnapshot().Attention);
+    }
+
+    [Theory]
+    [InlineData(AttentionKind.WorkflowLaunchPrompt, "Run a dynamic workflow?")]
+    [InlineData(AttentionKind.LargeWorkflowWarning, "Large workflow · /workflows to stop")]
+    public void A_workflow_prompt_on_screen_keeps_its_own_kind_never_an_ordinary_permission(AttentionKind kind, string shown)
+    {
+        var session = Working();
+
+        session.Apply(Ev(new ScreenRead(shown, null, kind), null));
+
+        Assert.True(session.NeedsAttention);
+        Assert.Equal(new Attention(kind, shown), session.ToSnapshot().Attention);
     }
 
     [Fact]
