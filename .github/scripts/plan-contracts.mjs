@@ -28,6 +28,13 @@ export function planProblems(plan, workflow, files) {
     if (q.status === 'open' && (q.answer !== null || q.answeredAt !== null)) problems.push(`${q.id}: an open question has no answer`);
     if (q.status !== 'open' && (q.answer === null || q.answeredAt === null || q.source === null)) problems.push(`${q.id}: an answered question needs its answer and date`);
   }
+  if (plan.steps.find((s) => s.id === 'S3')?.status === 'done') {
+    for (const { id } of workflow.questions) {
+      const q = plan.questions.find((p) => p.id === id);
+      if (!q) problems.push(`S3 is done but base question ${id} is missing`);
+      else if (q.status !== 'answered' && q.status !== 'notApplicable') problems.push(`S3 is done but ${id} is still ${q.status}`);
+    }
+  }
   for (const id of twice(plan.outputs.map((o) => o.id))) problems.push(`output ${id} appears twice`);
   for (const output of plan.outputs) if (!files.includes(output.file)) problems.push(`output file ${output.file} is missing`);
   const waiting = plan.waitingFor;
@@ -70,7 +77,7 @@ export function replyProblems(reply, plan) {
 export function replyFileName(reply, suffix) {
   if (ONCE.has(reply.kind)) return `${reply.target}-r${reply.revision}.json`;
   if (!/^[0-9a-f]{8}$/.test(suffix ?? '')) throw new Error('a comment needs a random suffix of 8 hex digits');
-  return `comment-${reply.at.replace(/[-:.]/g, '')}-${suffix}.json`;
+  return `comment-${reply.at.replace(/\D/g, '')}-${suffix}.json`;
 }
 
 /** Problems with a board copy, for the plan it belongs to. */

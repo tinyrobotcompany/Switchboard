@@ -111,6 +111,16 @@ test('plan rules: steps follow the recorded workflow, and what the plan waits fo
   assert.ok(broken((p) => { p.questions.push(clone(p.questions[0])); }).some((e) => e.includes('Q-01 appears twice')));
 });
 
+test('plan rules: S3 is done only when every base question is answered or not applicable', () => {
+  const plan = loadPlan('plant-care-a2');
+  const files = readdirSync(planFolder('plant-care-a2'));
+  const broken = (change) => { const p = clone(plan); change(p); return planProblems(p, workflow, files); };
+  assert.ok(broken((p) => { p.questions = p.questions.filter((q) => q.id !== 'Q-21'); }).some((e) => e.includes('S3 is done but base question Q-21 is missing')));
+  assert.ok(broken((p) => { Object.assign(p.questions[0], { status: 'later' }); }).some((e) => e.includes('S3 is done but Q-01 is still later')));
+  const s3 = loadPlan('plant-care-s3');
+  assert.deepEqual(planProblems(s3, workflow, readdirSync(planFolder('plant-care-s3'))), [], 'while S3 waits for answers, base questions may still be open or missing');
+});
+
 test('replies: acted on once, only for what the plan still waits for', () => {
   const s3 = loadPlan('plant-care-s3');
   const a2 = loadPlan('plant-care-a2');
@@ -152,7 +162,7 @@ test('a reply that acts has one fixed file name per target and revision, so a se
   assert.equal(replyFileName({ ...base, kind: 'approve', target: 'A2' }), 'A2-r12.json');
   assert.equal(replyFileName({ ...base, kind: 'later', target: 'Q-07' }), 'Q-07-r12.json');
   assert.equal(replyFileName({ ...base, kind: 'answer', target: 'Q-07', text: 'x' }), 'Q-07-r12.json');
-  assert.equal(replyFileName({ ...base, kind: 'comment', target: 'A2', text: 'x' }, '0a1b2c3d'), 'comment-20261214T104205120Z-0a1b2c3d.json');
+  assert.equal(replyFileName({ ...base, kind: 'comment', target: 'A2', text: 'x' }, '0a1b2c3d'), 'comment-20261214104205120-0a1b2c3d.json');
   assert.throws(() => replyFileName({ ...base, kind: 'comment', target: 'A2', text: 'x' }), /comment needs a random suffix/);
   assert.throws(() => replyFileName({ ...base, kind: 'comment', target: 'A2', text: 'x' }, '../x'), /comment needs a random suffix/);
 });
