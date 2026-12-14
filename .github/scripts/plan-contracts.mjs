@@ -52,6 +52,7 @@ export function replyProblems(reply, plan) {
     const question = plan.questions.find((q) => q.id === reply.target);
     if (!question) return [`there is no question ${reply.target}`];
     if (question.status === 'answered' || question.status === 'notApplicable') return [`${reply.target} is already answered`];
+    if (waiting?.kind !== 'answers' || waiting.step !== question.step) return [`the plan is not waiting for an answer to ${reply.target}`];
     return [];
   }
   if (reply.kind === 'followUpsDone') return waiting?.kind === 'followUpsDone' ? [] : ['the plan is not waiting for the follow-up questions to end'];

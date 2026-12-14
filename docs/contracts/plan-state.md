@@ -64,7 +64,8 @@ Each also carries `schemaVersion`, `planId`, the `revision` Simon saw, `at` and 
 
 **Acting once (PIX-09).** Before writing, Switchboard reads `plan.json` and refuses the reply when
 `replyProblems` finds one: another plan, an old revision ("the plan has moved on: reload it"), an
-answered question, or an approval the plan is not waiting for. A reply that acts is then written to
+answered question, a question the plan is not waiting for answers to (its `waitingFor` must be
+`answers` for that question's step), or an approval the plan is not waiting for. A reply that acts is then written to
 the fixed name `<target>-r<revision>.json` (`A2-r12.json`, `Q-07-r7.json`) with exclusive create, so
 a double click, a reload or a second tab finds the file already there and gets "already answered".
 Comments may be many: `comment-<at, digits only>-<8 random hex digits>.json`. Each file is written to a

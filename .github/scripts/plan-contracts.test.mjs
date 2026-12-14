@@ -65,7 +65,7 @@ test('the hostile plan is valid, so every reader must show its HTML, links and c
   const plan = JSON.parse(readFileSync(path.join(folder, 'plan.json'), 'utf8'));
   assert.deepEqual(validate(schema.plan, plan), []);
   assert.deepEqual(planProblems(plan, workflow, readdirSync(folder)), []);
-  assert.match(plan.idea, /<script>/);
+  assert.ok(plan.idea.includes('<script>'), 'the hostile idea holds a script tag');
   assert.match(readFileSync(path.join(folder, 'prd.md'), 'utf8'), /javascript:/);
 });
 
@@ -130,6 +130,21 @@ test('replies: acted on once, only for what the plan still waits for', () => {
   assert.ok(replyProblems(reply(a2, { kind: 'comment', target: 'A2', text: 'x', part: { output: 'adr', id: 'x' } }), a2).some((e) => e.includes('no output adr')));
   const waitingFollowUps = { ...clone(s3), waitingFor: { kind: 'followUpsDone', step: 'S4', approval: null, outputs: [] } };
   assert.deepEqual(replyProblems(reply(waitingFollowUps, { kind: 'followUpsDone', target: 'S4' }), waitingFollowUps), []);
+});
+
+test('replies: an open question is answered only while the plan waits for answers in its step', () => {
+  const s3 = loadPlan('plant-care-s3');
+  const open = s3.questions.find((q) => q.status === 'open').id;
+  const answer = (plan) => replyProblems({ schemaVersion: 1, planId: plan.id, revision: plan.revision, at: '2026-12-14T10:00:00Z', source: 'tab', kind: 'answer', target: open, text: 'iPhone only', part: null }, plan);
+  const waiting = (waitingFor) => ({ ...clone(s3), waitingFor });
+  const notWaiting = `the plan is not waiting for an answer to ${open}`;
+  assert.ok(answer(waiting({ kind: 'approval', step: 'S6', approval: 'A2', outputs: ['prd'] })).some((e) => e.includes(notWaiting)));
+  assert.ok(answer(waiting({ kind: 'answers', step: 'S4', approval: null, outputs: [] })).some((e) => e.includes(notWaiting)));
+  assert.ok(answer(waiting({ kind: 'followUpsDone', step: 'S4', approval: null, outputs: [] })).some((e) => e.includes(notWaiting)));
+  assert.ok(answer(waiting(null)).some((e) => e.includes(notWaiting)));
+  const kindFor = (kind, target) => validate(schema.reply, { schemaVersion: 1, planId: s3.id, revision: s3.revision, at: '2026-12-14T10:00:00Z', source: 'tab', kind, target, text: kind === 'answer' ? 'x' : null, part: null });
+  assert.notDeepEqual(kindFor('approve', open), [], 'an approval cannot target a question');
+  assert.notDeepEqual(kindFor('answer', 'A2'), [], 'an answer cannot target an approval');
 });
 
 test('a reply that acts has one fixed file name per target and revision, so a second one cannot be created', () => {
