@@ -21,6 +21,28 @@ public sealed class BackgroundShellControlTests
 
     private BackgroundShellControl Control() => new(terminal, catalog, new TerminalInputGate());
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Secret_commands_are_verified_without_exposing_or_conflating_them(bool matches)
+    {
+        var command = "export GITHUB_TOKEN=ghp_" + new string('a', 36);
+        catalog.Receive(new("s1", null, null, "", new BackgroundShellStarted("b1", command)));
+        Assert.DoesNotContain(new string('a', 36), catalog.Snapshot().Single().BackgroundShells!.Single().Command);
+        terminal.AfterSelect = Shell.Replace("sleep 600", matches ? command : command.Replace('a', 'b'));
+        var error = await Control().StopAsync("t1", "b1", CancellationToken.None);
+        Assert.Equal(matches, error is null);
+        Assert.Equal(matches, terminal.Sent.Contains("x"));
+    }
+
+    [Fact]
+    public async Task Screen_activity_arriving_after_selection_prevents_the_stop_key()
+    {
+        terminal.Selecting = () => catalog.Receive(new("s1", null, null, "", new ScreenRead(null, Activity: "Thinking")));
+        Assert.Contains("changed state", await Control().StopAsync("t1", "b1", CancellationToken.None));
+        Assert.Equal(["/tasks b1\r"], terminal.Sent);
+    }
+
     [Fact]
     public async Task Stop_selects_only_the_known_shell_and_uses_its_native_stop_control()
     {
