@@ -4,6 +4,7 @@ How the planner and the Plan tab share a plan (ADR-0011, ADR-0013). Each plan ha
 Switchboard's state folder:
 
 ```
+<state>/plans/_workflows/<name>-<version>.json   each workflow version the plans follow (ADR-0014)
 <state>/plans/<plan-id>/          0700
   plan.json                       the plan state, written by the planner only
   <output>.md | <output>.json     what a step produced (the PRD, …), written by the planner
@@ -17,6 +18,7 @@ Files are 0600. `<state>` is `~/.switchboard` unless `Switchboard__StateDirector
 | File | Schema | Size limit |
 |---|---|---|
 | `plan.json` | [`plan-state.schema.json`](plan-state.schema.json) | 1 MiB |
+| A workflow version | `plan/workflow.schema.json` in `custom-skills` | 256 KiB |
 | An output file | Markdown for `document`; `stackReview`, `backlog` and `files` formats come with PL3 | 1 MiB |
 | A reply | [`plan-reply.schema.json`](plan-reply.schema.json) | 16 KiB |
 | `board.json` | [`board-copy.schema.json`](board-copy.schema.json), see [board-copy.md](board-copy.md) | 4 MiB |
@@ -37,7 +39,7 @@ express are in `.github/scripts/plan-contracts.mjs` (`planProblems`, `replyProbl
 | `idea` | Simon's idea, as he typed it (at most 4,000 characters). |
 | `repository` | `path` (absolute, `null` for a new repository), `name` (`owner/name`, `null` until known), `isNew`. |
 | `planner` | `agent` (`claudeCode` or `codex`) and `terminal`, the Switchboard-owned tmux session it runs in, or `null` when none runs. |
-| `workflow` | The whole workflow definition the plan follows, copied at intake from `custom-skills` `plan/workflow.json` (ADR-0012), without its `$schema`. Switchboard draws the steps and questions from this copy only. |
+| `workflow` | The `name` and `version` of the workflow the plan follows. At intake the planner copies `plan/workflow.json` from `custom-skills` to `<state>/plans/_workflows/<name>-<version>.json`, unless that file is already there (ADR-0014). Switchboard draws the steps and questions from that file only, and checks it against the workflow's schema. |
 | `steps[]` | One per workflow step, in the same order: `status` (`notStarted`, `working`, `waitingForSimon`, `done`, `notApplicable`), and for `notApplicable` its `notApplicableReason` and `decidedBy` (WF-03). |
 | `waitingFor` | What the plan waits for from Simon, or `null`: `answers` (open questions in S3 or S4), `followUpsDone` (S4's exit: Simon says the questions are done), or `approval` with the `approval` id it closes and the `outputs` to read. The named step's status is `waitingForSimon`. |
 | `questions[]` | Base questions (`Q-NN`, step S3, ids from the workflow) and follow-up questions (`F-NN`, step S4): `text`, `proposed` (an answer found in the repository scan, for Simon to confirm), `options` (at most 6 likely answers), `blocking`, `status` (`open`, `answered`, `later`, `notApplicable`), and for any but `open` its `answer`, `answeredAt` and `source` (`tab`, `terminal` or `scan`). |
@@ -93,7 +95,8 @@ added as a working directory:
 
 ## Fixtures
 
+Added with the second part of SWB-085, together with `.github/scripts/plan-contracts.mjs`.
 `test/fixtures/plan/` (see its README): three good plans (answering questions, waiting for A2,
 building with a board copy), a hostile but valid plan, and bad files each refused for one reason.
 `.github/scripts/plan-contracts.test.mjs` checks them all on every commit, and checks that
-`workflow-v1.json` is the workflow in `docs/plan/PRD.md`, word for word.
+`workflows/standard-1.json` is the workflow in `docs/plan/PRD.md`, word for word.

@@ -6,7 +6,7 @@
 | Status | Draft for PL0 approval |
 | Parent | [Switchboard PRD](../PRD.md). Plan is a feature of Switchboard and inherits its working model, non-functional targets and security rules unless this document says otherwise |
 | Backlog | [Switchboard project](https://github.com/orgs/tinyrobotcompany/projects/2) (IDs `SWB-NNN`, under a "Plan" epic, gates `phase:pl0`…`phase:pl5`) |
-| Decisions | [`docs/adr/`](../adr/), in particular [ADR-0010](../adr/0010-plan-reaches-github-only-through-agents.md), [ADR-0011](../adr/0011-plan-state-file.md), [ADR-0012](../adr/0012-plan-workflow-definition.md) and [ADR-0013](../adr/0013-plan-replies-are-separate-files.md). File formats: [`docs/contracts/plan-state.md`](../contracts/plan-state.md), [`board-copy.md`](../contracts/board-copy.md) |
+| Decisions | [`docs/adr/`](../adr/), in particular [ADR-0010](../adr/0010-plan-reaches-github-only-through-agents.md), [ADR-0011](../adr/0011-plan-state-file.md), [ADR-0012](../adr/0012-plan-workflow-definition.md), [ADR-0013](../adr/0013-plan-replies-are-separate-files.md) and [ADR-0014](../adr/0014-one-workflow-copy-per-version.md). File formats: [`docs/contracts/plan-state.md`](../contracts/plan-state.md), [`board-copy.md`](../contracts/board-copy.md) |
 | UI mockups | [Switchboard Plan mockups](https://claude.ai/artifact/UN3X3BPZ5MuZWWYRoEgKRh) (five screens; private until shared). Approved by Simon on 2026-12-14 |
 | Workflow | Standard workflow v1 (§5), the same for every project |
 | Pilot | Switchboard itself (§8) |
@@ -71,8 +71,8 @@ and the content change from one project to the next. This makes plans comparable
 the same structure every time, and means nothing is forgotten on a small project.
 
 The workflow is defined once, in a versioned definition file (ADR-0012). The planner skills read it.
-Each plan records the version it follows, and the definition it follows, in its plan state file
-(ADR-0011), which is where Switchboard reads the steps from.
+Each plan records the version it follows in its plan state file (ADR-0011), and a copy of each version
+is kept once beside the plans (ADR-0014), which is where Switchboard reads the steps from.
 
 ### 5.1 Steps
 
@@ -130,7 +130,7 @@ definition file, a new workflow version, and an ADR if it changes an approval po
 
 | ID | Requirement |
 |---|---|
-| WF-01 | The steps in §5.1 and the base questions in §5.2 are defined in one versioned workflow definition file (ADR-0012). The skills read it; Switchboard reads the copy recorded in each plan's state file. Neither keeps its own hand-written list. |
+| WF-01 | The steps in §5.1 and the base questions in §5.2 are defined in one versioned workflow definition file (ADR-0012). The skills read it; Switchboard reads the copy of the version each plan names (ADR-0014). Neither keeps its own hand-written list. |
 | WF-02 | The planner follows the steps in order and does not start a step before the previous one's exit is met. |
 | WF-03 | A step marked "not applicable" records who decided it and why. |
 | WF-04 | All base questions are asked in every project. Follow-up questions are asked only after all base questions are answered. |

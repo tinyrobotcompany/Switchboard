@@ -4,38 +4,110 @@
   "title": "Plan state file (<state>/plans/<plan-id>/plan.json), written by the planner",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "id", "revision", "updatedAt", "idea", "repository", "planner", "workflow", "steps", "waitingFor", "questions", "outputs", "history"],
+  "required": [
+    "schemaVersion",
+    "id",
+    "revision",
+    "updatedAt",
+    "idea",
+    "repository",
+    "planner",
+    "workflow",
+    "steps",
+    "waitingFor",
+    "questions",
+    "outputs",
+    "history"
+  ],
   "properties": {
-    "schemaVersion": { "const": 1 },
-    "id": { "$ref": "#/$defs/planId" },
-    "revision": { "type": "integer", "minimum": 0 },
-    "updatedAt": { "type": "string", "format": "date-time" },
-    "idea": { "type": "string", "minLength": 1, "maxLength": 4000 },
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "#/$defs/planId"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "idea": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    },
     "repository": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["path", "name", "isNew"],
+      "required": [
+        "path",
+        "name",
+        "isNew"
+      ],
       "properties": {
-        "path": { "type": ["string", "null"], "pattern": "^/", "maxLength": 1024 },
-        "name": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", "maxLength": 200 },
-        "isNew": { "type": "boolean" }
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^/",
+          "maxLength": 1024
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+          "maxLength": 200
+        },
+        "isNew": {
+          "type": "boolean"
+        }
       }
     },
     "planner": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["agent", "terminal"],
+      "required": [
+        "agent",
+        "terminal"
+      ],
       "properties": {
-        "agent": { "enum": ["claudeCode", "codex"] },
-        "terminal": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9_.-]{1,64}$" }
+        "agent": {
+          "enum": [
+            "claudeCode",
+            "codex"
+          ]
+        },
+        "terminal": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        }
       }
     },
     "workflow": {
       "type": "object",
-      "required": ["name", "version", "steps", "approvals", "questions", "rules"],
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ],
       "properties": {
-        "name": { "type": "string" },
-        "version": { "type": "integer", "minimum": 1 }
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        }
       }
     },
     "steps": {
@@ -44,38 +116,104 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "status", "notApplicableReason", "decidedBy"],
+        "required": [
+          "id",
+          "status",
+          "notApplicableReason",
+          "decidedBy"
+        ],
         "properties": {
-          "id": { "$ref": "#/$defs/stepId" },
-          "status": { "enum": ["notStarted", "working", "waitingForSimon", "done", "notApplicable"] },
-          "notApplicableReason": { "type": ["string", "null"], "minLength": 1, "maxLength": 4000 },
-          "decidedBy": { "enum": ["simon", "planner", null] }
+          "id": {
+            "$ref": "#/$defs/stepId"
+          },
+          "status": {
+            "enum": [
+              "notStarted",
+              "working",
+              "waitingForSimon",
+              "done",
+              "notApplicable"
+            ]
+          },
+          "notApplicableReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "decidedBy": {
+            "enum": [
+              "simon",
+              "planner",
+              null
+            ]
+          }
         }
       }
     },
     "waitingFor": {
       "oneOf": [
-        { "type": "null" },
+        {
+          "type": "null"
+        },
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["kind", "step", "approval", "outputs"],
+          "required": [
+            "kind",
+            "step",
+            "approval",
+            "outputs"
+          ],
           "properties": {
-            "kind": { "enum": ["answers", "followUpsDone"] },
-            "step": { "$ref": "#/$defs/stepId" },
-            "approval": { "type": "null" },
-            "outputs": { "type": "array", "maxItems": 0 }
+            "kind": {
+              "enum": [
+                "answers",
+                "followUpsDone"
+              ]
+            },
+            "step": {
+              "$ref": "#/$defs/stepId"
+            },
+            "approval": {
+              "type": "null"
+            },
+            "outputs": {
+              "type": "array",
+              "maxItems": 0
+            }
           }
         },
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["kind", "step", "approval", "outputs"],
+          "required": [
+            "kind",
+            "step",
+            "approval",
+            "outputs"
+          ],
           "properties": {
-            "kind": { "const": "approval" },
-            "step": { "$ref": "#/$defs/stepId" },
-            "approval": { "$ref": "#/$defs/approvalId" },
-            "outputs": { "type": "array", "minItems": 1, "maxItems": 50, "uniqueItems": true, "items": { "$ref": "#/$defs/name" } }
+            "kind": {
+              "const": "approval"
+            },
+            "step": {
+              "$ref": "#/$defs/stepId"
+            },
+            "approval": {
+              "$ref": "#/$defs/approvalId"
+            },
+            "outputs": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 50,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/name"
+              }
+            }
           }
         }
       ]
@@ -86,18 +224,84 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "step", "text", "proposed", "options", "blocking", "status", "answer", "answeredAt", "source"],
+        "required": [
+          "id",
+          "step",
+          "text",
+          "proposed",
+          "options",
+          "blocking",
+          "status",
+          "answer",
+          "answeredAt",
+          "source"
+        ],
         "properties": {
-          "id": { "$ref": "#/$defs/questionId" },
-          "step": { "enum": ["S3", "S4"] },
-          "text": { "type": "string", "minLength": 1, "maxLength": 4000 },
-          "proposed": { "type": ["string", "null"], "minLength": 1, "maxLength": 4000 },
-          "options": { "type": "array", "maxItems": 6, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 200 } },
-          "blocking": { "type": "boolean" },
-          "status": { "enum": ["open", "answered", "later", "notApplicable"] },
-          "answer": { "type": ["string", "null"], "maxLength": 4000 },
-          "answeredAt": { "type": ["string", "null"], "format": "date-time" },
-          "source": { "enum": ["tab", "terminal", "scan", null] }
+          "id": {
+            "$ref": "#/$defs/questionId"
+          },
+          "step": {
+            "enum": [
+              "S3",
+              "S4"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "proposed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "options": {
+            "type": "array",
+            "maxItems": 6,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "blocking": {
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "answered",
+              "later",
+              "notApplicable"
+            ]
+          },
+          "answer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4000
+          },
+          "answeredAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "source": {
+            "enum": [
+              "tab",
+              "terminal",
+              "scan",
+              null
+            ]
+          }
         }
       }
     },
@@ -107,24 +311,66 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "step", "title", "kind", "file", "pullRequest", "parts"],
+        "required": [
+          "id",
+          "step",
+          "title",
+          "kind",
+          "file",
+          "pullRequest",
+          "parts"
+        ],
         "properties": {
-          "id": { "$ref": "#/$defs/name" },
-          "step": { "$ref": "#/$defs/stepId" },
-          "title": { "type": "string", "minLength": 1, "maxLength": 200 },
-          "kind": { "enum": ["document", "stackReview", "backlog", "files"] },
-          "file": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}\\.(md|json)$" },
-          "pullRequest": { "type": ["string", "null"], "pattern": "^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+$" },
+          "id": {
+            "$ref": "#/$defs/name"
+          },
+          "step": {
+            "$ref": "#/$defs/stepId"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "kind": {
+            "enum": [
+              "document",
+              "stackReview",
+              "backlog",
+              "files"
+            ]
+          },
+          "file": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}\\.(md|json)$"
+          },
+          "pullRequest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+$"
+          },
           "parts": {
             "type": "array",
             "maxItems": 500,
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["id", "label"],
+              "required": [
+                "id",
+                "label"
+              ],
               "properties": {
-                "id": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$" },
-                "label": { "type": "string", "minLength": 1, "maxLength": 200 }
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
               }
             }
           }
@@ -137,23 +383,80 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["at", "kind", "target", "text", "by", "source"],
+        "required": [
+          "at",
+          "kind",
+          "target",
+          "text",
+          "by",
+          "source"
+        ],
         "properties": {
-          "at": { "type": "string", "format": "date-time" },
-          "kind": { "enum": ["answered", "later", "notApplicable", "followUpsDone", "approved", "changesRequested", "commented", "stepDone", "refused"] },
-          "target": { "type": "string", "pattern": "^([QF]-[0-9]{2}|S[0-9]+|A[0-9]+)$" },
-          "text": { "type": ["string", "null"], "maxLength": 4000 },
-          "by": { "enum": ["simon", "planner"] },
-          "source": { "enum": ["tab", "terminal", "planner"] }
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "kind": {
+            "enum": [
+              "answered",
+              "later",
+              "notApplicable",
+              "followUpsDone",
+              "approved",
+              "changesRequested",
+              "commented",
+              "stepDone",
+              "refused"
+            ]
+          },
+          "target": {
+            "type": "string",
+            "pattern": "^([QF]-[0-9]{2}|S[0-9]+|A[0-9]+)$"
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4000
+          },
+          "by": {
+            "enum": [
+              "simon",
+              "planner"
+            ]
+          },
+          "source": {
+            "enum": [
+              "tab",
+              "terminal",
+              "planner"
+            ]
+          }
         }
       }
     }
   },
   "$defs": {
-    "planId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
-    "stepId": { "type": "string", "pattern": "^S[0-9]{1,2}$" },
-    "approvalId": { "type": "string", "pattern": "^A[0-9]{1,2}$" },
-    "questionId": { "type": "string", "pattern": "^[QF]-[0-9]{2}$" },
-    "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" }
+    "planId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "stepId": {
+      "type": "string",
+      "pattern": "^S[0-9]{1,2}$"
+    },
+    "approvalId": {
+      "type": "string",
+      "pattern": "^A[0-9]{1,2}$"
+    },
+    "questionId": {
+      "type": "string",
+      "pattern": "^[QF]-[0-9]{2}$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    }
   }
 }

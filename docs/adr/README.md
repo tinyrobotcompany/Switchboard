@@ -16,5 +16,6 @@ when Simon merges the pull request that adds it. Later changes supersede a recor
 | [0009](0009-linux-through-homebrew-and-an-apt-repository.md) | Linux through Homebrew and a signed apt repository | Accepted |
 | [0010](0010-plan-reaches-github-only-through-agents.md) | Plan reaches GitHub only through agents; Switchboard never contacts GitHub | Accepted |
 | [0011](0011-plan-state-file.md) | A plan state file joins the planner and the Plan tab | Accepted; partly superseded by 0013 |
-| [0012](0012-plan-workflow-definition.md) | One workflow definition, in custom-skills, as JSON | Accepted |
+| [0012](0012-plan-workflow-definition.md) | One workflow definition, in custom-skills, as JSON | Accepted; partly superseded by 0014 |
 | [0013](0013-plan-replies-are-separate-files.md) | Simon's replies are separate files, each created once | Accepted |
+| [0014](0014-one-workflow-copy-per-version.md) | One copy of each workflow version, beside the plans | Accepted |
