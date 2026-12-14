@@ -387,29 +387,30 @@ describe('the terminal view drawing', () => {
     }
   })
 
-  test('an image dragged over the terminal says it can be dropped, and dropped, its path is pasted into the agent', async () => {
+  // Simon's drop of a .md file on 2026-12-14 was refused (issue #162): any file is given to the agent now.
+  test('a file dragged over the terminal says it can be dropped, and dropped, its path is pasted into the agent', async () => {
     const sent: { url: string; init: RequestInit }[] = []
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
       sent.push({ url, init })
-      return new Response(JSON.stringify({ path: '/Users/simon/.switchboard/drops/a1.png' }), { status: 201 })
+      return new Response(JSON.stringify({ path: '/Users/simon/.switchboard/drops/a1/PRD.md' }), { status: 201 })
     })
     render(<View />)
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
     goLive()
     const area = screen.getByTestId('terminal-drop-area')
-    const photo = new File([new Uint8Array([0x89, 0x50])], 'IMG_0042.png', { type: 'image/png' })
+    const photo = new File(['# Plan'], 'PRD.md', { type: 'text/markdown' })
     const transfer = { types: ['Files'], files: [photo], dropEffect: 'none' }
 
     fireEvent.dragOver(area, { dataTransfer: transfer })
-    expect(screen.getByText('Drop to give the image to the agent')).toBeDefined()
+    expect(screen.getByText('Drop to give the file to the agent')).toBeDefined()
     fireEvent.drop(area, { dataTransfer: transfer })
 
-    await waitFor(() => expect(xterm.terminals[0].pasted).toEqual(['/Users/simon/.switchboard/drops/a1.png ']))
+    await waitFor(() => expect(xterm.terminals[0].pasted).toEqual(['/Users/simon/.switchboard/drops/a1/PRD.md ']))
     expect(sent).toHaveLength(1)
-    expect(sent[0].url).toBe('/api/drops')
+    expect(sent[0].url).toBe('/api/drops?name=PRD.md')
     expect(sent[0].init.method).toBe('POST')
     expect(sent[0].init.body).toBe(photo)
-    expect(screen.queryByText('Drop to give the image to the agent')).toBeNull()
+    expect(screen.queryByText('Drop to give the file to the agent')).toBeNull()
     expect(xterm.terminals[0].focused).toBe(true)
   })
 
@@ -419,7 +420,7 @@ describe('the terminal view drawing', () => {
 
     fireEvent.dragOver(screen.getByTestId('terminal-drop-area'), { dataTransfer: { types: ['text/plain'], files: [] } })
 
-    expect(screen.queryByText('Drop to give the image to the agent')).toBeNull()
+    expect(screen.queryByText('Drop to give the file to the agent')).toBeNull()
   })
 
   test('dragging away hides the hint', async () => {
@@ -430,20 +431,20 @@ describe('the terminal view drawing', () => {
     fireEvent.dragOver(area, { dataTransfer: { types: ['Files'], files: [] } })
     fireEvent.dragLeave(area, { relatedTarget: null })
 
-    expect(screen.queryByText('Drop to give the image to the agent')).toBeNull()
+    expect(screen.queryByText('Drop to give the file to the agent')).toBeNull()
   })
 
   test('a refused drop says why in the header', async () => {
-    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: 'Only PNG, JPEG, GIF and WebP images can be dropped on an agent.' }), { status: 415 }))
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: 'Files over 20 MB cannot be dropped on an agent.' }), { status: 413 }))
     render(<View />)
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1))
     goLive()
 
     fireEvent.drop(screen.getByTestId('terminal-drop-area'), {
-      dataTransfer: { types: ['Files'], files: [new File(['x'], 'a.heic', { type: 'image/heic' })] },
+      dataTransfer: { types: ['Files'], files: [new File(['x'], 'big.bin')] },
     })
 
-    expect(await screen.findByText('Only PNG, JPEG, GIF and WebP images can be dropped on an agent.')).toBeDefined()
+    expect(await screen.findByText('Files over 20 MB cannot be dropped on an agent.')).toBeDefined()
     expect(xterm.terminals[0].pasted).toEqual([])
   })
 
@@ -464,7 +465,7 @@ describe('the terminal view drawing', () => {
       dataTransfer: { types: ['Files'], files: [new File(['x'], 'a.png', { type: 'image/png' })] },
     })
 
-    expect(await screen.findByText('The terminal is not connected, so the image was not given to the agent. Reload the page and drop it again.')).toBeDefined()
+    expect(await screen.findByText('The terminal is not connected, so the file was not given to the agent. Reload the page and drop it again.')).toBeDefined()
     expect(sent).toEqual([])
   })
 })

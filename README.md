@@ -158,7 +158,7 @@ run, grouped by run with its workflow name and phase, says whether it needs you,
 (silent for over 10 minutes without finishing) or is done, with its type, model and tokens. Details shows the same list
 for sessions running elsewhere. Details also shows the agents' return-format reports as cards, newest first and open, older ones folded: each named after its `AGENT:`, with who wrote it, when and (for a sub-agent) its tokens, and every field word for word; a report missing fields says which. Sessions running elsewhere, and those quiet for over a day under Earlier, are on the overview: their
 "Details" offer "Continue in terminal" to resume them in a terminal here. "New agent" starts Claude Code or Codex in a
-folder inside your home folder and shows its terminal; Tab completes the folder as in a shell. "Appearance", in a
+folder inside your home folder and shows its terminal; Tab completes the folder as in a shell. Drag any file (an image, a `.md`, a PDF…) onto an agent's terminal to give it to the agent, as in a native terminal: Switchboard keeps a copy under its own name in `~/.switchboard/drops` for a day (owner-only, at most 20 MB) and types its path. "Appearance", in a
 terminal's header, sets the theme (Midnight, Daylight, Ember or Neon), the text size, the font (JetBrains Mono, Fira Code
 or IBM Plex Mono) and the cursor of that terminal alone, remembered in this browser until its agent ends; "Use for all terminals" makes its look
 the default for every terminal, and "Use the default" drops its own; in the terminal, ⌘ + and ⌘ − (Ctrl on

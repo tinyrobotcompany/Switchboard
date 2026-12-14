@@ -118,6 +118,32 @@ rule that keeps a page from learning the disk's layout). So Switchboard gets one
 - **Rejected:** pasting the file's own path (the browser never gives it); a native helper app (ADR-0001's costs);
   uploading into the project folder (it would mix Simon's images into his repositories).
 
+## Decision of 2026-12-14 (Simon): any file, with its own name
+
+Simon dropped a `.md` file on an agent and it was refused (issue #162). He decided that **any file** may be dropped and
+that it **keeps its own name**. This amends the 2026-12-11 decision above:
+
+- **Any file type.** "Only images" no longer applies: the bytes are not judged. Switchboard only keeps the file and
+  pastes its path. It never opens, parses or runs it, and the file is created `0600`, never runnable. What the agent
+  does with the file is up to the agent, as with a file dropped in a native terminal.
+- **Its own name.** The page sends the name with the file (`POST /api/drops?name=…`), and the file is kept as
+  `<state directory>/drops/<random folder>/<name>`. The random folder, made `0700`, keeps every drop apart and unguessable.
+  The name is cleaned before it is used:
+  - only its last part is kept, so `/` and `\` cannot leave the folder;
+  - control characters and invisible formatting characters are removed, such as a right-to-left override that would
+    make it read differently in the terminal;
+  - leading dots and spaces are removed, so the file is never hidden and never `..`;
+  - it is cut to 200 bytes, with its extension kept;
+  - `dropped-file` is used when nothing is left.
+
+  The name is never logged.
+- **Unchanged:** the session cookie and Switchboard's own Origin are required (rules 3, 4); at most 20 MB, read with a
+  limit; kept for a day, then removed with its folder at the next drop.
+- **Rejected:** limiting drops to text and documents, which Simon would keep outgrowing; random names, which would
+  leave the agent with `3f9a….md` instead of `PRD.md`.
+- **Risk:** small. The endpoint already wrote files, and only Simon's signed-in page can reach it. A file's content
+  can now be anything, but nothing in Switchboard reads it.
+
 ## Alternatives considered
 
 - **No auth (localhost is trusted):** exploitable from any web page via DNS rebinding. Rejected.
