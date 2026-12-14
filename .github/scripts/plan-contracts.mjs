@@ -95,3 +95,23 @@ export function replyFileName(reply, suffix) {
   if (!/^[0-9a-f]{8}$/.test(suffix ?? '')) throw new Error('a comment needs a random suffix of 8 hex digits');
   return `comment-${reply.at.replace(/\D/g, '')}-${suffix}.json`;
 }
+
+/** Problems with a board copy, for the plan it belongs to. */
+export function boardProblems(board, plan) {
+  if (board.planId !== plan.id) return ['the board copy is for another plan'];
+  if (board.repository !== plan.repository.name) return [`the board copy is for ${board.repository}, not ${plan.repository.name}`];
+  const problems = [];
+  const numbers = board.issues.map((i) => i.number);
+  for (const n of twice(numbers)) problems.push(`issue #${n} appears twice`);
+  for (const id of twice(board.gates.map((g) => g.id))) problems.push(`gate ${id} appears twice`);
+  const gates = new Set(board.gates.map((g) => g.id));
+  const epics = new Set(board.issues.filter((i) => i.epic).map((i) => i.number));
+  for (const issue of board.issues) {
+    for (const n of issue.blockedBy) if (!numbers.includes(n)) problems.push(`#${issue.number} is blocked by unknown issue #${n}`);
+    if (issue.blockedBy.includes(issue.number)) problems.push(`#${issue.number} is blocked by itself`);
+    if (issue.parent !== null && !numbers.includes(issue.parent)) problems.push(`#${issue.number} has unknown parent #${issue.parent}`);
+    else if (issue.parent !== null && !epics.has(issue.parent)) problems.push(`#${issue.number}: its parent #${issue.parent} is not an epic`);
+    if (issue.gate !== null && !gates.has(issue.gate)) problems.push(`#${issue.number} has unknown gate ${issue.gate}`);
+  }
+  return problems;
+}
