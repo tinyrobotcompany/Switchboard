@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, test } from 'vitest'
 import { ReportCards, missingFields } from '../app/_overview/ReportCards'
 import type { Report, SubAgentSnapshot, TokenUsage } from '../app/_overview/types'
@@ -71,6 +71,25 @@ describe('report cards (issue #40, PRD UI-04)', () => {
     expect(cards.map((card) => card.getAttribute('aria-label'))).toEqual(['Report from second', 'Report from first'])
     expect(cards.map((card) => card.querySelector('details')?.open)).toEqual([true, false])
     expect(screen.getByRole('heading', { name: 'Reports (2)' })).toBeDefined()
+  })
+
+  test('a report without a time says nothing about when (Codex review of #159)', () => {
+    render(<ReportCards reports={[report({ agentId: null, timestamp: null }, { AGENT: 'AiC' })]} agents={[]} now={now} />)
+    expect(screen.getByText('This session')).toBeDefined()
+  })
+
+  test('a card Simon opened stays open when a new report arrives, which opens as the newest (Codex review of #159)', () => {
+    const first = report({ timestamp: '2026-12-14T08:00:00Z' }, { AGENT: 'first' })
+    const second = report({ timestamp: '2026-12-14T09:00:00Z' }, { AGENT: 'second' })
+    const third = report({ timestamp: '2026-12-14T09:30:00Z' }, { AGENT: 'third' })
+    const { rerender } = render(<ReportCards reports={[first, second]} agents={[agent]} now={now} />)
+    const opened = (name: string) => screen.getByRole('article', { name: `Report from ${name}` }).querySelector('details')!
+
+    opened('first').open = true
+    fireEvent(opened('first'), new Event('toggle'))
+    rerender(<ReportCards reports={[first, second, third]} agents={[agent]} now={now} />)
+
+    expect([opened('third').open, opened('second').open, opened('first').open]).toEqual([true, true, true])
   })
 
   test('nothing is shown without reports', () => {
