@@ -1,0 +1,296 @@
+{
+  "schemaVersion": 1,
+  "workflow": {
+    "name": "standard",
+    "version": 1
+  },
+  "id": "plant-care",
+  "revision": 12,
+  "updatedAt": "2026-12-14T10:40:00Z",
+  "idea": "A small iOS app that reminds me to water my plants, with a photo of each plant.",
+  "repository": {
+    "path": null,
+    "name": "example/plant-care",
+    "isNew": true
+  },
+  "planner": {
+    "agent": "claudeCode",
+    "terminal": "swb-plan-plant-care"
+  },
+  "steps": [
+    {
+      "id": "S1",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S2",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S3",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S4",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S5",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S6",
+      "status": "waitingForSimon",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S7",
+      "status": "notStarted",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S8",
+      "status": "notStarted",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S9",
+      "status": "notStarted",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S10",
+      "status": "notStarted",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S11",
+      "status": "notStarted",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S12",
+      "status": "notStarted",
+      "notApplicableReason": null,
+      "decidedBy": null
+    }
+  ],
+  "waitingFor": {
+    "kind": "approval",
+    "step": "S6",
+    "approval": "A2",
+    "outputs": [
+      "prd"
+    ]
+  },
+  "questions": [
+    {
+      "id": "Q-01",
+      "step": "S3",
+      "text": "What problem does this solve, and for whom?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Simon forgets to water his plants; the app reminds him",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-02",
+      "step": "S3",
+      "text": "Who are the users: Simon only, a customer, the public?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Simon only",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-03",
+      "step": "S3",
+      "text": "Who is the customer or owner, if not Simon? Is there a contract or quote behind it?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Simon; no contract",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-04",
+      "step": "S3",
+      "text": "What does \"done\" look like for the first version? How will Simon know it works?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "A reminder arrives on the due day for each plant",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-05",
+      "step": "S3",
+      "text": "What is explicitly out of scope?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Sharing, accounts, a web version",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-06",
+      "step": "S3",
+      "text": "Is there a fixed date or event it must meet? (Gates stay milestones; a date is recorded as a constraint.)",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "No fixed date",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-07",
+      "step": "S3",
+      "text": "Which platforms and devices: web, iOS, Android, desktop, command line, hardware?",
+      "proposed": null,
+      "options": [
+        "iPhone only",
+        "iPhone and iPad",
+        "iPhone, iPad and web"
+      ],
+      "blocking": true,
+      "status": "answered",
+      "answer": "iPhone only",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-08",
+      "step": "S3",
+      "text": "New repository or existing one? Under which GitHub organisation?",
+      "proposed": "New repository (no repository called plant-care exists yet)",
+      "options": [
+        "New repository",
+        "Existing repository"
+      ],
+      "blocking": true,
+      "status": "answered",
+      "answer": "New repository",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-09",
+      "step": "S3",
+      "text": "Does the standard stack in `AGENTS.md` fit this project as it is? If not, which layers don't fit, and why?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Yes",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-10",
+      "step": "S3",
+      "text": "Does the customer or the target platform impose any technology (language, cloud, database, identity provider, app stores)?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "notApplicable",
+      "answer": "The app needs no backend",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "F-01",
+      "step": "S4",
+      "text": "Should a reminder repeat when a plant is not watered on the day?",
+      "proposed": null,
+      "options": [
+        "Yes, the next day",
+        "No"
+      ],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Yes, the next day",
+      "answeredAt": "2026-12-14T10:08:00Z",
+      "source": "terminal"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "prd",
+      "step": "S6",
+      "title": "Plant care — Product Requirements",
+      "kind": "document",
+      "file": "prd.md",
+      "pullRequest": null,
+      "parts": [
+        {
+          "id": "G-02",
+          "label": "Goal G-02"
+        },
+        {
+          "id": "PLT-01",
+          "label": "PLT-01 Add a plant"
+        },
+        {
+          "id": "PLT-02",
+          "label": "PLT-02 Reminder on the due day"
+        }
+      ]
+    }
+  ],
+  "history": [
+    {
+      "at": "2026-12-14T10:09:00Z",
+      "kind": "followUpsDone",
+      "target": "S4",
+      "text": null,
+      "by": "simon",
+      "source": "tab"
+    },
+    {
+      "at": "2026-12-14T10:31:00Z",
+      "kind": "approved",
+      "target": "A1",
+      "text": null,
+      "by": "simon",
+      "source": "tab"
+    },
+    {
+      "at": "2026-12-14T10:40:00Z",
+      "kind": "stepDone",
+      "target": "S6",
+      "text": "PRD drafted on branch docs/plant-care-prd",
+      "by": "planner",
+      "source": "planner"
+    }
+  ]
+}

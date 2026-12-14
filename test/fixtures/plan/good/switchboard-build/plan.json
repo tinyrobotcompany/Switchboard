@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "workflow": {
+    "name": "standard",
+    "version": 1
+  },
+  "id": "switchboard-plan",
+  "revision": 41,
+  "updatedAt": "2026-12-14T11:20:00Z",
+  "idea": "Plan: from idea to an agent-ready plan, and the agents working on it, in Switchboard.",
+  "repository": {
+    "path": "/Users/example/demo-project",
+    "name": "example/switchboard",
+    "isNew": false
+  },
+  "planner": {
+    "agent": "claudeCode",
+    "terminal": null
+  },
+  "steps": [
+    {
+      "id": "S1",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S2",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S3",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S4",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S5",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S6",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S7",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S8",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S9",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S10",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S11",
+      "status": "working",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S12",
+      "status": "notStarted",
+      "notApplicableReason": null,
+      "decidedBy": null
+    }
+  ],
+  "waitingFor": null,
+  "questions": [],
+  "outputs": [],
+  "history": [
+    {
+      "at": "2026-12-14T11:00:00Z",
+      "kind": "approved",
+      "target": "A5",
+      "text": null,
+      "by": "simon",
+      "source": "tab"
+    },
+    {
+      "at": "2026-12-14T11:20:00Z",
+      "kind": "stepDone",
+      "target": "S10",
+      "text": "7 issues on the board",
+      "by": "planner",
+      "source": "planner"
+    }
+  ]
+}
