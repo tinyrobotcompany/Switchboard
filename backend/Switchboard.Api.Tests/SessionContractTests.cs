@@ -25,6 +25,8 @@ public sealed class SessionContractTests
         Ev(new ToolCallStarted("c2", "Bash", "gh pr create"), 7),
         Ev(new TokensUsed(new TokenUsage(10, 20, 300, 40, 5)), 7),
         Ev(new PullRequestOpened(64, "https://github.com/example/demo/pull/64"), 8),
+        Ev(new BackgroundShellStarted("b1", "npm run dev"), 8),
+        Ev(new BackgroundShellFinished("b1"), 8),
         Ev(new IgnoredLine("file-history-snapshot"), 8),
         Ev(new UnrecognisedLine("unknown type new-thing"), 9),
         Ev(new AttentionRaised(AttentionKind.PermissionPrompt, "Bash: gh pr create"), 9),

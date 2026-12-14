@@ -11,6 +11,7 @@ import { buildOverview, buildSidebar, type Card, type Overview as OverviewData }
 import { EndAgent } from './EndAgent'
 import { NewAgent } from './NewAgent'
 import { loadOlderPage, olderRemaining as readOlderRemaining } from './older'
+import { BackgroundShells } from './BackgroundShells'
 import { SessionDetails } from './SessionDetails'
 import { SubAgents } from './SubAgents'
 import { useSeen } from './seen'
@@ -229,7 +230,7 @@ export function OverviewView({
   // A terminal whose session is known can also show that session's details, while staying connected (Simon's test of
   // 2026-12-08: "once in the terminal screen, I don't see how to come back to this screen").
   // The tab shown in one terminal's pane other than its terminal: its details, or its sub-agents (issue #30).
-  const [paneTab, setPaneTab] = useState<{ terminal: string; tab: 'details' | 'agents' } | null>(null)
+  const [paneTab, setPaneTab] = useState<{ terminal: string; tab: 'details' | 'agents' | 'shells' } | null>(null)
   const sessionOf = (terminalId: string) => {
     const sessionId = terminals.find((t) => t.id === terminalId)?.sessionId
     const session = sessionId ? sessions.find((s) => s.id === sessionId) : undefined
@@ -399,6 +400,7 @@ export function OverviewView({
                   <div role="tablist" aria-label="Terminal, details or sub-agents" className="flex flex-1 gap-1">
                     {tab('Terminal', shownTab === null, () => setPaneTab(null))}
                     {tab('Details', shownTab === 'details', () => setPaneTab({ terminal: id, tab: 'details' }))}
+                    {(known.session.backgroundShells?.length ?? 0) > 0 && tab(`Shells (${known.session.backgroundShells!.length})`, shownTab === 'shells', () => setPaneTab({ terminal: id, tab: 'shells' }))}
                     {hasSubAgents && tab(`Sub-agents (${known.session.agents.length})`, shownTab === 'agents',
                       () => setPaneTab({ terminal: id, tab: 'agents' }))}
                   </div>
@@ -418,7 +420,12 @@ export function OverviewView({
               </div>
               {shownTab === 'details' && known && (
                 <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-6">
-                  <SessionDetails key={known.session.id} session={known.session} card={known.card} runningHere now={now} />
+                  <SessionDetails key={known.session.id} session={known.session} card={known.card} runningHere terminalId={id} now={now} />
+                </div>
+              )}
+              {shownTab === 'shells' && known && (
+                <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-6">
+                  <BackgroundShells shells={known.session.backgroundShells ?? []} terminalId={id} />
                 </div>
               )}
               {shownTab === 'agents' && known && (

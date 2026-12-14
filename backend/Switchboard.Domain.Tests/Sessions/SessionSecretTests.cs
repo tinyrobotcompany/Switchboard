@@ -27,6 +27,7 @@ public sealed class SessionSecretTests
         session.Apply(Ev(new SubAgentStarted($"Check {Key}", "general-purpose", null, null, null, null), 6, "a1"));
         session.Apply(Ev(new MessageAdded(MessageRole.Assistant, $"Found {Key}"), 7, "a1"));
         session.Apply(Ev(new UnrecognisedLine("unknown type"), 8, raw: $"{{\"token\":\"{Key}\"}}"));
+        session.Apply(Ev(new BackgroundShellStarted("b1", $"export GITHUB_TOKEN={Key}"), 9));
         session.Apply(Ev(new ScreenRead(null, $"Reading {Key}"), 9));
         return session;
     }
@@ -45,6 +46,7 @@ public sealed class SessionSecretTests
         Assert.Equal($"Found {Hidden}", agent.LastMessage?.Text);
         Assert.Equal($"{{\"token\":\"{Hidden}\"}}", Assert.Single(shown.Diagnostics.RecentUnrecognised).Raw);
         Assert.Equal($"Reading {Hidden}", shown.ScreenActivity);
+        Assert.Equal($"export GITHUB_TOKEN={Hidden}", Assert.Single(shown.BackgroundShells!).Command);
     }
 
     [Fact]

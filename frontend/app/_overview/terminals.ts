@@ -92,3 +92,13 @@ export async function completeFolder(path: string): Promise<string[] | null> {
 }
 
 const CompletionTimeoutMs = 2000
+
+/** Requests a stop for one shell; a later session update confirms that it ended. */
+export async function stopBackgroundShell(terminalId: string, shellId: string): Promise<string | null> {
+  try {
+    const response = await fetch(`/api/terminals/${encodeURIComponent(terminalId)}/shells/${encodeURIComponent(shellId)}/stop`, { method: 'POST', credentials: 'same-origin' })
+    return response.ok ? null : await reason(response)
+  } catch {
+    return 'Could not reach Switchboard. Check the shell before trying again.'
+  }
+}

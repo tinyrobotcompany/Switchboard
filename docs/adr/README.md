@@ -19,3 +19,4 @@ when Simon merges the pull request that adds it. Later changes supersede a recor
 | [0012](0012-plan-workflow-definition.md) | One workflow definition, in custom-skills, as JSON | Accepted; partly superseded by 0014 |
 | [0013](0013-plan-replies-are-separate-files.md) | Simon's replies are separate files, each created once | Accepted |
 | [0014](0014-one-workflow-copy-per-version.md) | One copy of each workflow version, beside the plans | Accepted |
+| [0015](0015-background-shells-and-individual-stop.md) | Background shells are tracked independently, with individual stop controls | Accepted |

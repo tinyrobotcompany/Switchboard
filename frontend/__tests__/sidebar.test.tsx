@@ -7,7 +7,7 @@ afterEach(cleanup)
 
 const item = (id: string, state: SidebarItem['state'], label = 'last line', unread = false): SidebarItem =>
   ({ id, name: id, agent: 'Codex', label, age: '3m ago', state, unread, terminalId: `t-${id}` })
-const none: Sidebar = { needsYou: [], yourTurn: [], working: [], idle: [] }
+const none: Sidebar = { needsYou: [], yourTurn: [], working: [], background: [], idle: [] }
 
 function show(sidebar: Partial<Sidebar>, current: string | null = null) {
   render(<SessionSidebar sidebar={{ ...none, ...sidebar }} current={current} onOverview={() => {}} onChoose={() => {}} />)
@@ -96,4 +96,10 @@ describe('the sidebar groups the agents Switchboard runs by what they need from 
     for (const button of screen.getAllByRole('button')) expect(button.className).toContain('shrink-0')
     for (const tag of screen.getAllByText('Codex')) expect(tag.className).toMatch(/whitespace-nowrap/)
   })
+})
+
+test('background shells have a distinct section before Working, below attention and replies', () => {
+  show({ ...everyKind(), background: [item('shell-agent', 'background', '2 background shells')] })
+  expect(screen.getAllByRole('heading').map(h => h.textContent)).toEqual(['Needs you (1)', 'Your turn (2)', 'Background (1)', 'Working (1)', 'Idle (1)'])
+  expect(within(screen.getByRole('region', { name: 'Background' })).getByText('2 background shells')).toBeTruthy()
 })

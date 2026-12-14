@@ -7,6 +7,7 @@ namespace Switchboard.Domain.Sessions;
 public sealed class Session : Activity
 {
     private readonly List<SubAgent> agents = [];
+    private readonly Dictionary<string, BackgroundShell> backgroundShells = new(StringComparer.Ordinal);
     private readonly List<Report> reports = [];
     private readonly List<PullRequest> pullRequests = [];
     private readonly List<RecentMessage> recentMessages = [];
@@ -29,6 +30,17 @@ public sealed class Session : Activity
     public IReadOnlyList<SubAgent> Agents => agents.AsReadOnly();
     public IReadOnlyList<Report> Reports => reports.AsReadOnly();
     public IReadOnlyList<PullRequest> PullRequests => pullRequests.AsReadOnly();
+
+    /// <summary>Raw, unambiguous command for native control only. Display consumers must use ToSnapshot.</summary>
+    public string? UniqueBackgroundShellCommand(string id)
+    {
+        var command = backgroundShells.GetValueOrDefault(id)?.Command;
+        if (command is null) return null;
+        var normalized = Words(command);
+        return backgroundShells.Values.Count(s => Words(s.Command) == normalized) == 1 ? command : null;
+    }
+
+    private static string Words(string command) => string.Join(' ', command.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>The session's own last messages, oldest first; a sub-agent's are not part of it.</summary>
     public IReadOnlyList<RecentMessage> RecentMessages => recentMessages.AsReadOnly();
@@ -75,6 +87,18 @@ public sealed class Session : Activity
             ScreenPrompt = screen.Question; // Read from the screen, not done by the agent: no activity.
             screenPromptKind = screen.Kind;
             ScreenActivity = screen.Activity;
+            return;
+        }
+
+        // Shell lifecycle does not start a new turn or clear a question/finished reply.
+        if (e.AgentId is null && e.Payload is BackgroundShellStarted shell)
+        {
+            backgroundShells[shell.Id] = new BackgroundShell(shell.Id, shell.Command);
+            return;
+        }
+        if (e.AgentId is null && e.Payload is BackgroundShellFinished ended)
+        {
+            backgroundShells.Remove(ended.Id);
             return;
         }
 
@@ -245,5 +269,5 @@ public sealed class Session : Activity
         TotalTokens, Shown.Of(CurrentTool), Shown.Of(LastMessage), Shown.Of(Waiting), NeedsAttention,
         [.. agents.Select(a => a.ToSnapshot())], [.. reports.Select(Shown.Of)], [.. pullRequests],
         new DiagnosticsSnapshot(Diagnostics.Ignored, Diagnostics.Unrecognised, [.. Diagnostics.RecentUnrecognised.Select(Shown.Of)]),
-        SecretMask.Hide(ScreenActivity));
+        SecretMask.Hide(ScreenActivity), [.. backgroundShells.Values.Select(s => s with { Command = SecretMask.Hide(s.Command)! })]);
 }

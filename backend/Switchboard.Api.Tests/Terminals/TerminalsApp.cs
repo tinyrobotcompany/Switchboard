@@ -22,6 +22,8 @@ internal sealed class TerminalsApp(SwitchboardFactory factory, ITerminalHost ter
             }
         }));
 
+    public TerminalInputGate Input => app.Services.GetRequiredService<TerminalInputGate>();
+
     public TestServer Server => app.Server;
 
     /// <summary>The sessions this host shows, which a test fills as the log follower would.</summary>
