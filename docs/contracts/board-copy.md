@@ -17,8 +17,9 @@ The schema is [`board-copy.schema.json`](board-copy.schema.json); `boardProblems
 | `gates[]` | The plan's gates: `id` (`PL2`), its `label` (`phase:pl2`) and `name`. |
 | `issues[]` | Every epic and issue of the plan, at most 1,000: `number`, `backlogId` (`SWB-090`, or `null`), `title`, `url`, `state` (`open`, `closed`), `epic`, `parent` (the epic's number), the board's `status` and `priority` fields, `gate`, `labels`, `blockedBy` (issue numbers, from the brief's Dependencies section), `pullRequests` (`number`, `url`, `state`: `open`, `merged`, `closed`, and `branch`) and `body`, the brief as Markdown (at most 64 KiB). |
 
-Every number in `blockedBy` and `parent` must be an issue in the copy, and every `gate` one of its
-`gates`. URLs must be `https://github.com/…` issue, pull request and project addresses; anything else
+A copy for another plan or another `repository` than the plan's is refused. Every number in
+`blockedBy` and `parent` must be an issue in the copy, a `parent` must be an epic, no issue is blocked
+by itself, gate ids appear once, and every `gate` is one of its `gates`. URLs must be `https://github.com/…` issue, pull request and project addresses; anything else
 is refused.
 
 **Worked out by Switchboard, not stored:** an issue is **ready** when every issue it is blocked by is

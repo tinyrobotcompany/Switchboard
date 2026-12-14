@@ -7,11 +7,11 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validate } from './json-schema-lite.mjs';
-import { LIMITS, planProblems, replyFileName, replyProblems, workflowFileName } from './plan-contracts.mjs';
+import { LIMITS, planProblems, replyFileName, replyProblems, boardProblems, workflowFileName } from './plan-contracts.mjs';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const read = (file) => JSON.parse(readFileSync(path.join(repo, file), 'utf8'));
-const schema = { plan: read('docs/contracts/plan-state.schema.json'), reply: read('docs/contracts/plan-reply.schema.json') };
+const schema = { plan: read('docs/contracts/plan-state.schema.json'), reply: read('docs/contracts/plan-reply.schema.json'), board: read('docs/contracts/board-copy.schema.json') };
 const fixtures = path.join(repo, 'test/fixtures/plan');
 const workflow = read('test/fixtures/plan/workflows/standard-1.json');
 const goodPlans = readdirSync(path.join(fixtures, 'good'));
@@ -31,8 +31,8 @@ test('the fixture copy of the workflow is the one in docs/plan/PRD.md, word for 
     rows('### 5.2 Base questions', 'Changing the base questions').map(([id, group, text]) => [id, group, clean(text)]));
 });
 
-test('there are good fixtures for a plan answering questions and one waiting for an approval', () => {
-  assert.deepEqual(goodPlans.sort(), ['plant-care-a2', 'plant-care-s3']);
+test('there are good fixtures for a plan answering questions, one waiting for an approval, and one building', () => {
+  assert.deepEqual(goodPlans.sort(), ['plant-care-a2', 'plant-care-s3', 'switchboard-build']);
 });
 
 for (const name of goodPlans) {
@@ -43,6 +43,12 @@ for (const name of goodPlans) {
     assert.deepEqual(planProblems(plan, workflow, readdirSync(folder)), []);
     assert.ok(statSync(path.join(folder, 'plan.json')).size <= LIMITS.planFile);
     for (const output of plan.outputs) assert.ok(statSync(path.join(folder, output.file)).size <= LIMITS.outputFile);
+    if (existsSync(path.join(folder, 'board.json'))) {
+      const board = JSON.parse(readFileSync(path.join(folder, 'board.json'), 'utf8'));
+      assert.deepEqual(validate(schema.board, board), []);
+      assert.deepEqual(boardProblems(board, plan), []);
+      assert.ok(statSync(path.join(folder, 'board.json')).size <= LIMITS.boardFile);
+    }
     const replies = path.join(folder, 'replies');
     for (const file of existsSync(replies) ? readdirSync(replies).filter((f) => f.endsWith('.json')) : []) {
       const reply = JSON.parse(readFileSync(path.join(replies, file), 'utf8'));
@@ -68,6 +74,7 @@ const badFiles = {
   'plan-output-outside-folder.json': [schema.plan, '/outputs/0/file: must match'],
   'plan-approval-without-outputs.json': [schema.plan, 'must match exactly one'],
   'reply-changes-without-comment.json': [schema.reply, 'must match exactly one'],
+  'board-script-link.json': [schema.board, '/issues/0/url: must match'],
 };
 
 test('every bad fixture is refused by its schema, for the expected reason', () => {
@@ -203,4 +210,19 @@ test('a reply that acts has one fixed file name per target and revision, so a se
   assert.equal(replyFileName({ ...base, kind: 'comment', target: 'A2', text: 'x' }, '0a1b2c3d'), 'comment-20261214104205120-0a1b2c3d.json');
   assert.throws(() => replyFileName({ ...base, kind: 'comment', target: 'A2', text: 'x' }), /comment needs a random suffix/);
   assert.throws(() => replyFileName({ ...base, kind: 'comment', target: 'A2', text: 'x' }, '../x'), /comment needs a random suffix/);
+});
+
+test('board rules: it belongs to its plan, and issues it links to exist', () => {
+  const plan = loadPlan('switchboard-build');
+  const board = JSON.parse(readFileSync(path.join(planFolder('switchboard-build'), 'board.json'), 'utf8'));
+  const broken = (change) => { const b = clone(board); change(b); return boardProblems(b, plan); };
+  assert.ok(broken((b) => { b.planId = 'other'; }).some((e) => e.includes('another plan')));
+  assert.ok(broken((b) => { b.issues[1].blockedBy = [9999]; }).some((e) => e.includes('blocked by unknown issue #9999')));
+  assert.ok(broken((b) => { b.issues[1].parent = 9999; }).some((e) => e.includes('unknown parent #9999')));
+  assert.ok(broken((b) => { b.issues[1].gate = 'PL9'; }).some((e) => e.includes('unknown gate PL9')));
+  assert.ok(broken((b) => { b.issues.push(clone(b.issues[0])); }).some((e) => e.includes('appears twice')));
+  assert.ok(broken((b) => { b.repository = 'example/other'; }).some((e) => e.includes('the board copy is for example/other, not example/switchboard')));
+  assert.ok(broken((b) => { b.issues[2].parent = b.issues[1].number; }).some((e) => e.includes(`#${board.issues[2].number}: its parent #${board.issues[1].number} is not an epic`)));
+  assert.ok(broken((b) => { b.issues[1].blockedBy = [b.issues[1].number]; }).some((e) => e.includes(`#${board.issues[1].number} is blocked by itself`)));
+  assert.ok(broken((b) => { b.gates.push(clone(b.gates[0])); }).some((e) => e.includes(`gate ${board.gates[0].id} appears twice`)));
 });
