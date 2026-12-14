@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (on merge of the pull request that adds this record).
+Accepted (on merge of the pull request that adds this record). Its "How Switchboard gets it" part is superseded by ADR-0014.
 
 ## Context
 
