@@ -339,6 +339,23 @@ public sealed class TmuxTerminalHostTests : IDisposable
         Assert.False(File.Exists(Path.Combine(folder, "injected")));
     }
 
+    // tmux reads an argument that ends in ";" as the end of its command, so such a folder failed to start (security
+    // review of the watch slice, issue #37). It never ran anything: the text after it is Switchboard's own.
+    [Theory]
+    [InlineData("ends with;")]
+    [InlineData(@"ends with\;")]
+    public async Task A_project_folder_that_ends_in_a_semicolon_starts_there(string name)
+    {
+        var folder = Path.Combine(project, name);
+        Directory.CreateDirectory(folder);
+
+        var started = await Host().StartAsync(new TerminalStart(AgentKind.ClaudeCode, folder, 80, 24), CancellationToken.None);
+
+        Assert.Equal(folder, started.ProjectDirectory);
+        // tmux reports the real path (/private/var for /var on macOS), so the folder is recognised by its own name.
+        Assert.EndsWith($"/{name}", Tmux("-L", socket, "display-message", "-p", "-t", $"={started.Id}:", "#{pane_current_path}").Output.Trim(), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("relative/folder")]
     [InlineData("/no/such/folder/for/switchboard")]
