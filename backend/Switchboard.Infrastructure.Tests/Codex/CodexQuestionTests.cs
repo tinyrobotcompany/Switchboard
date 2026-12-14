@@ -90,6 +90,27 @@ public sealed class CodexQuestionTests
         Assert.Null(Read(Ask("Which model should the pilot use?"), Accepted, SimonAnswers).ToSnapshot().Attention);
     }
 
+    [Theory]
+    [InlineData("""{"accepted":false}""")]
+    [InlineData("not json")]
+    [InlineData("""{"error":"no user present"}""")]
+    public void A_question_Codex_did_not_accept_does_not_wait_for_Simon(string output)
+    {
+        var refused = Line("response_item", new { type = "function_call_output", call_id = "q1", output });
+
+        Assert.Equal(AttentionKind.Finished, Read(Ask("Which model?"), refused, TurnEnds).ToSnapshot().Attention?.Kind);
+    }
+
+    [Fact]
+    public void An_output_that_is_not_text_ends_the_call_and_does_not_wait_for_Simon()
+    {
+        var listed = Line("response_item", new { type = "function_call_output", call_id = "q1", output = new[] { new { type = "input_text", text = "accepted" } } });
+        var session = Read(Ask("Which model?"), listed, TurnEnds);
+
+        Assert.Equal(AttentionKind.Finished, session.ToSnapshot().Attention?.Kind);
+        Assert.Null(session.ToSnapshot().CurrentTool);
+    }
+
     [Fact]
     public void Once_Simon_answers_the_turn_ends_finished()
     {

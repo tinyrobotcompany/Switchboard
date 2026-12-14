@@ -139,7 +139,7 @@ public sealed partial class CodexRolloutReader
                 LineFields.RequiredText(payload, "name", "The tool call"), LineFields.Text(payload, "input", "The tool call") ?? "")),
             "response_item/function_call" => Command(payload, ToolCalls.SummariseArguments(
                 LineFields.Text(payload, "arguments", "The tool call"))),
-            "response_item/custom_tool_call_output" or "response_item/function_call_output" => Accepted(ToolCallFinished(payload)),
+            "response_item/custom_tool_call_output" or "response_item/function_call_output" => Accepted(payload, ToolCallFinished(payload)),
             "event_msg/token_count" => TokenCount(payload),
             // A turn that ends with Simon's question unanswered waits for him (issue #51).
             "event_msg/task_complete" => question is { } open
@@ -196,15 +196,39 @@ public sealed partial class CodexRolloutReader
     /// <summary>Codex's tool for asking Simon questions; accepted at once, answered in his next message (issue #51).</summary>
     private const string AskSimon = "request_user_input_async";
 
-    /// <summary>The question, shown once Codex has accepted it, after the call's output, which clears attention.</summary>
-    private ToolCallFinished Accepted(ToolCallFinished finished)
+    /// <summary>
+    /// The question, shown once Codex has accepted it ({"accepted":true}), after the call's output, which clears attention;
+    /// a question Codex refused or answered with anything else does not wait for Simon (Codex review of #160).
+    /// </summary>
+    private ToolCallFinished Accepted(JsonElement payload, ToolCallFinished finished)
     {
         if (question is { } open && open.CallId == finished.ToolCallId)
         {
-            asks = new AttentionRaised(AttentionKind.QuestionToSimon, open.Text);
+            if (LineFields.Find(payload, "output") is { ValueKind: JsonValueKind.String } output && SaysAccepted(output.GetString()))
+            {
+                asks = new AttentionRaised(AttentionKind.QuestionToSimon, open.Text);
+            }
+            else
+            {
+                question = null;
+            }
         }
 
         return finished;
+    }
+
+    private static bool SaysAccepted(string? output)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(output ?? "");
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("accepted", out var accepted) && accepted.ValueKind == JsonValueKind.True;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Simon's message answers the question.</summary>
