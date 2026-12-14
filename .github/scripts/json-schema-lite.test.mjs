@@ -73,3 +73,20 @@ test('an unsupported keyword or reference is a schema error, never silently igno
   assert.throws(() => validate({ $ref: 'other.json' }, 1), /unsupported \$ref/);
   ok({ $schema: 'x', $id: 'y', title: 't', description: 'd', $comment: 'c', type: 'null' }, null);
 });
+
+test('an unsupported keyword anywhere in the schema is an error, even where no value reaches it', () => {
+  const optional = { type: 'object', properties: { a: { type: 'string' }, rare: { type: 'string', format: 'uri' } } };
+  assert.throws(() => validate(optional, { a: 'x' }), /unsupported format "uri"/);
+  assert.throws(() => validate({ $defs: { unused: { if: {} } }, type: 'null' }, null), /unsupported keyword "if"/);
+  assert.throws(() => validate({ type: 'array', items: { not: {} } }, []), /unsupported keyword "not"/);
+  assert.throws(() => validate({ type: 'object', additionalProperties: { $ref: 'x.json' } }, {}), /unsupported \$ref/);
+  assert.throws(() => validate({ oneOf: [{ type: 'null' }, { contains: {} }] }, null), /unsupported keyword "contains"/);
+});
+
+test('a date-time must be a real moment: month, day, time and offset in range', () => {
+  for (const good of ['2024-02-29T23:59:59Z', '2026-12-31T00:00:00-12:00', '2026-04-30T12:30:00+14:00']) ok({ type: 'string', format: 'date-time' }, good);
+  for (const wrong of ['2026-99-99T99:99:99Z', '2026-13-01T00:00:00Z', '2026-00-10T00:00:00Z', '2026-04-31T00:00:00Z', '2025-02-29T00:00:00Z',
+    '2026-12-14T24:00:00Z', '2026-12-14T10:60:00Z', '2026-12-14T10:00:61Z', '2026-12-14T10:00:00+99:99', '2026-12-14T10:00:00+05:60']) {
+    bad({ type: 'string', format: 'date-time' }, wrong, 'must be a date-time');
+  }
+});
