@@ -85,6 +85,12 @@ public sealed class CodexQuestionTests
     }
 
     [Fact]
+    public void An_answer_from_Simon_clears_the_question_at_once()
+    {
+        Assert.Null(Read(Ask("Which model should the pilot use?"), Accepted, SimonAnswers).ToSnapshot().Attention);
+    }
+
+    [Fact]
     public void Once_Simon_answers_the_turn_ends_finished()
     {
         var session = Read(Ask("Which model should the pilot use?"), Accepted, SimonAnswers, TurnEnds);
