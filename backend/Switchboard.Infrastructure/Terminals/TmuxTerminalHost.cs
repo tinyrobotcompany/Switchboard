@@ -119,7 +119,7 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerm
         [
             "set-option", "-g", "history-limit", "50000", ";",
             "set-option", "-g", "mouse", "on", ";",
-            "new-session", "-d", "-s", id, "-c", start.ProjectDirectory,
+            "new-session", "-d", "-s", id, "-c", Literal(start.ProjectDirectory),
             "-x", Number(start.Columns), "-y", Number(start.Rows), "--", .. command, ";",
             "set-option", "-g", ServerOption, "1", ";",
             "set-option", "-t", target, AgentOption, start.Agent.ToString(),
@@ -356,6 +356,12 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerm
         new($"tmux {command} failed with exit code {result.ExitCode}: {result.Error.Trim()}");
 
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The text as one literal tmux argument. tmux reads an argument that ends in ";" as the end of its command, and
+    /// "\;" as a ";" kept in the text, so a final ";" gets a backslash (security review of the watch slice, issue #37).
+    /// </summary>
+    private static string Literal(string text) => text.EndsWith(';') ? $"{text[..^1]}\\;" : text;
 
     private sealed record TmuxResult(int ExitCode, string Output, string Error);
 }
