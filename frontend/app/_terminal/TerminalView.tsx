@@ -6,7 +6,7 @@ import AppearanceMenu from './AppearanceMenu'
 import FindBar, { type Matches } from './FindBar'
 import { findKey, openLink, searchDecorations } from './tools'
 import { fontOf, onMac, terminalOptions, textSizeKey, themeOf, useAppearance, type Appearance } from './appearance'
-import { dropImages, sendImage } from './drop'
+import { dropFiles, sendFile } from './drop'
 import { openTerminal, type TerminalStatus } from './socket'
 import { chosenEditor, editorLink, filePathsIn, resolvePath } from './fileLinks'
 
@@ -198,12 +198,12 @@ export default function TerminalView({ id, title, agent, directory, needsYou = f
     event.preventDefault()
     setDragging(false)
     if (status !== 'live') {
-      // Its path would go nowhere: say so rather than keep an image the agent never gets (Codex review of #143).
-      setDropProblem('The terminal is not connected, so the image was not given to the agent. Reload the page and drop it again.')
+      // Its path would go nowhere: say so rather than keep a file the agent never gets (Codex review of #143).
+      setDropProblem('The terminal is not connected, so the file was not given to the agent. Reload the page and drop it again.')
       return
     }
     setDropProblem(null)
-    void dropImages(Array.from(event.dataTransfer.files), sendImage, (text) => paste.current(text)).then(setDropProblem)
+    void dropFiles(Array.from(event.dataTransfer.files), sendFile, (text) => paste.current(text)).then(setDropProblem)
   }
 
   return (
@@ -249,7 +249,7 @@ export default function TerminalView({ id, title, agent, directory, needsYou = f
         )}
         {dragging && (
           <div style={{ backgroundColor: `${background}cc` }} className="pointer-events-none absolute inset-2 flex items-center justify-center rounded-lg border-2 border-dashed border-accent text-[15px] font-semibold text-accent">
-            Drop to give the image to the agent
+            Drop to give the file to the agent
           </div>
         )}
       </div>
