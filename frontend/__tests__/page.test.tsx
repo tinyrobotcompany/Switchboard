@@ -299,6 +299,16 @@ describe('the overview page', () => {
     expect(JSON.parse(post?.[1].body)).toEqual({ resume: 'v' })
   })
 
+  test("the details show the agents' reports as cards (issue #40)", () => {
+    const fields = [{ name: 'AGENT', value: 'tests' }, { name: 'Changes', value: '- one' }, { name: 'Risks and readiness', value: 'ready' }]
+    const reported = sessions.map((x) => x.id === 'v' ? { ...x, reports: [{ agentId: null, timestamp: '2026-12-04T11:59:00Z', fields, partial: true }] } : x)
+    render(<OverviewView overview={buildOverview(reported, now)} sessions={reported} status="live" details="v" />)
+
+    const details = screen.getByRole('region', { name: 'Voxa' })
+    expect(within(details).getByRole('heading', { name: 'Reports (1)' })).toBeDefined()
+    expect(within(details).getByRole('article', { name: 'Report from tests' })).toBeDefined()
+  })
+
   test('the last message is shown as formatted text, with links opening a new tab', () => {
     const formatted = sessions.map((x) => x.id === 'v'
       ? { ...x, lastMessage: { role: 'assistant' as const, text: '**Yes.** Run `dotnet test`.\n\n| Item | State |\n|---|---|\n| CI | green |\n\nSee [the settings](https://github.com/example/settings).' } }

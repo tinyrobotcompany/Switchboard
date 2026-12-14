@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { AgentBadge } from './Cards'
 import { Markdown } from './Markdown'
+import { ReportCards } from './ReportCards'
 import { loadMessages, type RecentMessage } from './messages'
 import type { Card } from './overview'
 import { SubAgents } from './SubAgents'
@@ -122,6 +123,8 @@ export function SessionDetails({ session, card, onStarted = () => {}, runningHer
           <div className="font-mono text-[13px]">{card.activity}</div>
         </div>
       )}
+
+      <ReportCards reports={session.reports ?? []} agents={session.agents} now={now} />
 
       {messages && messages.length > 0 ? (
         <div className="flex flex-col gap-2">

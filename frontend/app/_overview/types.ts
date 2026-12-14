@@ -39,6 +39,15 @@ export interface SubAgentSnapshot {
   finished: boolean
 }
 
+/** A return-format report, field by field and word for word (issue #33); partial when it lacks fields. */
+export interface Report {
+  /** The sub-agent that wrote it; null for the session itself. */
+  agentId: string | null
+  timestamp: string | null
+  fields: { name: string; value: string }[]
+  partial: boolean
+}
+
 export interface SessionSnapshot {
   id: string
   kind: 'claudeCode' | 'codex'
@@ -57,4 +66,6 @@ export interface SessionSnapshot {
   /** What the screen of an agent Switchboard runs shows it is doing, background work included (ADR-0008). */
   screenActivity?: string | null
   agents: SubAgentSnapshot[]
+  /** Its agents' return-format reports, oldest first (issue #33). */
+  reports?: Report[]
 }
