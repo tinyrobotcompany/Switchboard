@@ -156,7 +156,7 @@ live beside the sidebar, where you can type into it, with a Details tab, and it 
 another. A Claude Code agent also has a Sub-agents tab: each sub-agent of the Agent tool and each agent of a workflow
 run, grouped by run with its workflow name and phase, says whether it needs you, works (with the tool it runs), is idle
 (silent for over 10 minutes without finishing) or is done, with its type, model and tokens. Details shows the same list
-for sessions running elsewhere. Sessions running elsewhere, and those quiet for over a day under Earlier, are on the overview: their
+for sessions running elsewhere. Details also shows the agents' return-format reports as cards, newest first and open, older ones folded: each named after its `AGENT:`, with who wrote it, when and (for a sub-agent) its tokens, and every field word for word; a report missing fields says which. Sessions running elsewhere, and those quiet for over a day under Earlier, are on the overview: their
 "Details" offer "Continue in terminal" to resume them in a terminal here. "New agent" starts Claude Code or Codex in a
 folder inside your home folder and shows its terminal; Tab completes the folder as in a shell. "Appearance", in a
 terminal's header, sets the theme (Midnight, Daylight, Ember or Neon), the text size, the font (JetBrains Mono, Fira Code
