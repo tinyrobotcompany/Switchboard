@@ -22,6 +22,18 @@ public sealed class BackgroundShellControlTests
     private BackgroundShellControl Control() => new(terminal, catalog, new TerminalInputGate());
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Duplicate_commands_cannot_be_distinguished_by_the_native_dialog(bool afterSelection)
+    {
+        void Duplicate() => catalog.Receive(new("s1", null, null, "", new BackgroundShellStarted("b2", "sleep  600")));
+        if (afterSelection) terminal.Selecting = Duplicate;
+        else Duplicate();
+        Assert.NotNull(await Control().StopAsync("t1", "b1", CancellationToken.None));
+        Assert.DoesNotContain("x", terminal.Sent);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Secret_commands_are_verified_without_exposing_or_conflating_them(bool matches)

@@ -32,3 +32,5 @@ Regression tests cover transcript replay through session state, sidebar preceden
 ## Review trigger
 
 A stable Claude task-control API becomes available, or its task dialog changes.
+
+The native detail screen does not expose a task ID. If multiple active shells share the same command after whitespace normalization, Stop refuses the ambiguous selection and directs the user to `/tasks`; uniqueness is checked again before the stop key. Raw commands stay inside domain/application control verification, while snapshots remain secret-masked.

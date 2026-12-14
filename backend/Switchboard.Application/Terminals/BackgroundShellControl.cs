@@ -21,8 +21,10 @@ public sealed class BackgroundShellControl(ITerminalHost host, SessionCatalog se
         if (terminal is not { Agent: AgentKind.ClaudeCode, SessionId: { } sessionId })
             return "This Claude terminal is no longer available.";
         var session = sessions.Snapshot().SingleOrDefault(s => s.Id == sessionId);
-        var command = sessions.BackgroundShellCommand(sessionId, taskId);
-        if (command is null) return "That shell is no longer listed for this agent.";
+        if (session?.BackgroundShells?.Any(s => s.Id == taskId) != true)
+            return "That shell is no longer listed for this agent.";
+        var command = sessions.UniqueBackgroundShellCommand(sessionId, taskId);
+        if (command is null) return "That shell is missing or shares its command with another shell. Check /tasks in the terminal.";
         if (!CanControl(session))
             return "The agent is busy or needs your answer. Stop the shell after that, or use /tasks in its terminal.";
         if (!ShellControlScreen.Ready(await screens.ScreenAsync(terminalId, cancellationToken)))
@@ -42,7 +44,7 @@ public sealed class BackgroundShellControl(ITerminalHost host, SessionCatalog se
                 if (ShellControlScreen.IsShell(screen, command))
                 {
                     var current = sessions.Snapshot().SingleOrDefault(s => s.Id == sessionId);
-                    if (!CanControl(current) || sessions.BackgroundShellCommand(sessionId, taskId) != command)
+                    if (!CanControl(current) || sessions.UniqueBackgroundShellCommand(sessionId, taskId) != command)
                         return "The agent changed state. No stop was sent; check its terminal.";
                     await connection.SendAsync("x"u8.ToArray(), timeout.Token);
                     return null;

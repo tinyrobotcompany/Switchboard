@@ -86,3 +86,5 @@ shell only after its task notification. `409` with `{ error }` means the termina
 
 Control requires an empty input prompt and no pending question or foreground work. Browser input and resizes are rejected while the short control transaction owns the terminal; the socket closes with a visible reload instruction rather than replaying input into a changed dialog. Unexpected dialogs, unknown commands and changed task frames
 fail closed. Do not retry automatically: inspect the session first after an uncertain result.
+
+The native detail screen does not expose a task ID. If multiple active shells share the same command after whitespace normalization, Stop refuses the ambiguous selection and directs the user to `/tasks`; uniqueness is checked again before the stop key. Raw commands stay inside domain/application control verification, while snapshots remain secret-masked.

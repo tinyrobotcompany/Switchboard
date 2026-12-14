@@ -31,8 +31,16 @@ public sealed class Session : Activity
     public IReadOnlyList<Report> Reports => reports.AsReadOnly();
     public IReadOnlyList<PullRequest> PullRequests => pullRequests.AsReadOnly();
 
-    /// <summary>Raw command for native control verification only. Display consumers must use ToSnapshot.</summary>
-    public string? BackgroundShellCommand(string id) => backgroundShells.GetValueOrDefault(id)?.Command;
+    /// <summary>Raw, unambiguous command for native control only. Display consumers must use ToSnapshot.</summary>
+    public string? UniqueBackgroundShellCommand(string id)
+    {
+        var command = backgroundShells.GetValueOrDefault(id)?.Command;
+        if (command is null) return null;
+        var normalized = Words(command);
+        return backgroundShells.Values.Count(s => Words(s.Command) == normalized) == 1 ? command : null;
+    }
+
+    private static string Words(string command) => string.Join(' ', command.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>The session's own last messages, oldest first; a sub-agent's are not part of it.</summary>
     public IReadOnlyList<RecentMessage> RecentMessages => recentMessages.AsReadOnly();

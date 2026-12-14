@@ -79,11 +79,11 @@ public sealed class SessionCatalog : ISessionEventSink
     }
 
     // Kept inside the application assembly: raw commands must never become API/display data.
-    internal string? BackgroundShellCommand(string sessionId, string taskId)
+    internal string? UniqueBackgroundShellCommand(string sessionId, string taskId)
     {
         lock (gate)
         {
-            return sessions.GetValueOrDefault(sessionId)?.Session.BackgroundShellCommand(taskId);
+            return sessions.GetValueOrDefault(sessionId)?.Session.UniqueBackgroundShellCommand(taskId);
         }
     }
 
