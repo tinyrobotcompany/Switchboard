@@ -1,6 +1,9 @@
+using Switchboard.Domain.Sessions;
+
 namespace Switchboard.Application.Terminals;
 
 /// <summary>
-/// A dialog on the agent's screen that waits for Simon: an approval it asks for (Approval), or a question it asks him.
+/// What the agent's screen waits on Simon for, and its kind: an approval it asks for (a permission prompt, or a workflow
+/// launch prompt, never confused with each other), a question it asks him, or the Large workflow notice (issue #49).
 /// </summary>
-public sealed record ScreenDialog(string? Question, bool Approval);
+public sealed record ScreenDialog(string? Question, AttentionKind Kind);

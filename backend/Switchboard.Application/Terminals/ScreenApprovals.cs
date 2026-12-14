@@ -37,7 +37,7 @@ public sealed class ScreenApprovals(ITerminalHost host, ITerminalScreens screens
             }
 
             var dialog = AgentScreen.Dialog(screen);
-            Report(session, new ScreenRead(dialog?.Question, AgentScreen.Activity(screen), dialog?.Approval ?? true));
+            Report(session, new ScreenRead(dialog?.Question, AgentScreen.Activity(screen), dialog?.Kind ?? AttentionKind.PermissionPrompt));
         }
 
         foreach (var ended in shown.Keys.Where(session => !running.Contains(session)).ToList())

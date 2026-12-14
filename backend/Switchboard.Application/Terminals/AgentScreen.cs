@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Switchboard.Domain.Sessions;
 
 namespace Switchboard.Application.Terminals;
 
@@ -55,13 +56,28 @@ public static partial class AgentScreen
     {
         ArgumentNullException.ThrowIfNull(screen);
         var lines = screen.Replace("\r", "", StringComparison.Ordinal).Split('\n').Select(Unboxed).ToList();
-        return Approval(lines) is { } approval ? new ScreenDialog(approval, Approval: true)
-            : AskedOfSimon(lines) is { } question ? new ScreenDialog(question, Approval: false)
+        return Approval(lines) is { } approval
+                ? new ScreenDialog(approval, LaunchQuestion().IsMatch(approval) ? AttentionKind.WorkflowLaunchPrompt : AttentionKind.PermissionPrompt)
+            : AskedOfSimon(lines) is { } question ? new ScreenDialog(question, AttentionKind.QuestionToSimon)
+            : LargeWorkflowNotice(lines) is { } notice ? new ScreenDialog(notice, AttentionKind.LargeWorkflowWarning)
             : null;
     }
 
     /// <summary>The question the approval dialog asks, or null when the screen shows none.</summary>
-    public static string? Question(string screen) => Dialog(screen) is { Approval: true } dialog ? dialog.Question : null;
+    public static string? Question(string screen) =>
+        Dialog(screen) is { Kind: AttentionKind.PermissionPrompt or AttentionKind.WorkflowLaunchPrompt } dialog ? dialog.Question : null;
+
+    /// <summary>
+    /// Claude Code's notice that a workflow grew past its size guideline ("Large workflow · /workflows to stop", Claude Code
+    /// 2.1.341), read only below the input box, where Claude Code draws its notices: the same words in the conversation
+    /// above are not the notice.
+    /// </summary>
+    private static string? LargeWorkflowNotice(List<string> lines)
+    {
+        var input = lines.FindLastIndex(line => line.TrimStart().StartsWith('❯') || line.TrimStart().StartsWith('›'));
+        return input < 0 ? null
+            : lines.Skip(input + 1).Select(line => LargeWorkflow().Match(line)).FirstOrDefault(match => match.Success)?.Value;
+    }
 
     /// <summary>
     /// Claude Code's question to Simon (AskUserQuestion): under the input box's border, a tab bar ("Ask · Colour"), the
@@ -198,6 +214,12 @@ public static partial class AgentScreen
     /// <summary>A working line: anything ending in "esc to interrupt", or a spinner waiting for work or doing something "…".</summary>
     [GeneratedRegex(@"^(?:[✻✽✶✳✢·*•]\s+)?(?:(?<what>[^(]+?)\s*\([^)]*esc to interrupt\)|(?<=^[✻✽✶✳✢·*]\s+)(?<what>Waiting for .+|\S+…))$")]
     private static partial Regex Working();
+
+    [GeneratedRegex(@"^Run (a |the |this )?dynamic workflow\b", RegexOptions.IgnoreCase)]
+    private static partial Regex LaunchQuestion();
+
+    [GeneratedRegex(@"Large workflow\s+\S\s+/workflows to stop")]
+    private static partial Regex LargeWorkflow();
 
     [GeneratedRegex(@"^(Yes|Allow|Approve)\b")]
     private static partial Regex Agrees();

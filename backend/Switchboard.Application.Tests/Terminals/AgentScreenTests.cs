@@ -1,4 +1,5 @@
 using Switchboard.Application.Terminals;
+using Switchboard.Domain.Sessions;
 
 namespace Switchboard.Application.Tests.Terminals;
 
@@ -170,7 +171,7 @@ public sealed class AgentScreenTests
     [InlineData(ClaudeCodeQuestionWithTypedAnswer)]
     public void A_question_to_Simon_on_screen_is_a_question_not_an_approval(string screen)
     {
-        Assert.Equal(new ScreenDialog("Which colour do you prefer?", Approval: false), AgentScreen.Dialog(screen));
+        Assert.Equal(new ScreenDialog("Which colour do you prefer?", AttentionKind.QuestionToSimon), AgentScreen.Dialog(screen));
     }
 
     [Fact]
@@ -185,7 +186,7 @@ public sealed class AgentScreenTests
     public void A_question_Simon_is_typing_an_answer_to_still_waits_for_him()
     {
         Assert.Equal(
-            new ScreenDialog("Each Switchboard release adds ~86 MB of .deb files to the apt repository, and git keeps every file ever committed, so tinyrobotcompany/apt would grow by ~86 MB per release. How should it be published?", Approval: false),
+            new ScreenDialog("Each Switchboard release adds ~86 MB of .deb files to the apt repository, and git keeps every file ever committed, so tinyrobotcompany/apt would grow by ~86 MB per release. How should it be published?", AttentionKind.QuestionToSimon),
             AgentScreen.Dialog(ClaudeCodeQuestionWhileSimonTypes));
     }
 
@@ -193,10 +194,43 @@ public sealed class AgentScreenTests
     [InlineData(CodexAppApproval)]
     [InlineData(CodexCommandApproval)]
     [InlineData(ClaudeCodePermission)]
-    [InlineData(ClaudeCodeWorkflowLaunch)]
-    public void A_dialog_whose_first_choice_agrees_is_an_approval(string screen)
+    public void A_dialog_whose_first_choice_agrees_is_a_permission_prompt(string screen)
     {
-        Assert.True(AgentScreen.Dialog(screen)?.Approval);
+        Assert.Equal(AttentionKind.PermissionPrompt, AgentScreen.Dialog(screen)?.Kind);
+    }
+
+    [Fact]
+    public void A_workflow_launch_prompt_is_never_an_ordinary_permission()
+    {
+        Assert.Equal(new ScreenDialog("Run a dynamic workflow?", AttentionKind.WorkflowLaunchPrompt), AgentScreen.Dialog(ClaudeCodeWorkflowLaunch));
+    }
+
+    // Claude Code 2.1.341 shows "Large workflow · /workflows to stop" when a run grows past the size guideline (its
+    // binary, 2026-12-14); Simon's rules say to pause the run and ask him. Its exact place on screen is not yet seen live.
+    private const string ClaudeCodeLargeWorkflow = """
+        ● Workflow(Audit every skill)
+          ⎿  Running in the background
+
+        ✻ Waiting for 1 dynamic workflow to finish
+
+        ────────────────────────────────────────────────────────────────────────
+        ❯
+        ────────────────────────────────────────────────────────────────────────
+          ⏵⏵ auto mode on                          ⚠ Large workflow · /workflows to stop
+        """;
+
+    [Fact]
+    public void The_large_workflow_notice_is_a_large_workflow_warning()
+    {
+        Assert.Equal(new ScreenDialog("Large workflow · /workflows to stop", AttentionKind.LargeWorkflowWarning), AgentScreen.Dialog(ClaudeCodeLargeWorkflow));
+    }
+
+    [Fact]
+    public void Large_workflow_written_in_the_conversation_is_not_the_notice()
+    {
+        var said = "● Tell Simon if a Large workflow · /workflows to stop notice appears.\n\n" + ClaudeCodeLargeWorkflow.Replace("⚠ Large workflow · /workflows to stop", "", StringComparison.Ordinal);
+
+        Assert.Null(AgentScreen.Dialog(said));
     }
 
     [Fact]
