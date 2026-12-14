@@ -1,4 +1,8 @@
 import { describe, expect, test } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { dropFiles, sendFile, typedPath } from '../app/_terminal/drop'
 
 function image(name: string, type = 'image/png') {
@@ -13,6 +17,23 @@ describe('dropping files on an agent', () => {
   test('a path is typed as a native terminal types it, with spaces and quotes escaped', () => {
     expect(typedPath('/Users/simon/.switchboard/drops/a1.png')).toBe('/Users/simon/.switchboard/drops/a1.png')
     expect(typedPath("/Users/Simon Holmes/it's (1).png")).toBe("/Users/Simon\\ Holmes/it\\'s\\ \\(1\\).png")
+  })
+
+  // Codex review of #163: files keep their own names now, so a name can hold any shell character. Typed as a native
+  // terminal types it, a real shell must read it back as exactly one path, the same path, and run nothing.
+  test.each([
+    'PRD & notes.md',
+    'a;b|c<d>e.md',
+    '$(touch pwned) `touch pwned` ${HOME}.md',
+    "it's \"quoted\" (1) [x] {y} *?!#~.md",
+    'back\\slash and\ttab.md',
+  ])('a path to "%s" is read back by a shell as that one path, with nothing run', (name) => {
+    const path = `/tmp/drops/abc/${name}`
+
+    const read = execFileSync('sh', ['-c', `printf '%s\\0' ${typedPath(path)}`], { cwd: tmpdir() }).toString().split('\0').slice(0, -1)
+
+    expect(read).toEqual([path])
+    expect(existsSync(join(tmpdir(), 'pwned'))).toBe(false)
   })
 
   test('each file is sent, and all their paths are pasted at once, as a native terminal does', async () => {
