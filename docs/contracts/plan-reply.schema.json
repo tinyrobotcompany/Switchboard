@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "plan-reply.schema.json",
+  "title": "One reply from Simon (<state>/plans/<plan-id>/replies/<name>.json), written by Switchboard",
+  "oneOf": [
+    { "$ref": "#/$defs/answer" },
+    { "$ref": "#/$defs/later" },
+    { "$ref": "#/$defs/notApplicable" },
+    { "$ref": "#/$defs/followUpsDone" },
+    { "$ref": "#/$defs/approve" },
+    { "$ref": "#/$defs/requestChanges" },
+    { "$ref": "#/$defs/comment" }
+  ],
+  "$defs": {
+    "schemaVersion": { "const": 1 },
+    "planId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+    "revision": { "type": "integer", "minimum": 0 },
+    "at": { "type": "string", "format": "date-time" },
+    "source": { "const": "tab" },
+    "question": { "type": "string", "pattern": "^[QF]-[0-9]{2}$" },
+    "approval": { "type": "string", "pattern": "^A[0-9]{1,2}$" },
+    "text": { "type": "string", "minLength": 1, "maxLength": 4000 },
+    "noText": { "type": "null" },
+    "noPart": { "type": "null" },
+    "answer": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schemaVersion", "planId", "revision", "at", "source", "kind", "target", "text", "part"],
+      "properties": { "schemaVersion": { "$ref": "#/$defs/schemaVersion" }, "planId": { "$ref": "#/$defs/planId" }, "revision": { "$ref": "#/$defs/revision" }, "at": { "$ref": "#/$defs/at" }, "source": { "$ref": "#/$defs/source" },
+        "kind": { "const": "answer" }, "target": { "$ref": "#/$defs/question" }, "text": { "$ref": "#/$defs/text" }, "part": { "$ref": "#/$defs/noPart" } }
+    },
+    "later": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schemaVersion", "planId", "revision", "at", "source", "kind", "target", "text", "part"],
+      "properties": { "schemaVersion": { "$ref": "#/$defs/schemaVersion" }, "planId": { "$ref": "#/$defs/planId" }, "revision": { "$ref": "#/$defs/revision" }, "at": { "$ref": "#/$defs/at" }, "source": { "$ref": "#/$defs/source" },
+        "kind": { "const": "later" }, "target": { "$ref": "#/$defs/question" }, "text": { "$ref": "#/$defs/noText" }, "part": { "$ref": "#/$defs/noPart" } }
+    },
+    "notApplicable": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schemaVersion", "planId", "revision", "at", "source", "kind", "target", "text", "part"],
+      "properties": { "schemaVersion": { "$ref": "#/$defs/schemaVersion" }, "planId": { "$ref": "#/$defs/planId" }, "revision": { "$ref": "#/$defs/revision" }, "at": { "$ref": "#/$defs/at" }, "source": { "$ref": "#/$defs/source" },
+        "kind": { "const": "notApplicable" }, "target": { "$ref": "#/$defs/question" }, "text": { "$ref": "#/$defs/text" }, "part": { "$ref": "#/$defs/noPart" } }
+    },
+    "followUpsDone": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schemaVersion", "planId", "revision", "at", "source", "kind", "target", "text", "part"],
+      "properties": { "schemaVersion": { "$ref": "#/$defs/schemaVersion" }, "planId": { "$ref": "#/$defs/planId" }, "revision": { "$ref": "#/$defs/revision" }, "at": { "$ref": "#/$defs/at" }, "source": { "$ref": "#/$defs/source" },
+        "kind": { "const": "followUpsDone" }, "target": { "const": "S4" }, "text": { "$ref": "#/$defs/noText" }, "part": { "$ref": "#/$defs/noPart" } }
+    },
+    "approve": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schemaVersion", "planId", "revision", "at", "source", "kind", "target", "text", "part"],
+      "properties": { "schemaVersion": { "$ref": "#/$defs/schemaVersion" }, "planId": { "$ref": "#/$defs/planId" }, "revision": { "$ref": "#/$defs/revision" }, "at": { "$ref": "#/$defs/at" }, "source": { "$ref": "#/$defs/source" },
+        "kind": { "const": "approve" }, "target": { "$ref": "#/$defs/approval" }, "text": { "type": ["string", "null"], "minLength": 1, "maxLength": 4000 }, "part": { "$ref": "#/$defs/noPart" } }
+    },
+    "requestChanges": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schemaVersion", "planId", "revision", "at", "source", "kind", "target", "text", "part"],
+      "properties": { "schemaVersion": { "$ref": "#/$defs/schemaVersion" }, "planId": { "$ref": "#/$defs/planId" }, "revision": { "$ref": "#/$defs/revision" }, "at": { "$ref": "#/$defs/at" }, "source": { "$ref": "#/$defs/source" },
+        "kind": { "const": "requestChanges" }, "target": { "$ref": "#/$defs/approval" }, "text": { "$ref": "#/$defs/text" }, "part": { "$ref": "#/$defs/noPart" } }
+    },
+    "comment": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schemaVersion", "planId", "revision", "at", "source", "kind", "target", "text", "part"],
+      "properties": { "schemaVersion": { "$ref": "#/$defs/schemaVersion" }, "planId": { "$ref": "#/$defs/planId" }, "revision": { "$ref": "#/$defs/revision" }, "at": { "$ref": "#/$defs/at" }, "source": { "$ref": "#/$defs/source" },
+        "kind": { "const": "comment" }, "target": { "$ref": "#/$defs/approval" }, "text": { "$ref": "#/$defs/text" },
+        "part": { "oneOf": [ { "type": "null" }, { "type": "object", "additionalProperties": false, "required": ["output", "id"],
+          "properties": { "output": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" }, "id": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$" } } } ] } }
+    }
+  }
+}
