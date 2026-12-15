@@ -77,7 +77,7 @@ public sealed class PlanFolder(string stateDirectory)
 
         // The mode is stamped too, so a file made readable by chmod alone is read again.
         // Only real folders are listed, as Read follows no link: a link is stamped by its own entry in the folder above.
-        static IEnumerable<string> Entries(DirectoryInfo directory) => directory.Exists && directory.LinkTarget is null
+        static IEnumerable<string> Entries(DirectoryInfo directory) => KindOf(directory.FullName) == EntryKind.Folder
             ? directory.EnumerateFileSystemInfos()
                 .OrderBy(entry => entry.Name, StringComparer.Ordinal)
                 .Select(Describe)
@@ -116,19 +116,29 @@ public sealed class PlanFolder(string stateDirectory)
         var folder = Path.Combine(Plans, id);
         var file = Path.Combine(folder, "plan.json");
         var entry = new FileInfo(file);
-        if (IsRealFolder(folder) && !IsListable(folder))
+        EntryKind folderKind, fileKind;
+        try
         {
+            folderKind = KindOf(folder);
             // A folder it may not list hides whether plan.json is there: refused, never taken for a plan that is gone.
+            if (folderKind == EntryKind.Folder && !IsListable(folder))
+            {
+                return new PlanRead.Refused("could not be read");
+            }
+
+            fileKind = folderKind == EntryKind.Folder ? KindOf(file) : EntryKind.Absent;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
             return new PlanRead.Refused("could not be read");
         }
 
-        var isThere = entry.Exists || entry.LinkTarget is not null || Directory.Exists(file);
-        if (!Directory.Exists(folder) || (IsRealFolder(folder) && !isThere))
+        if (folderKind is EntryKind.Absent or EntryKind.File || (folderKind == EntryKind.Folder && fileKind == EntryKind.Absent))
         {
             return new PlanRead.Missing();
         }
 
-        if (!IsRealFolder(folder) || !IsPlainFile(entry))
+        if (folderKind != EntryKind.Folder || fileKind != EntryKind.File)
         {
             return new PlanRead.Refused("not a plain file");
         }
@@ -314,23 +324,30 @@ public sealed class PlanFolder(string stateDirectory)
     /// a file) answers false; one that cannot be checked, such as in a state folder Switchboard may not search, throws,
     /// so no caller takes every plan for gone.
     /// </summary>
-    private bool HasPlansFolder()
-    {
-        if (IsRealFolder(Plans))
-        {
-            return true;
-        }
+    private bool HasPlansFolder() => KindOf(Plans) == EntryKind.Folder;
 
+    private enum EntryKind { Absent, Folder, File, Link }
+
+    /// <summary>
+    /// What is at a path, without following a link. The one way the reader asks whether something is there: only an
+    /// entry that is really not there answers <see cref="EntryKind.Absent"/>; one that cannot be checked (a folder above
+    /// it Switchboard may not search) throws, unlike <see cref="FileSystemInfo.Exists"/>, which answers false.
+    /// </summary>
+    private static EntryKind KindOf(string path)
+    {
+        FileAttributes attributes;
         try
         {
-            _ = File.GetAttributes(Plans); // Answers for a link or a file there; throws when it cannot be checked.
+            attributes = File.GetAttributes(path);
         }
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
         {
-            // Really not there.
+            return EntryKind.Absent;
         }
 
-        return false;
+        return attributes.HasFlag(FileAttributes.ReparsePoint) ? EntryKind.Link
+            : attributes.HasFlag(FileAttributes.Directory) ? EntryKind.Folder
+            : EntryKind.File;
     }
 
     private static bool IsRealFolder(string path)

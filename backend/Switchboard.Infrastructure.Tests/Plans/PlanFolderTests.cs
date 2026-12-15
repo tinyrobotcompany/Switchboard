@@ -380,18 +380,41 @@ public sealed class PlanFolderTests : IDisposable
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public void A_state_folder_it_may_not_search_is_no_answer_never_an_empty_list_of_plans()
     {
-        state.AddFixture("good/plant-care-s3");
+        var id = state.AddFixture("good/plant-care-s3");
         File.SetUnixFileMode(state.Root, UnixFileMode.UserRead);
         try
         {
             // Every way in gives no answer or a refusal, never "no plan here" (each was a separate bug).
             Assert.ThrowsAny<UnauthorizedAccessException>(() => Folder.PlanIds());
-            Assert.ThrowsAny<UnauthorizedAccessException>(() => Folder.Stamp("plant-care-s3"));
-            Assert.Equal(new PlanRead.Refused("could not be read"), Folder.Read("plant-care-s3"));
+            Assert.ThrowsAny<UnauthorizedAccessException>(() => Folder.Stamp(id));
+            Assert.Equal(new PlanRead.Refused("could not be read"), Folder.Read(id));
         }
         finally
         {
             File.SetUnixFileMode(state.Root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    // One rule at every level the reader looks through: a folder it may list but not search hides whether what is inside
+    // is there, so the plan is refused and its stamp gives no answer; never "no plan here".
+    [Theory]
+    [InlineData("")]
+    [InlineData("plans")]
+    [InlineData("plans/{id}")]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void A_folder_it_may_not_search_at_any_level_refuses_the_plan_never_takes_it_for_gone(string level)
+    {
+        var id = state.AddFixture("good/plant-care-s3");
+        var folder = Path.Combine(state.Root, level.Replace("{id}", id, StringComparison.Ordinal));
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead);
+        try
+        {
+            Assert.Equal(new PlanRead.Refused("could not be read"), Folder.Read(id));
+            Assert.ThrowsAny<Exception>(() => Folder.Stamp(id));
+        }
+        finally
+        {
+            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
     }
 
