@@ -1,5 +1,5 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, test } from 'vitest'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { SubAgents } from '../app/_overview/SubAgents'
 import { groupSubAgents, subAgentState } from '../app/_overview/subAgentState'
 import type { SubAgentSnapshot } from '../app/_overview/types'
@@ -72,6 +72,60 @@ describe('sub-agents grouped by workflow run', () => {
 })
 
 describe('the sub-agents panel', () => {
+  test('puts actionable questions first and opens the parent terminal without sending input', () => {
+    const openTerminal = vi.fn()
+    render(<SubAgents now={now} onOpenTerminal={openTerminal} agents={[
+      agent({ id: 'done', finished: true }),
+      agent({ id: 'busy', workflowRunId: 'run' }),
+      agent({ id: 'ask', description: 'Review', attention: { kind: 'questionToSimon', detail: 'Which branch should I use?' } }),
+    ]} />)
+    const attention = screen.getByRole('region', { name: 'Needs you' })
+    expect(screen.getAllByRole('region')[0]).toBe(attention)
+    expect(within(attention).getByText('Which branch should I use?')).toBeTruthy()
+    fireEvent.click(within(attention).getByRole('button', { name: 'Open parent terminal' }))
+    expect(openTerminal).toHaveBeenCalledOnce()
+  })
+
+  test('summarises each workflow and keeps completed agents collapsed as updates arrive', () => {
+    const agents = [
+      agent({ id: 'working', workflowRunId: 'run', workflowName: 'Audit' }),
+      agent({ id: 'done', description: 'Finished review', workflowRunId: 'run', workflowName: 'Audit', finished: true }),
+    ]
+    const { rerender } = render(<SubAgents now={now} agents={agents} />)
+    const run = screen.getByRole('region', { name: 'Workflow Audit' })
+    const summary = within(run).getByText('Workflow Audit · 1 working · 1 completed')
+    expect(summary.closest('details')?.open).toBe(false)
+    const completed = screen.getByText('Completed (1)').closest('details')!
+    expect(completed.open).toBe(false)
+    fireEvent.click(completed.querySelector('summary')!)
+    rerender(<SubAgents now={now} agents={[...agents, agent({ id: 'new', finished: true })]} />)
+    expect(screen.getByText('Completed (2)').closest('details')?.open).toBe(true)
+  })
+
+  test('opens only the selected agent reports and labels missing results honestly', () => {
+    render(<SubAgents now={now} agents={[
+      agent({ id: 'done', description: 'Tests', finished: true }),
+      agent({ id: 'missing', description: 'Docs', finished: true }),
+    ]} reports={[
+      { agentId: 'done', timestamp: null, partial: false, fields: [{ name: 'AGENT', value: 'Tests' }, { name: 'Changes', value: 'Added regression coverage' }] },
+      { agentId: 'different', timestamp: null, partial: false, fields: [{ name: 'AGENT', value: 'Unrelated' }] },
+    ]} />)
+    const completed = screen.getByText('Completed (2)').closest('details')!
+    fireEvent.click(completed.querySelector('summary')!)
+    fireEvent.click(screen.getByRole('button', { name: 'View reports for Tests' }))
+    expect(screen.getByText('Added regression coverage')).toBeTruthy()
+    expect(screen.queryByText('Unrelated')).toBeNull()
+    expect(screen.getByText('No report captured')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Hide reports for Tests' }))
+    expect(screen.queryByText('Added regression coverage')).toBeNull()
+  })
+
+  test('read-only sessions explain where to respond instead of offering a dead action', () => {
+    render(<SubAgents now={now} agents={[agent({ attention: { kind: 'questionToSimon', detail: null } })]} />)
+    expect(screen.getByText('Respond in the parent session’s terminal.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Open parent terminal' })).toBeNull()
+  })
+
   test('says what each one is doing, with its phase, type, model and tokens', () => {
     render(<SubAgents now={now} agents={[
       agent({ id: 'w1', description: 'verify:follow', agentType: 'workflow-subagent', model: 'claude-opus-5-5', workflowRunId: 'wf_1',
@@ -81,8 +135,9 @@ describe('the sub-agents panel', () => {
       agent({ id: 'q1', description: 'Ask first', attention: { kind: 'questionToSimon', detail: 'Delete the branch?' } }),
     ]} />)
 
-    expect(screen.getByRole('heading', { name: 'Sub-agents: 1 needs you, 1 working, 1 done' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Sub-agents · 1 needs you · 1 working · 1 completed' })).toBeTruthy()
     const run = screen.getByRole('region', { name: 'Workflow switchboard-follow' })
+    fireEvent.click(run.querySelector('summary')!)
     const row = within(run).getByRole('listitem')
     expect(row.textContent).toContain('verify:follow')
     expect(row.textContent).toContain('Working')
