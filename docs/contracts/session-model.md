@@ -76,14 +76,20 @@ changed.
 ## Event stream (SWB-041, #35)
 
 `GET /api/events` (session cookie required) is a server-sent event stream, read in the browser with
-`EventSource`. Every message carries a whole session, never a raw event, so the page only replaces state:
+`EventSource`. Every message carries a whole session or plan, never a raw event, so the page only replaces state:
 
 | Event | `data` | When |
 |---|---|---|
 | `snapshot` | JSON array of every session (the shape above) | First message of a new connection |
 | `session` | JSON object of one changed session, in its latest state | After each change |
+| `plan` | JSON object of one plan entry, as `GET /api/plans` lists it (#168) | Each listed plan once after the `snapshot` or a resume, then after each change |
+| `planRemoved` | `{ "id": "<plan id>" }` | Each plan known to be gone once after the `snapshot` or a resume, then when a listed plan's folder goes |
 
-- **Ids** are `<start>:<version>`. `<start>` is new at each server start; `<version>` counts every change
+- **Ids** are `<start>:<version>` on `snapshot` and `session` only. `plan` and `planRemoved` carry no id, so
+  `Last-Event-ID` keeps resuming sessions; after a reconnect every plan, and every plan removed meanwhile, is sent again.
+- **A `snapshot` replaces the plan list too:** the page drops every plan it holds and rebuilds the list from the `plan`
+  events that follow. A server restart forgets the plans removed while it was down, so only this keeps them off the page.
+- Session ids are `<start>:<version>`. `<start>` is new at each server start; `<version>` counts every change
   in the catalog, and each session keeps the version of its last change.
 - **Resume:** `EventSource` reconnects with `Last-Event-ID`. When its `<start>` matches and its version is not
   ahead, the stream sends only the sessions changed since, each once and in its latest state, so a

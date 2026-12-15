@@ -2,10 +2,12 @@ using System.Net;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Options;
 using Switchboard.Api.Events;
+using Switchboard.Api.Plans;
 using Switchboard.Api.Security;
 using Switchboard.Api.Terminals;
 using Switchboard.Api.Ui;
 using Switchboard.Api.Updates;
+using Switchboard.Application.Plans;
 using Switchboard.Application.Sessions;
 using Switchboard.Application.Terminals;
 using Switchboard.Infrastructure.Logs;
@@ -36,6 +38,8 @@ public static class SwitchboardServer
         builder.Services.AddSingleton<SessionLogService>();
         builder.Services.AddHostedService(services => services.GetRequiredService<SessionLogService>()); // Reads recent logs before the server answers.
         builder.Services.AddSingleton<IOlderSessions>(services => services.GetRequiredService<SessionLogService>());
+        builder.Services.AddSingleton<PlanCatalog>();
+        builder.Services.AddHostedService<PlanWatchService>(); // Reads the plans before the server answers (#168).
         builder.Services.AddHostedService<TokenPublisher>(); // Writes the token once the server is listening.
         builder.Services.AddUpdateCheck();
         // Agents run on Switchboard's own tmux server (ADR-0002); tests point it at a throwaway socket.
@@ -63,6 +67,7 @@ public static class SwitchboardServer
         app.MapTerminals();
         app.MapDrops();
         app.MapUpdates();
+        app.MapPlans();
         return app;
     }
 
