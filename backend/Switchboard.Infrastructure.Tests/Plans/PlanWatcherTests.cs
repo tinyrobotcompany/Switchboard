@@ -352,6 +352,94 @@ public sealed class PlanWatcherTests : IDisposable
     }
 
     [Fact]
+    public async Task A_plan_past_the_limit_that_is_deleted_leaves_the_catalog()
+    {
+        AddPlan("plan-b");
+        AddPlan("plan-c");
+        await using var watcher = new PlanWatcher(
+            new PlanWatcherOptions { StateDirectory = state.Root, PollInterval = TimeSpan.FromMilliseconds(50), MaxPlans = 2 },
+            catalog);
+        await watcher.StartAsync();
+        AddCopy("plan-b", "plan-a"); // Pushes plan-c past the limit.
+        await UntilAsync(() => catalog.Find("plan-c")!.Unreadable);
+
+        Directory.Delete(Path.Combine(state.Root, "plans", "plan-c"), recursive: true);
+
+        await UntilAsync(() => catalog.Find("plan-c") is null);
+    }
+
+    [Fact]
+    public async Task Each_reason_is_reported_once_even_when_reasons_alternate()
+    {
+        AddPlan("flip");
+        var reads = 0;
+        await using var watcher = new PlanWatcher(
+            new PlanWatcherOptions { StateDirectory = state.Root, PollInterval = TimeSpan.FromMilliseconds(50) },
+            catalog,
+            refusal => { lock (refusals) refusals.Add(refusal); },
+            read: _ => new PlanRead.Refused(Interlocked.Increment(ref reads) % 2 == 1 ? "first" : "second"));
+        await watcher.StartAsync();
+        await UntilAsync(() => Volatile.Read(ref reads) >= 5); // Retried every second while refused.
+
+        lock (refusals)
+        {
+            Assert.Single(refusals, refusal => refusal.Reason == "first");
+            Assert.Single(refusals, refusal => refusal.Reason == "second");
+        }
+    }
+
+    [Fact]
+    public async Task A_read_that_cannot_be_started_refuses_its_plan_and_the_watcher_goes_on()
+    {
+        AddPlan("plan-a");
+        AddPlan("plan-b");
+        var fail = 1;
+        await using var watcher = new PlanWatcher(
+            new PlanWatcherOptions
+            {
+                StateDirectory = state.Root,
+                PollInterval = TimeSpan.FromMilliseconds(50),
+                MaxPlans = 1, // One read at a time: a count left behind by the failed start would block every other.
+                StartRead = body => Interlocked.Exchange(ref fail, 0) == 1
+                    ? throw new OutOfMemoryException("no thread")
+                    : Task.Factory.StartNew(body, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default),
+            },
+            catalog,
+            refusal => { lock (refusals) refusals.Add(refusal); });
+        await watcher.StartAsync();
+
+        lock (refusals) Assert.Contains(new PlanRefusal("plan-a", "could not be read"), refusals);
+        await UntilAsync(() => catalog.Find("plan-a") is { Unreadable: false });
+    }
+
+    [Fact]
+    public async Task A_start_cancelled_leaves_the_catalog_alone()
+    {
+        AddPlan("slow");
+        using var release = new ManualResetEventSlim();
+        using var cancel = new CancellationTokenSource();
+        var watcher = new PlanWatcher(
+            new PlanWatcherOptions { StateDirectory = state.Root, PollInterval = TimeSpan.FromMilliseconds(50) },
+            catalog,
+            read: id => { release.Wait(TimeSpan.FromSeconds(30)); return new PlanFolder(state.Root).Read(id); });
+        try
+        {
+            var starting = watcher.StartAsync(cancel.Token);
+            await cancel.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => starting);
+            release.Set();
+            await Task.Delay(TimeSpan.FromMilliseconds(300)); // The read ends.
+
+            Assert.Null(catalog.Find("slow"));
+        }
+        finally
+        {
+            release.Set();
+            await watcher.DisposeAsync();
+        }
+    }
+
+    [Fact]
     public async Task Stalled_reads_of_plans_that_are_gone_still_count_against_the_limit()
     {
         using var release = new ManualResetEventSlim();

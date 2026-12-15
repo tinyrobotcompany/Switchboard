@@ -25,6 +25,10 @@ public sealed record PlanWatcherOptions
 
     /// <summary>The most plans watched; the folders past it (by id) are refused once and never read.</summary>
     public int MaxPlans { get; init; } = 200;
+
+    /// <summary>Starts a read on a thread of its own; replaced in tests to make starting fail.</summary>
+    internal Func<Func<PlanRead>, Task<PlanRead>> StartRead { get; init; } = body =>
+        Task.Factory.StartNew(body, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 }
 
 /// <summary>
@@ -71,6 +75,11 @@ public sealed class PlanWatcher(
         try
         {
             await Task.WhenAll(reads).WaitAsync(options.StartBudget, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            await DisposeAsync(); // Never ran: the reads it began are ignored when they end.
+            throw;
         }
         catch (TimeoutException)
         {
@@ -149,7 +158,12 @@ public sealed class PlanWatcher(
                 return started;
             }
 
-            pastLimit.IntersectWith(ids);
+            foreach (var gone in pastLimit.Except(ids).ToList())
+            {
+                pastLimit.Remove(gone);
+                catalog.Gone(gone); // Refused past the limit, then deleted: gone like any other plan.
+            }
+
             foreach (var gone in plans.Keys.Except(ids).ToList())
             {
                 plans.Remove(gone); // A read still running for it is ignored when it ends.
@@ -243,7 +257,10 @@ public sealed class PlanWatcher(
         Interlocked.Exchange(ref plan.RunningSince, 0);
         // Each read on a thread of its own, never the thread pool's: a read that never ends strands only that thread,
         // and no more than MaxPlans run at once, counting those of plans since removed.
-        plan.Reading = Task.Factory.StartNew(
+        Task<PlanRead> reading;
+        try
+        {
+            reading = options.StartRead(
             () =>
             {
                 // Timed from when the read starts, not from when it was queued behind others.
@@ -256,10 +273,17 @@ public sealed class PlanWatcher(
                 {
                     Interlocked.Decrement(ref running);
                 }
-            },
-            CancellationToken.None,
-            TaskCreationOptions.LongRunning,
-            TaskScheduler.Default);
+            });
+        }
+        catch (Exception) // No thread for it (near the process's limit): counted back, refused, tried again later.
+        {
+            Interlocked.Decrement(ref running);
+            plan.LastRefused = true;
+            Apply(id, new PlanRead.Refused("could not be read"));
+            return null;
+        }
+
+        plan.Reading = reading;
         return plan.Reading.ContinueWith(done => Finished(id, plan, done), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 
@@ -295,21 +319,19 @@ public sealed class PlanWatcher(
         switch (result)
         {
             case PlanRead.Good good:
-                plan.Reported = null;
+                plan.Reported.Clear();
                 catalog.Read(id, good.Plan, good.Workflow);
                 break;
             case PlanRead.Refused refused:
                 catalog.Refused(id);
-                if (plan.Reported == refused.Reason)
+                if (plan.Reported.Add(refused.Reason))
                 {
-                    break; // Reported already: a plan read again for the same reason is not reported again.
+                    Report(id, refused.Reason); // Once per reason, however the reasons alternate, until a good read.
                 }
 
-                plan.Reported = refused.Reason;
-                Report(id, refused.Reason);
                 break;
             default:
-                plan.Reported = null;
+                plan.Reported.Clear();
                 catalog.Gone(id);
                 break;
         }
@@ -340,6 +362,6 @@ public sealed class PlanWatcher(
         public long RunningSince;
 #pragma warning restore SA1401, CA1051
         public bool LastRefused { get; set; }
-        public string? Reported { get; set; }
+        public HashSet<string> Reported { get; } = new(StringComparer.Ordinal);
     }
 }
