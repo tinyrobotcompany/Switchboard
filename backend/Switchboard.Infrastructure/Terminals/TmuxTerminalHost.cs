@@ -148,7 +148,18 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerm
         var result = await RunAsync(arguments, CancellationToken.None);
         // The terminal closes when its agent ends (Simon, issue #24), so an agent that could not run is already gone,
         // whether tmux finished the start or not. tmux then fails only because the session it was setting up is gone.
-        var started = (await ListAsync(CancellationToken.None)).SingleOrDefault(terminal => terminal.Id == id);
+        OwnedTerminal? started;
+        try
+        {
+            started = (await ListAsync(CancellationToken.None)).SingleOrDefault(terminal => terminal.Id == id);
+        }
+        catch (TerminalHostException)
+        {
+            // Reported as failed, so an agent it may have started is ended rather than left running unseen.
+            await RunAsync(["kill-session", "-t", $"={id}"], CancellationToken.None);
+            throw;
+        }
+
         var agentEnded = started is null && (result.ExitCode == 0 || result.Error.Contains("can't find session", StringComparison.Ordinal));
         if (agentEnded)
         {
@@ -344,7 +355,17 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerm
     {
         var info = StartInfo(arguments);
         cancellationToken.ThrowIfCancellationRequested(); // A cancelled call never starts tmux.
-        using var process = Process.Start(info) ?? throw new TmuxException($"{options.Executable} did not start.");
+        Process? started;
+        try
+        {
+            started = Process.Start(info);
+        }
+        catch (System.ComponentModel.Win32Exception error)
+        {
+            throw new TmuxException($"tmux could not be run ({options.Executable}): {error.Message}. Check that tmux is installed.");
+        }
+
+        using var process = started ?? throw new TmuxException($"{options.Executable} did not start.");
         // Even a call run without the caller's token (start, stop) ends when tmux hangs, so a request never waits forever.
         using var timeout = new CancellationTokenSource(options.Timeout);
         using var ending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);

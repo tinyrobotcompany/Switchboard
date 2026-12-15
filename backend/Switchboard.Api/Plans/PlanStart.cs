@@ -29,6 +29,8 @@ public static partial class PlanStart
     private const int StartRows = 40;
     private const string Unreadable = "Switchboard could not read the request. Reload the page and try again.";
     private const string NotAFolder = "Choose an existing folder inside your home folder.";
+    private const int MaxIdTries = 1000;
+    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
     private const string NoParent = "Create the new repository in an existing folder inside your home folder.";
 
     // One start at a time, so two starts never take the same plan id.
@@ -51,6 +53,7 @@ public static partial class PlanStart
         }
 
         var plans = Path.Combine(options.Value.StateDirectory, "plans");
+        var staging = Path.Combine(options.Value.StateDirectory, "plans-starting");
         await Starting.WaitAsync(CancellationToken.None);
         string? planFolder = null;
         var madeFolder = false;
@@ -61,12 +64,17 @@ public static partial class PlanStart
                 return Error(StatusCodes.Status409Conflict, $"{request.Folder} already exists. Choose another name, or start the plan in the existing folder.");
             }
 
-            Directory.CreateDirectory(plans, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            var id = FreeId(plans, request.IdBase);
-            planFolder = Path.Combine(plans, id);
-            Directory.CreateDirectory(planFolder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            // The plan folder is made complete in a staging folder of Switchboard's own, then moved into place. The move
+            // never replaces a folder holding anything (rename(2) may replace one made empty in the instant before), and
+            // undo removes only what this start wrote, so a start never overwrites or deletes another writer's files.
+            Directory.CreateDirectory(plans, OwnerOnly);
+            Directory.CreateDirectory(staging, OwnerOnly);
+            var staged = Path.Combine(staging, Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(staged, OwnerOnly);
             var terminal = Guid.NewGuid().ToString("D");
-            WriteStartFile(Path.Combine(planFolder, "start.json"), request, terminal);
+            WriteStartFile(Path.Combine(staged, "start.json"), request, terminal);
+            var id = Claim(plans, request.IdBase, staged);
+            planFolder = Path.Combine(plans, id);
             if (request.IsNew)
             {
                 Directory.CreateDirectory(request.Folder);
@@ -95,6 +103,8 @@ public static partial class PlanStart
             {
                 Undo(planFolder, madeFolder ? request.Folder : null);
             }
+
+            RemoveStaged(staging);
 
             Starting.Release();
         }
@@ -188,19 +198,36 @@ public static partial class PlanStart
         return length > MaxBodyBytes ? null : buffer[..length];
     }
 
-    /// <summary>A plan id from the repository's name or folder, made unique: lowercase letters, digits and dashes.</summary>
-    private static string FreeId(string plans, string from)
+    /// <summary>
+    /// Moves the staged plan folder to a free id taken from the repository's name or folder (lowercase letters, digits
+    /// and dashes), trying the next one while an id is taken, and answers the id.
+    /// </summary>
+    private static string Claim(string plans, string from, string staged)
     {
         var slug = NotIdCharacters().Replace(from.ToLowerInvariant(), "-").Trim('-');
         slug = slug.Length > 56 ? slug[..56].TrimEnd('-') : slug;
         slug = PlanId.IsValid(slug) ? slug : "plan";
-        var id = slug;
-        for (var next = 2; Exists(Path.Combine(plans, id)); next++)
+        for (var next = 1; next <= MaxIdTries; next++)
         {
-            id = $"{slug}-{next}";
+            var id = next == 1 ? slug : $"{slug}-{next}";
+            var target = Path.Combine(plans, id);
+            if (Exists(target))
+            {
+                continue;
+            }
+
+            try
+            {
+                Directory.Move(staged, target); // Refused if the id was taken meanwhile.
+                return id;
+            }
+            catch (IOException) when (Exists(target))
+            {
+                // Taken between the check and the move: the next id.
+            }
         }
 
-        return id;
+        throw new IOException($"there are already {MaxIdTries} plans named {slug}");
     }
 
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
@@ -223,12 +250,20 @@ public static partial class PlanStart
         stream.Write(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(body, StartJson)));
     }
 
-    /// <summary>Removes what a start that did not finish made: its plan folder, and the new repository folder if still empty.</summary>
+    /// <summary>
+    /// Removes what a start that did not finish made, and only that: its start.json, then its plan folder and the new
+    /// repository folder, each only if nothing else was written there since.
+    /// </summary>
     private static void Undo(string planFolder, string? newFolder)
     {
         try
         {
-            Directory.Delete(planFolder, recursive: true);
+            File.Delete(Path.Combine(planFolder, "start.json"));
+            if (!Directory.EnumerateFileSystemEntries(planFolder).Any())
+            {
+                Directory.Delete(planFolder);
+            }
+
             if (newFolder is not null && Directory.Exists(newFolder) && !Directory.EnumerateFileSystemEntries(newFolder).Any())
             {
                 Directory.Delete(newFolder);
@@ -237,6 +272,22 @@ public static partial class PlanStart
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             // Best effort: the start already failed and says so.
+        }
+    }
+
+    /// <summary>Removes staged plan folders a failed start left: they are Switchboard's own, never a plan yet.</summary>
+    private static void RemoveStaged(string staging)
+    {
+        try
+        {
+            if (Directory.Exists(staging))
+            {
+                Directory.Delete(staging, recursive: true);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Best effort: a later start removes it.
         }
     }
 

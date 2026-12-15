@@ -273,6 +273,34 @@ public sealed class TmuxTerminalHostTests : IDisposable
     }
 
     [Fact]
+    public async Task A_start_whose_terminal_cannot_be_listed_afterwards_is_a_failure_and_leaves_no_agent_running()
+    {
+        // A stand-in tmux that starts the session, then fails every listing after it (#170 review): the start is
+        // reported as failed, so the agent it started must not be left running.
+        var wrapper = Path.Combine(project, "tmux-list-fails");
+        var started = Path.Combine(project, "started");
+        ExecutableScript.Write(wrapper, $"#!/bin/sh\nfor a in \"$@\"; do\n  [ \"$a\" = new-session ] && touch '{started}'\n  [ \"$a\" = list-sessions ] && [ -e '{started}' ] && {{ echo 'list failed' >&2; exit 1; }}\ndone\nexec tmux \"$@\"\n");
+        var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper, Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.Codex] = ["sh"] } });
+
+        await Assert.ThrowsAsync<TmuxException>(
+            () => host.StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None));
+
+        Assert.Empty(await Host().ListAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_tmux_that_cannot_be_run_is_a_terminal_host_failure_that_says_so()
+    {
+        // tmux missing from the machine is a failure Switchboard explains, never an unhandled error (#170 review).
+        var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = Path.Combine(project, "no-tmux-here") });
+
+        var error = await Assert.ThrowsAsync<TmuxException>(
+            () => host.StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None));
+
+        Assert.StartsWith("tmux could not be run", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_start_that_tmux_reports_as_failed_is_a_failure_and_leaves_no_agent_running()
     {
         // A stand-in tmux that starts the session but then reports an error, as when a later step of the start fails.
