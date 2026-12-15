@@ -68,7 +68,7 @@ export function summariseAll(entries: PlanEntry[]): PlanSummary[] {
 
 /** How many plans wait for Simon: those whose `waitingFor` is set (WF-07) and whose file can be read. */
 export function countNeedingYou(entries: PlanEntry[]): number {
-  return entries.filter((entry) => !entry.unreadable && entry.plan?.waitingFor != null).length
+  return entries.filter((entry) => !entry.unreadable && entry.plan.waitingFor !== null).length
 }
 
 /** The step the plan waits on, else the one in progress, else the next to start; null once every step is behind it. */

@@ -236,4 +236,25 @@ describe('starting a plan from the Plan tab (PIX-01)', () => {
       vi.useRealTimers()
     }
   })
+
+  test('a refusal whose reason never arrives is given up too, so the form can be closed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => {
+        if ((init?.method ?? 'GET') === 'GET') return Promise.resolve(answer(200, { plans: [existing] }))
+        const stalled = new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))
+        return Promise.resolve({ ok: false, status: 500, json: () => stalled })
+      }))
+      const form = await openForm()
+      type(within(form).getByRole('textbox', { name: 'Your idea' }), 'A plant care app.')
+      type(within(form).getByRole('textbox', { name: 'Folder' }), '/Users/simon/Projects/Voxa')
+      fireEvent.click(within(form).getByRole('button', { name: 'Start' }))
+
+      await vi.advanceTimersByTimeAsync(30_000)
+
+      await waitFor(() => expect(within(form).getByRole('alert').textContent).toBe('Switchboard did not answer. Check the list before starting again.'))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

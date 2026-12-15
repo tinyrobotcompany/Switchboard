@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import Page from '../app/page'
 import { PlanTabs } from '../app/_plan/PlanTabs'
+import { PlanBoundary } from '../app/_plan/PlanBoundary'
 import { SignedIn } from './support/signedIn'
 import type { PlanEntry, PlanState, WorkflowSummary } from '../app/_plan/api'
 // The contract's fixture plans (docs/contracts/plan-state.md), valid against plan-state.schema.json.
@@ -369,15 +370,27 @@ describe('the Plan tab', () => {
     }
   })
 
-  test('a plan list the page cannot show never takes the Sessions tab down with it', async () => {
+  test('whatever the Plan tab cannot render stays inside it, as a message', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {}) // React reports the caught error.
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer(200, { plans: [{ plan: { id: 'x' }, workflow: null }] })))
+    const Broken = () => { throw new TypeError('unexpected shape') }
+    render(<PlanBoundary resetKey={1}><Broken /></PlanBoundary>)
+    expect(screen.getByRole('alert').textContent).toContain('The plans could not be shown')
+    vi.restoreAllMocks()
+  })
+
+
+  test.each([
+    ['a null entry', [null]],
+    ['an entry without a plan', [{ workflow: null }]],
+    ['a plan without steps', [{ plan: { id: 'x', waitingFor: null }, workflow: null }]],
+    ['a plan whose steps are not a list', [{ plan: { id: 'x', steps: 'S1', questions: [], waitingFor: null, repository: {} }, workflow: null }]],
+  ])('%s is treated as an unreadable list, never as plans to show', async (_name, plans) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer(200, { plans })))
     show()
     await openPlanTab()
 
-    expect((await screen.findByRole('alert')).textContent).toContain('The plans could not be shown')
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not read the plans')
     fireEvent.click(screen.getByRole('tab', { name: 'Sessions' }))
     expect(screen.getByText('Session overview')).toBeDefined()
-    vi.restoreAllMocks()
   })
 })

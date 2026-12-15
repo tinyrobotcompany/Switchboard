@@ -89,7 +89,8 @@ export async function readPlans(): Promise<{ plans: PlanEntry[] } | { failure: R
     if (response.status === 401) return { failure: { kind: 'signedOut' } }
     if (!response.ok) return { failure: { kind: 'failed', status: response.status } }
     const body = (await response.json()) as Partial<PlansResponse> | null
-    return Array.isArray(body?.plans) ? { plans: body.plans } : { failure: { kind: 'failed', status: null } }
+    // Untrusted until checked: one entry of another shape makes the whole list unreadable, never half shown.
+    return Array.isArray(body?.plans) && body.plans.every(isPlanEntry) ? { plans: body.plans } : { failure: { kind: 'failed', status: null } }
   } catch {
     return { failure: { kind: 'failed', status: null } } // Not reachable, too slow, or not JSON.
   } finally {
@@ -104,15 +105,16 @@ export async function readPlans(): Promise<{ plans: PlanEntry[] } | { failure: R
 export async function startPlan(request: StartPlanRequest): Promise<{ started: true } | { error: string }> {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), StartTimeoutMs)
-  let response: Response
   try {
-    response = await fetch('/api/plans', {
+    const response = await fetch('/api/plans', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(request),
       credentials: 'same-origin',
       signal: controller.signal,
     })
+    // The timeout covers the whole answer, the refusal's reason included.
+    return response.ok ? { started: true } : { error: await reason(response) }
   } catch {
     // Given up: the plan may have started all the same, so Simon checks before trying again.
     if (controller.signal.aborted) return { error: 'Switchboard did not answer. Check the list before starting again.' }
@@ -120,16 +122,29 @@ export async function startPlan(request: StartPlanRequest): Promise<{ started: t
   } finally {
     clearTimeout(timeout)
   }
-  return response.ok ? { started: true } : { error: await reason(response) }
 }
 
-/** The reason in Switchboard's error answer, or the status when it gave none. */
+/** The reason in Switchboard's error answer, or the status when it gave none. A stalled body is left to the caller's timeout. */
 async function reason(response: Response): Promise<string> {
+  let body: { error?: unknown } | null
   try {
-    const body = (await response.json()) as { error?: unknown }
-    if (typeof body.error === 'string') return body.error
-  } catch {
-    // No JSON reason: fall back to the status.
+    body = (await response.json()) as { error?: unknown } | null
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    body = null // No JSON reason: fall back to the status.
   }
-  return `Switchboard refused the request (${response.status}).`
+  return typeof body?.error === 'string' ? body.error : `Switchboard refused the request (${response.status}).`
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** Whether an entry has every part the Plan tab reads; the schema and masking are the server's job (#168). */
+function isPlanEntry(value: unknown): value is PlanEntry {
+  if (!isObject(value) || !isObject(value.plan)) return false
+  const { plan, workflow, unreadable } = value
+  const stepsOk = Array.isArray(plan.steps) && plan.steps.every((step) => isObject(step) && typeof step.id === 'string' && typeof step.status === 'string')
+  const workflowOk = workflow === null || (isObject(workflow) && Array.isArray(workflow.steps) && Array.isArray(workflow.approvals))
+  return typeof plan.id === 'string' && typeof plan.idea === 'string' && isObject(plan.repository) && stepsOk
+    && Array.isArray(plan.questions) && (plan.waitingFor === null || isObject(plan.waitingFor))
+    && workflowOk && (unreadable === undefined || typeof unreadable === 'boolean')
 }
