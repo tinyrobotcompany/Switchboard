@@ -261,6 +261,65 @@ public sealed class PlanWatcherTests : IDisposable
     }
 
     [Fact]
+    public async Task A_plan_back_inside_the_limit_is_read_again()
+    {
+        AddPlan("plan-b");
+        AddPlan("plan-c");
+        await using var watcher = new PlanWatcher(
+            new PlanWatcherOptions { StateDirectory = state.Root, PollInterval = TimeSpan.FromMilliseconds(50), MaxPlans = 2 },
+            catalog);
+        await watcher.StartAsync();
+        Assert.False(catalog.Find("plan-c")!.Unreadable);
+        await Task.Delay(TimeSpan.FromSeconds(2.5)); // Past the 2 s settle after a plan is first seen: no read is due.
+
+        // Pushes plan-c past the limit (a copy of plan-b, leaving the workflow copy the watcher reads alone).
+        var planA = Path.Combine(state.Root, "plans", "plan-a");
+        Directory.CreateDirectory(planA);
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(state.Root, "plans", "plan-b")))
+        {
+            File.Copy(file, Path.Combine(planA, Path.GetFileName(file)));
+        }
+
+        var a = state.ReadPlan("plan-a");
+        a["id"] = "plan-a";
+        state.WritePlan("plan-a", a);
+        await UntilAsync(() => catalog.Find("plan-c")!.Unreadable);
+        Directory.Delete(Path.Combine(state.Root, "plans", "plan-a"), recursive: true);
+
+        await UntilAsync(() => !catalog.Find("plan-c")!.Unreadable);
+    }
+
+    [Fact]
+    public async Task Stalled_reads_of_plans_that_are_gone_still_count_against_the_limit()
+    {
+        using var release = new ManualResetEventSlim();
+        var started = new System.Collections.Concurrent.ConcurrentBag<string>();
+        await using var watcher = new PlanWatcher(
+            new PlanWatcherOptions { StateDirectory = state.Root, PollInterval = TimeSpan.FromMilliseconds(50), MaxPlans = 2, StartBudget = TimeSpan.FromMilliseconds(100) },
+            catalog,
+            read: id => { started.Add(id); release.Wait(TimeSpan.FromSeconds(30)); return new PlanRead.Missing(); });
+        try
+        {
+            state.AddFixture("good/plant-care-s3", "stall-1");
+            state.AddFixture("good/plant-care-s3", "stall-2");
+            await watcher.StartAsync();
+            await UntilAsync(() => started.Count == 2);
+            Directory.Delete(Path.Combine(state.Root, "plans", "stall-1"), recursive: true);
+            Directory.Delete(Path.Combine(state.Root, "plans", "stall-2"), recursive: true);
+            state.AddFixture("good/plant-care-s3", "fresh");
+            await Task.Delay(TimeSpan.FromMilliseconds(300)); // Several polls.
+
+            Assert.DoesNotContain("fresh", started); // Two reads still hold their threads: no third starts.
+            release.Set();
+            await UntilAsync(() => started.Contains("fresh"));
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    [Fact]
     public async Task Reads_never_hold_a_thread_pool_thread()
     {
         state.AddFixture("good/plant-care-s3");
@@ -435,6 +494,15 @@ public sealed class PlanWatcherTests : IDisposable
             refusal => { lock (refusals) refusals.Add(refusal); });
         await watcher.StartAsync();
         return watcher;
+    }
+
+    /// <summary>A good plan in a folder of the given name, its id matching.</summary>
+    private void AddPlan(string id)
+    {
+        state.AddFixture("good/plant-care-s3", id);
+        var plan = state.ReadPlan(id);
+        plan["id"] = id;
+        state.WritePlan(id, plan);
     }
 
     private static async Task UntilAsync(Func<bool> done)

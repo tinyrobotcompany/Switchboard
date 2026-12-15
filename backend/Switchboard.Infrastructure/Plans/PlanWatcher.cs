@@ -54,6 +54,7 @@ public sealed class PlanWatcher(
     private readonly Lock gate = new();
     private readonly CancellationTokenSource stopping = new();
     private Task? loop;
+    private int running; // Reads still running, of plans watched or not: at most MaxPlans threads.
     private int disposed;
 
     /// <summary>
@@ -137,11 +138,12 @@ public sealed class PlanWatcher(
             // A bound on the plans, and so on the threads reads can hold: the folders past it are refused, never read.
             foreach (var id in ids.Skip(options.MaxPlans))
             {
-                if (!plans.ContainsKey(id))
+                if (!plans.TryGetValue(id, out var past))
                 {
-                    plans[id] = new Watched();
+                    plans[id] = past = new Watched();
                 }
 
+                past.ReadStamp = null; // Read again once back inside the limit: its last read no longer shows.
                 Apply(id, new PlanRead.Refused("too many plans"));
             }
 
@@ -206,18 +208,31 @@ public sealed class PlanWatcher(
             return null; // Queued, or done and about to be applied; or nothing to read.
         }
 
+        if (Volatile.Read(ref running) >= options.MaxPlans)
+        {
+            return null; // As many reads as plans allowed are still running (some may never end): read on a later poll.
+        }
+
+        Interlocked.Increment(ref running);
         plan.ReadStamp = stamp;
         plan.ReadStartedAt = now;
         plan.OverdueReported = false;
         Interlocked.Exchange(ref plan.RunningSince, 0);
         // Each read on a thread of its own, never the thread pool's: a read that never ends strands only that thread,
-        // and there are at most MaxPlans of them.
+        // and no more than MaxPlans run at once, counting those of plans since removed.
         plan.Reading = Task.Factory.StartNew(
             () =>
             {
                 // Timed from when the read starts, not from when it was queued behind others.
                 Interlocked.Exchange(ref plan.RunningSince, Environment.TickCount64);
-                return readPlan(id);
+                try
+                {
+                    return readPlan(id);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref running);
+                }
             },
             CancellationToken.None,
             TaskCreationOptions.LongRunning,
