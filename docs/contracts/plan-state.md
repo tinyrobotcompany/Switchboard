@@ -46,6 +46,25 @@ express are in `.github/scripts/plan-contracts.mjs` (`planProblems`, `replyProbl
 | `outputs[]` | What steps produced: `id`, `step`, `title`, `kind` (`document`, `stackReview`, `backlog`, `files`), `file` (a plain name in the plan folder, never a path), `pullRequest` (its URL once opened) and `parts` (the pieces Simon can comment on one by one, PIX-05: requirement IDs, ADRs, issues, stack rows). |
 | `history[]` | Every answer, approval, request for changes, comment and finished step, with its date, `target` (`Q-NN`, `F-NN`, `SN` or `AN`), `text`, `by` (`simon` or `planner`) and `source` (`tab`, `terminal` or `planner`). Never rewritten, only added to. |
 
+## Reading plans (#168)
+
+Switchboard reads `<state>/plans/<id>/plan.json` and the workflow copy it follows, never through a symbolic link and
+only for an id matching `planId`. A plan file over 1 MiB, or a workflow copy over 256 KiB, that is not valid JSON or is
+refused by the schema or the rules is not used: a plan read well before keeps its last good state, marked
+`unreadable`; one never read well is not listed. Secrets in every string are hidden, except identifiers the schema
+limits to a pattern (`id`, `step`, `approval`, `target`, `file`, `terminal`, `workflow.name`).
+
+Both endpoints need the session cookie, Switchboard's Host and, where sent, its Origin (ADR-0004):
+
+| Request | Answer |
+|---|---|
+| `GET /api/plans` | `{ "plans": [ entry ] }` |
+| `GET /api/plans/{id}` | one `entry`, or `404` for an invalid or unknown id |
+
+An `entry` is `{ "plan": <plan.json, masked>, "workflow": { name, version, steps: [{id, name}], approvals: [{id, step,
+what}] } | null, "unreadable"?: true }`; `workflow` is `null` when the copy cannot be read. Changes reach the event
+stream as `plan` and `planRemoved` events (session-model.md).
+
 ## Replies (ADR-0013)
 
 Switchboard never writes `plan.json`. Each reply from Simon is one new file in `replies/`:
