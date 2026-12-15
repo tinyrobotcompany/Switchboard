@@ -1,0 +1,258 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.Extensions.Options;
+using Switchboard.Api.Security;
+using Switchboard.Api.Terminals;
+using Switchboard.Application.Terminals;
+using Switchboard.Domain.Plans;
+using Switchboard.Domain.Sessions;
+
+namespace Switchboard.Api.Plans;
+
+/// <summary>
+/// <c>POST /api/plans</c> (#170, PIX-01): starts a plan in an existing folder or a new repository. The idea,
+/// repository, agent and terminal go to the plan folder's <c>start.json</c>, private to Simon, and the planner starts
+/// with a fixed first message that names only the plan folder, so nothing Simon typed reaches a command line or a
+/// terminal (Option A, agreed by Simon; the planner reads the file with <c>plan-state start --from</c>). The guard has
+/// already checked Host, Origin and the session cookie (ADR-0004). Every refusal is a sentence the Plan tab shows as
+/// it is, and a refused or failed start leaves no plan folder and no new repository folder behind.
+/// </summary>
+public static partial class PlanStart
+{
+    /// <summary>The longest idea plan.json accepts (plan-state.schema.json, <c>idea.maxLength</c>).</summary>
+    public const int IdeaMaxLength = 4000;
+
+    private const int MaxBodyBytes = 32 * 1024; // An idea of 4,000 characters of up to 4 bytes each, and the rest.
+    private const int NameMaxLength = 200; // plan-state.schema.json, repository.name.maxLength
+    private const int StartColumns = 120;
+    private const int StartRows = 40;
+    private const string Unreadable = "Switchboard could not read the request. Reload the page and try again.";
+    private const string NotAFolder = "Choose an existing folder inside your home folder.";
+    private const string NoParent = "Create the new repository in an existing folder inside your home folder.";
+
+    // One start at a time, so two starts never take the same plan id.
+    private static readonly SemaphoreSlim Starting = new(1, 1);
+
+    public static void MapPlanStart(this WebApplication app) => app.MapPost("/api/plans", StartAsync);
+
+    private static async Task<IResult> StartAsync(
+        HttpContext context, ITerminalHost terminals, IOptions<LocalServerOptions> options, CancellationToken cancellationToken)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return Error(StatusCodes.Status501NotImplemented, "Plans run on macOS and Linux only."); // Private files need Unix modes.
+        }
+
+        var (request, refusal) = await ReadAsync(context.Request, options.Value.HomeDirectory, cancellationToken);
+        if (request is null)
+        {
+            return refusal!;
+        }
+
+        var plans = Path.Combine(options.Value.StateDirectory, "plans");
+        await Starting.WaitAsync(CancellationToken.None);
+        string? planFolder = null;
+        var madeFolder = false;
+        try
+        {
+            if (request.IsNew && Exists(request.Folder))
+            {
+                return Error(StatusCodes.Status409Conflict, $"{request.Folder} already exists. Choose another name, or start the plan in the existing folder.");
+            }
+
+            Directory.CreateDirectory(plans, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var id = FreeId(plans, request.IdBase);
+            planFolder = Path.Combine(plans, id);
+            Directory.CreateDirectory(planFolder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var terminal = Guid.NewGuid().ToString("D");
+            WriteStartFile(Path.Combine(planFolder, "start.json"), request, terminal);
+            if (request.IsNew)
+            {
+                Directory.CreateDirectory(request.Folder);
+                madeFolder = true;
+            }
+
+            // Fixed text: the plan folder is Switchboard's own path with an id it made, never anything Simon typed.
+            var message = $"Use the plan skill: Switchboard started a new plan. Its folder is {planFolder}; start it from the start.json there.";
+            var started = await terminals.StartAsync(
+                new TerminalStart(request.Agent, request.Folder, StartColumns, StartRows, Id: terminal, FirstMessage: message),
+                CancellationToken.None);
+            planFolder = null; // Started: the plan folder stays.
+            return TypedResults.Json(new { id, terminal = started.Id }, SessionContract.JsonOptions, statusCode: StatusCodes.Status201Created);
+        }
+        catch (Exception error) when (error is TerminalHostException or InvalidOperationException or ArgumentException)
+        {
+            return Error(StatusCodes.Status500InternalServerError, $"The planner could not be started: {error.Message}");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return Error(StatusCodes.Status500InternalServerError, $"The plan could not be written: {error.Message}");
+        }
+        finally
+        {
+            if (planFolder is not null)
+            {
+                Undo(planFolder, madeFolder ? request.Folder : null);
+            }
+
+            Starting.Release();
+        }
+    }
+
+    /// <summary>The request, checked; or the refusal to answer with.</summary>
+    private static async Task<(StartRequest? Request, IResult? Refusal)> ReadAsync(HttpRequest http, string home, CancellationToken cancellationToken)
+    {
+        var bytes = await ReadBodyAsync(http, cancellationToken);
+        if (bytes is null)
+        {
+            return (null, Error(StatusCodes.Status400BadRequest, Unreadable));
+        }
+
+        string idea, agentName;
+        string? path, name;
+        bool isNew;
+        try
+        {
+            using var document = JsonDocument.Parse(bytes);
+            var root = document.RootElement;
+            var repository = root.GetProperty("repository");
+            idea = root.GetProperty("idea").GetString()!;
+            agentName = root.GetProperty("agent").GetString()!;
+            path = repository.GetProperty("path").GetString();
+            name = repository.GetProperty("name").GetString();
+            isNew = repository.GetProperty("isNew").GetBoolean();
+            if (idea is null || agentName is null)
+            {
+                return (null, Error(StatusCodes.Status400BadRequest, Unreadable));
+            }
+        }
+        catch (Exception error) when (error is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return (null, Error(StatusCodes.Status400BadRequest, Unreadable)); // Not JSON, a field missing or of another kind, or a lone surrogate.
+        }
+
+        if (string.IsNullOrWhiteSpace(idea))
+        {
+            return (null, Error(StatusCodes.Status400BadRequest, "Describe your idea first."));
+        }
+
+        if (idea.Length > IdeaMaxLength)
+        {
+            return (null, Error(StatusCodes.Status400BadRequest, "Keep the idea under 4,000 characters."));
+        }
+
+        AgentKind? agent = agentName switch { "claudeCode" => AgentKind.ClaudeCode, "codex" => AgentKind.Codex, _ => null };
+        if (agent is null)
+        {
+            return (null, Error(StatusCodes.Status400BadRequest, "Choose Claude Code or Codex for the planner."));
+        }
+
+        if (!isNew)
+        {
+            var folder = path is null ? null : ProjectFolder.InsideHome(home, path);
+            return folder is null
+                ? (null, Error(StatusCodes.Status400BadRequest, NotAFolder))
+                : (new StartRequest(idea, folder, null, false, agent.Value, Path.GetFileName(Path.TrimEndingDirectorySeparator(folder))), null);
+        }
+
+        if (name is null || name.Length > NameMaxLength || !RepositoryName().IsMatch(name))
+        {
+            return (null, Error(StatusCodes.Status400BadRequest, "Name the new repository as owner/name, for example tinyrobotcompany/plant-care."));
+        }
+
+        var leaf = path is null ? "" : Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+        var parent = path is null || !Path.IsPathFullyQualified(path) || leaf is "" or "." or ".."
+            ? null
+            : ProjectFolder.InsideHome(home, Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path))!);
+        return parent is null
+            ? (null, Error(StatusCodes.Status400BadRequest, NoParent))
+            : (new StartRequest(idea, Path.Combine(parent, leaf), name, true, agent.Value, name[(name.IndexOf('/', StringComparison.Ordinal) + 1)..]), null);
+    }
+
+    private static async Task<byte[]?> ReadBodyAsync(HttpRequest request, CancellationToken cancellationToken)
+    {
+        if (request.ContentLength > MaxBodyBytes)
+        {
+            return null;
+        }
+
+        var buffer = new byte[MaxBodyBytes + 1];
+        var length = 0;
+        int read;
+        while (length < buffer.Length && (read = await request.Body.ReadAsync(buffer.AsMemory(length), cancellationToken)) > 0)
+        {
+            length += read;
+        }
+
+        return length > MaxBodyBytes ? null : buffer[..length];
+    }
+
+    /// <summary>A plan id from the repository's name or folder, made unique: lowercase letters, digits and dashes.</summary>
+    private static string FreeId(string plans, string from)
+    {
+        var slug = NotIdCharacters().Replace(from.ToLowerInvariant(), "-").Trim('-');
+        slug = slug.Length > 56 ? slug[..56].TrimEnd('-') : slug;
+        slug = PlanId.IsValid(slug) ? slug : "plan";
+        var id = slug;
+        for (var next = 2; Exists(Path.Combine(plans, id)); next++)
+        {
+            id = $"{slug}-{next}";
+        }
+
+        return id;
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private static void WriteStartFile(string file, StartRequest request, string terminal)
+    {
+        var body = new
+        {
+            schemaVersion = 1,
+            idea = request.Idea,
+            repository = new { path = request.Folder, name = request.Name, isNew = request.IsNew },
+            agent = request.Agent == AgentKind.ClaudeCode ? "claudeCode" : "codex",
+            terminal,
+        };
+        using var stream = new FileStream(file, new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.Write,
+            UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
+        });
+        stream.Write(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(body, StartJson)));
+    }
+
+    /// <summary>Removes what a start that did not finish made: its plan folder, and the new repository folder if still empty.</summary>
+    private static void Undo(string planFolder, string? newFolder)
+    {
+        try
+        {
+            Directory.Delete(planFolder, recursive: true);
+            if (newFolder is not null && Directory.Exists(newFolder) && !Directory.EnumerateFileSystemEntries(newFolder).Any())
+            {
+                Directory.Delete(newFolder);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Best effort: the start already failed and says so.
+        }
+    }
+
+    // A file, folder or link: anything there, even a link to nowhere.
+    private static bool Exists(string path) => File.Exists(path) || Directory.Exists(path) || new FileInfo(path).LinkTarget is not null;
+
+    private static IResult Error(int status, string message) => TypedResults.Json(new { error = message }, statusCode: status);
+
+    // Unescaped, so the idea's accents and emoji stay as Simon typed them.
+    private static readonly JsonSerializerOptions StartJson = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    [GeneratedRegex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
+    private static partial Regex RepositoryName();
+
+    [GeneratedRegex("[^a-z0-9]+")]
+    private static partial Regex NotIdCharacters();
+
+    private sealed record StartRequest(string Idea, string Folder, string? Name, bool IsNew, AgentKind Agent, string IdBase);
+}

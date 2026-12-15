@@ -82,6 +82,18 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerm
             throw new ArgumentException("A resume names a session by its id.", nameof(start));
         }
 
+        // A chosen id is a tmux session name and target, so only an id of the form Switchboard makes; a first message
+        // is one argument, so no control character can end or split it.
+        if (start.Id is { } chosen && !Guid.TryParseExact(chosen, "D", out _))
+        {
+            throw new ArgumentException("A terminal is named by an id.", nameof(start));
+        }
+
+        if (start.FirstMessage is { } first && (first.Length == 0 || first.Any(char.IsControl)))
+        {
+            throw new ArgumentException("A first message is one line of text.", nameof(start));
+        }
+
         ArgumentOutOfRangeException.ThrowIfLessThan(start.Columns, 1, nameof(start));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(start.Columns, MaxSize, nameof(start));
         ArgumentOutOfRangeException.ThrowIfLessThan(start.Rows, 1, nameof(start));
@@ -109,8 +121,13 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerm
             command = [.. command, .. newSessionArguments, sessionId];
         }
 
+        if (start.FirstMessage is { } message)
+        {
+            command = [.. command, message]; // Last, as the agent's prompt; tmux runs a longer command without a shell.
+        }
+
         await ServerRunsAsync(cancellationToken); // Refuses a server Switchboard did not create.
-        var id = Guid.NewGuid().ToString("D");
+        var id = start.Id ?? Guid.NewGuid().ToString("D");
         var target = $"={id}:";
         // One tmux call, so the session records its agent before an agent that ends at once could close it. The ";" arguments separate the tmux commands.
         // The mouse wheel scrolls back through a long history (Simon, 2026-12-10); set before the session, as a pane

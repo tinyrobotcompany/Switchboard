@@ -1,0 +1,197 @@
+using System.Net;
+using System.Runtime.Versioning;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Switchboard.Api.Tests.Security;
+using Switchboard.Api.Tests.Terminals;
+using Switchboard.Domain.Sessions;
+using Switchboard.Application.Terminals;
+
+namespace Switchboard.Api.Tests.Plans;
+
+/// <summary>
+/// #170: <c>POST /api/plans</c> starts a plan. Switchboard writes the idea, repository, agent and terminal to the plan
+/// folder's <c>start.json</c>, private to Simon, and starts the planner with a fixed first message that names only the
+/// plan folder, so the idea never reaches a command line (Option A, agreed by Simon). Every refusal is a plain sentence,
+/// and a refused or failed start leaves nothing behind.
+/// </summary>
+[UnsupportedOSPlatform("windows")]
+public sealed class PlanStartTests : IDisposable
+{
+    private const string HostileIdea = "Water $(rm -rf ~) `id` \"quoted\" 'single' #{session_name} ; && | > /tmp/x \\ été 🌱";
+    private readonly FakeTerminalHost terminals = new();
+    private readonly SwitchboardFactory factory = new();
+    private readonly TerminalsApp app;
+
+    public PlanStartTests() => app = new TerminalsApp(factory, terminals);
+
+    private string Plans => Path.Combine(factory.StateDirectory, "plans");
+
+    public void Dispose()
+    {
+        app.Dispose();
+        factory.Dispose();
+    }
+
+    [Fact]
+    public async Task A_plan_in_an_existing_folder_starts_its_planner_there_from_a_private_start_file()
+    {
+        var folder = Folder("Voxa");
+
+        using var response = await StartAsync(Existing(folder));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var start = Assert.Single(terminals.Starts);
+        Assert.Equal((AgentKind.ClaudeCode, folder), (start.Agent, start.ProjectDirectory));
+        Assert.True(Guid.TryParseExact(start.Id, "D", out _));
+        var planFolder = Path.Combine(Plans, "voxa");
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(planFolder));
+        var file = Path.Combine(planFolder, "start.json");
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(file));
+        var written = JsonNode.Parse(File.ReadAllText(file))!;
+        Assert.Equal(1, (int)written["schemaVersion"]!);
+        Assert.Equal(HostileIdea, (string)written["idea"]!);
+        Assert.Equal(folder, (string)written["repository"]!["path"]!);
+        Assert.Null(written["repository"]!["name"]);
+        Assert.False((bool)written["repository"]!["isNew"]!);
+        Assert.Equal("claudeCode", (string)written["agent"]!);
+        Assert.Equal(start.Id, (string)written["terminal"]!);
+
+        // The first message is fixed: it names the plan folder and nothing Simon typed.
+        Assert.Contains(planFolder, start.FirstMessage, StringComparison.Ordinal);
+        Assert.Contains("plan skill", start.FirstMessage, StringComparison.Ordinal);
+        Assert.DoesNotContain("Water", start.FirstMessage, StringComparison.Ordinal);
+
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("voxa", body.RootElement.GetProperty("id").GetString());
+        Assert.Equal(start.Id, body.RootElement.GetProperty("terminal").GetString());
+    }
+
+    [Fact]
+    public async Task A_new_repository_gets_its_folder_made_and_its_planner_started_in_it()
+    {
+        var parent = Folder("Projects");
+        var folder = Path.Combine(parent, "plant-care");
+
+        using var response = await StartAsync(New(folder, "example/plant-care"));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.True(Directory.Exists(folder));
+        var start = Assert.Single(terminals.Starts);
+        Assert.Equal(folder, start.ProjectDirectory);
+        var written = JsonNode.Parse(File.ReadAllText(Path.Combine(Plans, "plant-care", "start.json")))!;
+        Assert.Equal(folder, (string)written["repository"]!["path"]!);
+        Assert.Equal("example/plant-care", (string)written["repository"]!["name"]!);
+        Assert.True((bool)written["repository"]!["isNew"]!);
+    }
+
+    [Fact]
+    public async Task A_plan_named_like_one_that_exists_gets_the_next_free_id()
+    {
+        Directory.CreateDirectory(Path.Combine(Plans, "voxa"));
+        Directory.CreateDirectory(Path.Combine(Plans, "voxa-2"));
+
+        using var response = await StartAsync(Existing(Folder("Voxa")));
+
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("voxa-3", body.RootElement.GetProperty("id").GetString());
+    }
+
+    public static TheoryData<string, string, HttpStatusCode, string> Refusals => new()
+    {
+        { "an empty idea", """{"idea":"  ","repository":{"path":"{home}/Voxa","name":null,"isNew":false},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Describe your idea first." },
+        { "an idea too long", """{"idea":"{long}","repository":{"path":"{home}/Voxa","name":null,"isNew":false},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Keep the idea under 4,000 characters." },
+        { "not JSON", "{ not json", HttpStatusCode.BadRequest, "Switchboard could not read the request. Reload the page and try again." },
+        { "an unknown agent", """{"idea":"x","repository":{"path":"{home}/Voxa","name":null,"isNew":false},"agent":"gemini"}""", HttpStatusCode.BadRequest, "Choose Claude Code or Codex for the planner." },
+        { "a relative folder", """{"idea":"x","repository":{"path":"Voxa","name":null,"isNew":false},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Choose an existing folder inside your home folder." },
+        { "a folder outside home", """{"idea":"x","repository":{"path":"/usr","name":null,"isNew":false},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Choose an existing folder inside your home folder." },
+        { "a missing folder", """{"idea":"x","repository":{"path":"{home}/Missing","name":null,"isNew":false},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Choose an existing folder inside your home folder." },
+        { "a new name not owner/name", """{"idea":"x","repository":{"path":"{home}/Projects/plant-care","name":"plant care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Name the new repository as owner/name, for example tinyrobotcompany/plant-care." },
+        { "a new repository with no parent", """{"idea":"x","repository":{"path":"{home}/Nowhere/plant-care","name":"example/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Create the new repository in an existing folder inside your home folder." },
+        { "a new repository outside home", """{"idea":"x","repository":{"path":"/tmp/plant-care","name":"example/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Create the new repository in an existing folder inside your home folder." },
+        { "a new repository's folder that exists", """{"idea":"x","repository":{"path":"{home}/Voxa","name":"example/voxa","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.Conflict, "{home}/Voxa already exists. Choose another name, or start the plan in the existing folder." },
+    };
+
+    [Theory]
+    [MemberData(nameof(Refusals))]
+    public async Task A_request_it_cannot_start_is_refused_in_plain_words_and_leaves_nothing_behind(
+        string name, string body, HttpStatusCode status, string error)
+    {
+        Folder("Voxa");
+        Folder("Projects");
+        var home = factory.HomeDirectory;
+
+        using var response = await SendAsync(body.Replace("{home}", home, StringComparison.Ordinal).Replace("{long}", new string('x', 4001), StringComparison.Ordinal));
+
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal(error.Replace("{home}", ProjectRealPath(home), StringComparison.Ordinal), await ErrorAsync(response));
+        Assert.Empty(terminals.Starts);
+        Assert.False(Directory.Exists(Plans) && Directory.EnumerateFileSystemEntries(Plans).Any(), name);
+        Assert.False(Directory.Exists(Path.Combine(home, "Projects", "plant-care")), name);
+    }
+
+    [Fact]
+    public async Task A_planner_that_cannot_start_leaves_no_plan_and_no_new_folder()
+    {
+        terminals.Failure = new TerminalHostException("tmux is not installed");
+        var folder = Path.Combine(Folder("Projects"), "plant-care");
+
+        using var response = await StartAsync(New(folder, "example/plant-care"));
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal("The planner could not be started: tmux is not installed", await ErrorAsync(response));
+        Assert.False(Directory.Exists(folder));
+        Assert.False(Directory.Exists(Plans) && Directory.EnumerateFileSystemEntries(Plans).Any());
+    }
+
+    [Fact]
+    public async Task Starting_a_plan_needs_the_session_and_Switchboard_s_own_page()
+    {
+        var body = JsonSerializer.Serialize(Existing(Folder("Voxa")));
+
+        using var withoutCookie = await SendAsync(body, signIn: false);
+        using var foreign = await SendAsync(body, origin: "http://evil.example");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, withoutCookie.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
+        Assert.Empty(terminals.Starts);
+    }
+
+    private static object Existing(string folder) =>
+        new { idea = HostileIdea, repository = new { path = folder, name = (string?)null, isNew = false }, agent = "claudeCode" };
+
+    private static object New(string folder, string name) =>
+        new { idea = HostileIdea, repository = new { path = folder, name, isNew = true }, agent = "claudeCode" };
+
+    private string Folder(string name)
+    {
+        var path = Path.Combine(factory.HomeDirectory, name);
+        Directory.CreateDirectory(path);
+        return ProjectRealPath(path);
+    }
+
+    // The real path, as the endpoint records it: the test home may sit under a linked folder, such as /var on macOS.
+    private string ProjectRealPath(string path) => Switchboard.Api.Terminals.ProjectFolder.InsideHome(factory.HomeDirectory, path)!;
+
+    private Task<HttpResponseMessage> StartAsync(object request) => SendAsync(JsonSerializer.Serialize(request));
+
+    private async Task<HttpResponseMessage> SendAsync(string body, bool signIn = true, string? origin = null)
+    {
+        using var client = app.CreateLocalClient();
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/plans") { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        request.Headers.Add("Origin", origin ?? SwitchboardFactory.LocalOrigin);
+        if (signIn)
+        {
+            SwitchboardFactory.WithCookie(request, await app.SignInAsync(client));
+        }
+
+        return await client.SendAsync(request);
+    }
+
+    private static async Task<string?> ErrorAsync(HttpResponseMessage response)
+    {
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return body.RootElement.TryGetProperty("error", out var error) ? error.GetString() : null;
+    }
+}

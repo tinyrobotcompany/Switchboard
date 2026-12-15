@@ -127,6 +127,39 @@ public sealed class TmuxTerminalHostTests : IDisposable
     }
 
     [Fact]
+    public async Task A_planner_starts_in_the_terminal_chosen_for_it_with_its_first_message_as_one_argument()
+    {
+        // The planner's terminal is named before it starts (the plan records it), and its first message reaches the
+        // agent as one argument, never through a shell (Switchboard #170).
+        var received = Path.Combine(project, "arguments");
+        string[] stand = ["sh", "-c", "printf '%s\\n' \"$@\" > \"$0\"; exec sleep 30", received];
+        var host = new TmuxTerminalHost(new TmuxOptions
+        {
+            Socket = socket,
+            Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.ClaudeCode] = stand },
+        });
+        const string terminal = "0c9a2d1e-5b7f-4e3a-9c1d-2f4e6a8b0c1d";
+        const string message = "Use the plan skill: Switchboard started the plan in /state/plans/plant-care; `$(id)` stays text.";
+
+        var started = await host.StartAsync(
+            new TerminalStart(AgentKind.ClaudeCode, project, 80, 24, Id: terminal, FirstMessage: message), CancellationToken.None);
+
+        Assert.Equal(terminal, started.Id);
+        var arguments = await Eventually(() => Task.FromResult(File.Exists(received) ? File.ReadAllText(received) : ""), text => text.Length > 0);
+        Assert.Equal($"--session-id\n{started.SessionId}\n{message}\n", arguments);
+    }
+
+    [Theory]
+    [InlineData("not-a-guid", null)]
+    [InlineData(null, "two\nlines")]
+    public async Task A_planner_start_with_an_id_that_is_not_one_or_a_message_with_control_characters_is_refused(string? terminal, string? message)
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() => Host().StartAsync(
+            new TerminalStart(AgentKind.ClaudeCode, project, 80, 24, Id: terminal, FirstMessage: message), CancellationToken.None));
+        Assert.Empty(await Host().ListAsync(CancellationToken.None));
+    }
+
+    [Fact]
     public async Task A_session_recorded_for_a_terminal_is_kept_in_tmux_so_a_restart_knows_it()
     {
         var started = await Host().StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None);
