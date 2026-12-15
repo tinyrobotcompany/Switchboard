@@ -94,9 +94,11 @@ export function showNotification(title: string, body: string, clicked: () => voi
  * one that newly needs him, unless it is the terminal he is looking at in a visible tab. One that asked while he was
  * looking at it is alerted once if he leaves the tab while it still waits (Codex review of #149).
  */
-export function useAttentionAlerts({ items, selected, beside = null, onOpen, notify = showNotification }: {
+export function useAttentionAlerts({ items, selected, beside = null, shown = true, onOpen, notify = showNotification }: {
   items: SidebarItem[]
   selected: string | null
+  /** False while another Switchboard tab covers the overview: then no terminal is looked at. */
+  shown?: boolean
   /** The terminal beside the selected one in split view: on screen too. */
   beside?: string | null
   onOpen: (terminalId: string) => void
@@ -131,19 +133,29 @@ export function useAttentionAlerts({ items, selected, beside = null, onOpen, not
     const arrived = newArrivals(before.current, items)
     before.current = new Set(items.map((item) => item.terminalId))
     for (const id of unalerted.current) if (!before.current.has(id)) unalerted.current.delete(id)
-    const looking = (item: SidebarItem) => !document.hidden && (item.terminalId === selected || item.terminalId === beside)
+    const looking = (item: SidebarItem) => shown && !document.hidden && (item.terminalId === selected || item.terminalId === beside)
     for (const item of arrived) if (looking(item)) unalerted.current.add(item.terminalId)
     alert.current(arrived.filter((item) => !looking(item)))
     // Only a change in who needs Simon alerts; the latest settings and callbacks are used when it does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
+  // Questions held back while Simon looked at them alert once he looks away: another tab of the browser, or of
+  // Switchboard (the Plan tab).
+  const flush = useRef(() => {
+    if (unalerted.current.size === 0) return
+    const still = waiting.current.filter((item) => unalerted.current.has(item.terminalId))
+    unalerted.current.clear()
+    alert.current(still)
+  })
+
+  useEffect(() => {
+    if (!shown) flush.current()
+  }, [shown])
+
   useEffect(() => {
     const left = () => {
-      if (!document.hidden || unalerted.current.size === 0) return
-      const still = waiting.current.filter((item) => unalerted.current.has(item.terminalId))
-      unalerted.current.clear()
-      alert.current(still)
+      if (document.hidden) flush.current()
     }
     document.addEventListener('visibilitychange', left)
     return () => {

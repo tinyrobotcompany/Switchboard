@@ -38,8 +38,27 @@ const statusText: Record<PageStatus, string> = {
 }
 
 /** The overview (PRD UI-01, UI-02), kept up to date from the session stream without reloading. */
-export default function SessionOverview() {
+/** What the tabs above the overview show of it: how many sessions need Simon, and the folders worked in recently. */
+export interface OverviewSummary {
+  needsYou: number
+  recentProjects: string[]
+}
+
+export default function SessionOverview({ hidden = false, onSummary, onShow, onSignedIn }: {
+  /** Another tab is shown: terminals stay connected but are not fitted to a panel that is not laid out. */
+  hidden?: boolean
+  onSummary?: (summary: OverviewSummary) => void
+  /** Asks the tabs above to show the overview again, when a notification opens one of its terminals. */
+  onShow?: () => void
+  /** Told once sign-in is over: signed in (other views may send requests with the cookie), or failed. */
+  onSignedIn?: (result: 'signed-in' | 'failed') => void
+} = {}) {
   const [sessions, setSessions] = useState<Sessions>(new Map())
+  // Sign-in runs once per page; it tells whoever is listening at the time it ends.
+  const signedIn = useRef(onSignedIn)
+  useEffect(() => {
+    signedIn.current = onSignedIn
+  }, [onSignedIn])
   const [status, setStatus] = useState<PageStatus>('connecting')
   const [now, setNow] = useState(() => new Date())
   const [terminals, setTerminals] = useState<OwnedTerminal[]>([])
@@ -72,6 +91,8 @@ export default function SessionOverview() {
     let stopped = false
     signIn(window).then((result) => {
       if (stopped) return
+      const failed = result === 'refused' || result === 'unreachable' || result === 'cookie-blocked'
+      signedIn.current?.(failed ? 'failed' : 'signed-in')
       if (result === 'refused' || result === 'unreachable' || result === 'cookie-blocked') {
         setStatus(result === 'refused' ? 'signed-out' : result)
         return
@@ -145,6 +166,9 @@ export default function SessionOverview() {
   const overview = useMemo(() => buildOverview([...sessions.values()], now), [sessions, now])
   return (
     <OverviewView
+      hidden={hidden}
+      onSummary={onSummary}
+      onShow={onShow}
       overview={overview}
       now={now}
       sessions={[...sessions.values()]}
@@ -172,7 +196,7 @@ export default function SessionOverview() {
 export function OverviewView({
   overview, now = new Date(), sessions = [], status, terminals = [], onTerminalsChanged = () => {}, opened = [], selected = null, beside = null, details = null,
   onOpen = () => {}, onBeside, onCloseBeside = () => {}, onDetails = () => {}, onStarted = onOpen, onEnded = () => {}, olderRemaining = 0, loadingOlder = false,
-  onLoadOlder = () => {}, update = null,
+  onLoadOlder = () => {}, update = null, hidden = false, onSummary, onShow = () => {},
 }: {
   overview: OverviewData
   /** The time the overview was built for: a stopped agent counts as idle after an hour. */
@@ -203,14 +227,33 @@ export function OverviewView({
   onLoadOlder?: () => void
   /** A newer release to offer, or null. */
   update?: Update | null
+  /** Another tab is shown: its terminals stay connected, but none is fitted while the overview is not laid out. */
+  hidden?: boolean
+  /** Told how many sessions need Simon and which folders he worked in, whenever either changes. */
+  onSummary?: (summary: OverviewSummary) => void
+  /** Asks the tabs above to show the overview again. */
+  onShow?: () => void
 }) {
   // Folders Simon worked in recently: those of the sessions on screen, then those of the terminals.
   const recentProjects = [...new Set([...overview.groups.map((g) => g.path), ...terminals.map((t) => t.projectDirectory)])].filter(Boolean)
   const empty = overview.needsYou.length === 0 && overview.groups.length === 0
   const [seen, markSeen] = useSeen(terminals.flatMap((t) => (t.sessionId ? [t.sessionId] : [])))
   const sidebar = buildSidebar(overview, terminals, seen, now)
-  // The tab title counts the agents waiting for Simon, and he is alerted as he chose (Simon, 2026-12-12).
-  useAttentionAlerts({ items: sidebar.needsYou, selected, beside, onOpen: (terminalId) => onOpen(terminalId) })
+  // The tab title counts the agents waiting for Simon, and he is alerted as he chose (Simon, 2026-12-12). Behind
+  // another tab nothing here is looked at, and a notification opening a terminal brings the overview back.
+  useAttentionAlerts({
+    items: sidebar.needsYou, selected, beside, shown: !hidden,
+    onOpen: (terminalId) => {
+      onShow()
+      onOpen(terminalId)
+    },
+  })
+  // The tabs above count as the window title does.
+  const needsYouCount = sidebar.needsYou.length
+  const recentKey = recentProjects.join('\n')
+  useEffect(() => {
+    onSummary?.({ needsYou: needsYouCount, recentProjects: recentKey === '' ? [] : recentKey.split('\n') })
+  }, [onSummary, needsYouCount, recentKey])
   const waiting = new Set(sidebar.needsYou.map((item) => item.terminalId))
   // A session Switchboard runs opens its terminal (Simon's test of 2026-12-07, point 3); any other, its details.
   const terminalOf = new Map(terminals.flatMap((t) => (t.sessionId ? [[t.sessionId, t.id] as const] : [])))
@@ -219,8 +262,9 @@ export function OverviewView({
     return terminal ? { label: 'Open terminal', run: () => onOpen(terminal) } : { label: 'Details', run: () => onDetails(card.id) }
   }
   const allCards = [...overview.needsYou, ...overview.groups.flatMap((g) => g.sessions), ...overview.earlier]
-  // The session on screen has been seen up to its latest activity: its reply is read (Simon, 2026-12-10).
-  const onScreen = selected !== null ? terminals.find((t) => t.id === selected)?.sessionId ?? null : details
+  // The session on screen has been seen up to its latest activity: its reply is read (Simon, 2026-12-10). Behind
+  // another tab nothing is on screen.
+  const onScreen = hidden ? null : selected !== null ? terminals.find((t) => t.id === selected)?.sessionId ?? null : details
   const onScreenAt = onScreen === null ? 0 : allCards.find((c) => c.id === onScreen)?.lastActivityAt ?? 0
   useEffect(() => {
     if (onScreen !== null && onScreenAt > 0) markSeen(onScreen, onScreenAt)
@@ -410,7 +454,7 @@ export function OverviewView({
               <div className="min-h-0 flex-1" hidden={onDetailsTab}>
                 <TerminalView id={id} title={title} directory={terminals.find((t) => t.id === id)?.projectDirectory}
                   agent={terminals.find((t) => t.id === id)?.agent} needsYou={waiting.has(id)}
-                  visible={(id === selected || isBeside) && !onDetailsTab}
+                  visible={(id === selected || isBeside) && !onDetailsTab && !hidden}
                   onEnded={() => onEnded(id)} actions={(
                     <>
                       {!known && closeSplit}

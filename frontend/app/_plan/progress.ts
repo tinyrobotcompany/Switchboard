@@ -1,0 +1,119 @@
+import type { PlanEntry, StepStatus } from './api'
+
+// Where a plan stands, as the plan list shows it (PUI-01, PUI-02, WF-07).
+
+export interface StepMark {
+  id: string
+  /** The step's name from the workflow copy, or null when that copy could not be read. */
+  name: string | null
+  status: StepStatus
+  current: boolean
+}
+
+/** What the plan list says a plan is doing. Only `waiting` needs Simon. */
+export type Standing =
+  | { kind: 'waiting'; label: string; detail: string | null }
+  | { kind: 'building' }
+  | { kind: 'working' }
+  | { kind: 'done' }
+  | { kind: 'unreadable' }
+
+export interface PlanSummary {
+  id: string
+  idea: string
+  repository: { label: string; path: string | null; isNew: boolean }
+  steps: StepMark[]
+  current: StepMark | null
+  state: Standing
+  /** plan.json can no longer be read; the rest is its last good state. */
+  unreadable: boolean
+  /** The next approval the plan will wait for, when it is not waiting at one now (WF-07); null when none is left. */
+  nextApproval: { id: string; what: string } | null
+}
+
+/** S11 and S12 are the Build view's steps (PRD §5.1, PUI-03). */
+const BuildSteps = new Set(['S11', 'S12'])
+
+export function summarise({ plan, workflow, unreadable = false }: PlanEntry): PlanSummary {
+  // An approval closes its step, so the next one is the first whose step is not finished. The history cannot say:
+  // it may hold only the latest entries.
+  const finished = new Set(plan.steps.filter((s) => s.status === 'done' || s.status === 'notApplicable').map((s) => s.id))
+  const next = plan.waitingFor?.kind === 'approval' ? undefined : workflow?.approvals.find((a) => !finished.has(a.step))
+  const names = new Map(workflow?.steps.map((step) => [step.id, step.name]))
+  const currentId = currentStepId(plan)
+  const steps = plan.steps.map((step) => ({ id: step.id, name: names.get(step.id) ?? null, status: step.status, current: step.id === currentId }))
+  const current = steps.find((step) => step.current) ?? null
+  return {
+    id: plan.id,
+    idea: plan.idea,
+    repository: {
+      label: plan.repository.name ?? plan.repository.path ?? 'Repository not named yet',
+      path: plan.repository.name === null ? null : plan.repository.path,
+      isNew: plan.repository.isNew,
+    },
+    unreadable,
+    nextApproval: next ? { id: next.id, what: next.what } : null,
+    steps,
+    current,
+    // A plan whose file cannot be read takes no reply, so it does not wait for Simon whatever its last state said.
+    state: unreadable ? { kind: 'unreadable' } : stateOf({ plan, workflow }, current),
+  }
+}
+
+/** Waiting plans first, so a waiting approval is seen without scrolling; otherwise in the server's order. */
+export function summariseAll(entries: PlanEntry[]): PlanSummary[] {
+  const summaries = entries.map(summarise)
+  return [...summaries.filter((s) => s.state.kind === 'waiting'), ...summaries.filter((s) => s.state.kind !== 'waiting')]
+}
+
+/** How many plans wait for Simon: those whose `waitingFor` is set (WF-07) and whose file can be read. */
+export function countNeedingYou(entries: PlanEntry[]): number {
+  return entries.filter((entry) => !entry.unreadable && entry.plan.waitingFor !== null).length
+}
+
+/** The step the plan waits on, else the one in progress, else the next to start; null once every step is behind it. */
+function currentStepId(plan: PlanEntry['plan']): string | null {
+  if (plan.waitingFor) return plan.waitingFor.step
+  const active = plan.steps.find((step) => step.status === 'working' || step.status === 'waitingForSimon')
+  return (active ?? plan.steps.find((step) => step.status === 'notStarted'))?.id ?? null
+}
+
+function stateOf({ plan, workflow }: PlanEntry, current: StepMark | null): Standing {
+  const waiting = plan.waitingFor
+  if (waiting?.kind === 'approval') {
+    const what = workflow?.approvals.find((approval) => approval.id === waiting.approval)?.what ?? null
+    return { kind: 'waiting', label: `Approval ${waiting.approval}`, detail: what }
+  }
+  if (waiting?.kind === 'answers') {
+    const open = plan.questions.filter((q) => q.step === waiting.step && (q.status === 'open' || q.status === 'later')).length
+    return { kind: 'waiting', label: 'Answer questions', detail: `${open} ${open === 1 ? 'question' : 'questions'} open` }
+  }
+  if (waiting?.kind === 'followUpsDone') {
+    return { kind: 'waiting', label: 'Follow-ups done?', detail: 'Say whether the follow-up questions are done' }
+  }
+  if (current === null) return { kind: 'done' }
+  return BuildSteps.has(current.id) ? { kind: 'building' } : { kind: 'working' }
+}
+
+const statusWords: Record<StepStatus, string> = {
+  notStarted: 'not started',
+  working: 'in progress',
+  waitingForSimon: 'waiting for you',
+  done: 'done',
+  notApplicable: 'not applicable',
+}
+
+/** "S6 PRD: waiting for you", for a screen reader; the bar itself is drawn in colour. */
+export function describeStep(step: StepMark): string {
+  return `${step.name ? `${step.id} ${step.name}` : step.id}: ${statusWords[step.status]}`
+}
+
+/** "S6 · PRD", or "S6" without the workflow copy. */
+export function stepTitle(step: StepMark): string {
+  return step.name ? `${step.id} · ${step.name}` : step.id
+}
+
+/** "1 needs you", "2 need you". */
+export function needsYouText(count: number): string {
+  return `${count} ${count === 1 ? 'needs' : 'need'} you`
+}
