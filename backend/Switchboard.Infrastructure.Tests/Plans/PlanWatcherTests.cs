@@ -244,6 +244,38 @@ public sealed class PlanWatcherTests : IDisposable
     }
 
     [Fact]
+    public async Task Plans_past_the_limit_are_refused_once_and_never_read()
+    {
+        var ids = Enumerable.Range(0, 3).Select(i => state.AddFixture("good/plant-care-s3", $"plan-{i}")).ToList();
+        var read = new System.Collections.Concurrent.ConcurrentBag<string>();
+        await using var watcher = new PlanWatcher(
+            new PlanWatcherOptions { StateDirectory = state.Root, PollInterval = TimeSpan.FromMilliseconds(50), MaxPlans = 2 },
+            catalog,
+            refusal => { lock (refusals) refusals.Add(refusal); },
+            read: id => { read.Add(id); return new PlanRead.Missing(); });
+        await watcher.StartAsync();
+        await Task.Delay(TimeSpan.FromMilliseconds(300)); // Several polls.
+
+        Assert.DoesNotContain("plan-2", read); // Ids in order: the third is past the limit.
+        lock (refusals) Assert.Single(refusals, refusal => refusal == new PlanRefusal("plan-2", "too many plans"));
+    }
+
+    [Fact]
+    public async Task Reads_never_hold_a_thread_pool_thread()
+    {
+        state.AddFixture("good/plant-care-s3");
+        var onPool = new System.Collections.Concurrent.ConcurrentBag<bool>();
+        await using var watcher = new PlanWatcher(
+            new PlanWatcherOptions { StateDirectory = state.Root, PollInterval = TimeSpan.FromMilliseconds(50) },
+            catalog,
+            read: _ => { onPool.Add(Thread.CurrentThread.IsThreadPoolThread); return new PlanRead.Missing(); });
+        await watcher.StartAsync();
+
+        Assert.NotEmpty(onPool);
+        Assert.DoesNotContain(true, onPool); // A read that never ends strands its own thread, never one the server needs.
+    }
+
+    [Fact]
     public async Task Many_stalled_plans_hold_up_neither_the_start_nor_the_stop()
     {
         var ids = Enumerable.Range(0, 4).Select(i => state.AddFixture("good/plant-care-s3", $"stalled-{i}")).ToList();

@@ -22,6 +22,9 @@ public sealed record PlanWatcherOptions
     /// so stalled plan folders cannot hold up Switchboard's start.
     /// </summary>
     public TimeSpan StartBudget { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>The most plans watched; the folders past it (by id) are refused once and never read.</summary>
+    public int MaxPlans { get; init; } = 200;
 }
 
 /// <summary>
@@ -60,6 +63,7 @@ public sealed class PlanWatcher(
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.PollInterval, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxPlans, 1);
         cancellationToken.ThrowIfCancellationRequested();
         var reads = Scan();
         try
@@ -130,7 +134,18 @@ public sealed class PlanWatcher(
                 catalog.Gone(gone);
             }
 
-            foreach (var id in ids)
+            // A bound on the plans, and so on the threads reads can hold: the folders past it are refused, never read.
+            foreach (var id in ids.Skip(options.MaxPlans))
+            {
+                if (!plans.ContainsKey(id))
+                {
+                    plans[id] = new Watched();
+                }
+
+                Apply(id, new PlanRead.Refused("too many plans"));
+            }
+
+            foreach (var id in ids.Take(options.MaxPlans))
             {
                 if (Check(id) is { } reading)
                 {
@@ -195,12 +210,18 @@ public sealed class PlanWatcher(
         plan.ReadStartedAt = now;
         plan.OverdueReported = false;
         Interlocked.Exchange(ref plan.RunningSince, 0);
-        plan.Reading = Task.Run(() =>
-        {
-            // Timed from when the read starts, not from when it was queued behind others.
-            Interlocked.Exchange(ref plan.RunningSince, Environment.TickCount64);
-            return readPlan(id);
-        });
+        // Each read on a thread of its own, never the thread pool's: a read that never ends strands only that thread,
+        // and there are at most MaxPlans of them.
+        plan.Reading = Task.Factory.StartNew(
+            () =>
+            {
+                // Timed from when the read starts, not from when it was queued behind others.
+                Interlocked.Exchange(ref plan.RunningSince, Environment.TickCount64);
+                return readPlan(id);
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
         return plan.Reading.ContinueWith(done => Finished(id, plan, done), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 
