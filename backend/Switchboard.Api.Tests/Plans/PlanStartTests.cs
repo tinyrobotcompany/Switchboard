@@ -146,6 +146,24 @@ public sealed class PlanStartTests : IDisposable
     }
 
     [Fact]
+    public async Task A_failed_start_removes_only_what_it_wrote_and_keeps_what_another_writer_put_in_the_plan_folder()
+    {
+        // #170 review: undoing a failed start never deletes a folder's contents wholesale. Here a planner wrote
+        // plan.json before the start failed; it stays, and only Switchboard's own start.json is removed.
+        terminals.AfterStart = start =>
+        {
+            File.WriteAllText(Path.Combine(Plans, "voxa", "plan.json"), "{}");
+            return new TerminalHostException("tmux list-sessions failed");
+        };
+
+        using var response = await StartAsync(Existing(Folder("Voxa")));
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.True(File.Exists(Path.Combine(Plans, "voxa", "plan.json")));
+        Assert.False(File.Exists(Path.Combine(Plans, "voxa", "start.json")));
+    }
+
+    [Fact]
     public async Task Starting_a_plan_needs_the_session_and_Switchboard_s_own_page()
     {
         var body = JsonSerializer.Serialize(Existing(Folder("Voxa")));
