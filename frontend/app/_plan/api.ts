@@ -17,7 +17,7 @@ export interface PlanQuestion {
   status: 'open' | 'answered' | 'later' | 'notApplicable'
 }
 
-/** The parts of plan.json the Plan tab reads; the file holds more (questions in full, outputs, history). */
+/** The parts of plan.json the Plan tab reads; the file holds more (questions in full, outputs). */
 export interface PlanState {
   schemaVersion: 1
   id: string
@@ -30,6 +30,8 @@ export interface PlanState {
   steps: { id: string; status: StepStatus; notApplicableReason: string | null; decidedBy: 'simon' | 'planner' | null }[]
   waitingFor: WaitingFor | null
   questions: PlanQuestion[]
+  /** Only what the tab needs: which approvals Simon gave. */
+  history: { kind: string; target: string | null; by: 'simon' | 'planner' }[]
 }
 
 /** The steps and approvals of the workflow version a plan follows, read from its copy (ADR-0014). */

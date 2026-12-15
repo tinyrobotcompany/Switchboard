@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useEffect } from 'react'
 import { PlanTabs, type SessionsView } from '../app/_plan/PlanTabs'
+import { SignedIn } from './support/signedIn'
 
 const answer = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) })
 
@@ -9,6 +10,7 @@ const answer = (status: number, body: unknown) => ({ ok: status >= 200 && status
 function FakeOverview({ view, needsYou, recentProjects = [] }: { view: SessionsView; needsYou: number; recentProjects?: string[] }) {
   const key = recentProjects.join('\n')
   useEffect(() => view.onSummary({ needsYou, recentProjects: key === '' ? [] : key.split('\n') }), [view, needsYou, key])
+  useEffect(() => view.onSignedIn(), [view])
   return <p data-hidden={String(view.hidden)}>Session overview</p>
 }
 
@@ -63,7 +65,7 @@ describe('the Sessions tab beside Plan', () => {
 
   test('a terminal opened from a notification while Plan is shown brings Sessions back', async () => {
     serve()
-    render(<PlanTabs sessions={(view) => <button type="button" onClick={view.onShow}>Open from notification</button>} />)
+    render(<PlanTabs sessions={(view) => <SignedIn view={view}><button type="button" onClick={view.onShow}>Open from notification</button></SignedIn>} />)
     fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
     await screen.findByRole('heading', { name: 'Plans' })
 
@@ -83,5 +85,17 @@ describe('the Sessions tab beside Plan', () => {
     fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
 
     expect((screen.getByRole('textbox', { name: 'Your idea' }) as HTMLTextAreaElement).value).toBe('A long idea')
+  })
+
+  test('plans are read only once the overview has signed in, so the first read carries the session cookie', async () => {
+    const fetchMock = serve()
+    let signIn = () => {}
+    render(<PlanTabs sessions={(view) => { signIn = view.onSignedIn; return <p>Session overview</p> }} />)
+    await act(async () => {})
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/plans')).toHaveLength(0)
+
+    await act(async () => { signIn() })
+
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/plans')).toHaveLength(1)
   })
 })

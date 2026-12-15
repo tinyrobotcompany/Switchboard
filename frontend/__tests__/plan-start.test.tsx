@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { PlanTabs } from '../app/_plan/PlanTabs'
+import { SignedIn } from './support/signedIn'
 import type { PlanEntry, PlanState } from '../app/_plan/api'
 // A contract fixture plan (docs/contracts/plan-state.md), valid against plan-state.schema.json.
 import building from '../../test/fixtures/plan/good/switchboard-build/plan.json'
@@ -22,7 +23,7 @@ const posts = (fetchMock: ReturnType<typeof serve>) => fetchMock.mock.calls.filt
 const lists = (fetchMock: ReturnType<typeof serve>) => fetchMock.mock.calls.filter(([, init]) => (init?.method ?? 'GET') === 'GET')
 
 async function openForm() {
-  render(<PlanTabs sessions={() => <p>Session overview</p>} />)
+  render(<PlanTabs sessions={(view) => <SignedIn view={view} />} />)
   fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
   await screen.findByText('example/switchboard')
   fireEvent.click(screen.getByRole('button', { name: 'New plan' }))

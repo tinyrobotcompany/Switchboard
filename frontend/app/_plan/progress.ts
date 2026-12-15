@@ -26,12 +26,16 @@ export interface PlanSummary {
   state: Standing
   /** plan.json can no longer be read; the rest is its last good state. */
   unreadable: boolean
+  /** The next approval the plan will wait for, when it is not waiting at one now (WF-07); null when none is left. */
+  nextApproval: { id: string; what: string } | null
 }
 
 /** S11 and S12 are the Build view's steps (PRD §5.1, PUI-03). */
 const BuildSteps = new Set(['S11', 'S12'])
 
 export function summarise({ plan, workflow, unreadable = false }: PlanEntry): PlanSummary {
+  const approved = new Set(plan.history.filter((h) => h.kind === 'approved' && h.by === 'simon').map((h) => h.target))
+  const next = plan.waitingFor?.kind === 'approval' ? undefined : workflow?.approvals.find((a) => !approved.has(a.id))
   const names = new Map(workflow?.steps.map((step) => [step.id, step.name]))
   const currentId = currentStepId(plan)
   const steps = plan.steps.map((step) => ({ id: step.id, name: names.get(step.id) ?? null, status: step.status, current: step.id === currentId }))
@@ -45,6 +49,7 @@ export function summarise({ plan, workflow, unreadable = false }: PlanEntry): Pl
       isNew: plan.repository.isNew,
     },
     unreadable,
+    nextApproval: next ? { id: next.id, what: next.what } : null,
     steps,
     current,
     state: stateOf({ plan, workflow }, current),

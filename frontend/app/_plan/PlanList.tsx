@@ -33,7 +33,7 @@ export function PlanList({ plans, failure, recentProjects = [], onChanged }: {
           <h2 className="m-0 mb-1.5 text-[26px] font-bold">Plans</h2>
           <p className="m-0 text-muted">Each plan follows the standard workflow: planning steps, then build.</p>
         </div>
-        {!starting && plans !== null && plans.length > 0 && (
+        {!starting && ((plans !== null && plans.length > 0) || failure !== null) && (
           <button type="button" onClick={() => setStarting(true)} className="rounded-lg bg-accent px-4 py-2.5 font-semibold text-bg">
             New plan
           </button>
@@ -93,6 +93,7 @@ function PlanCard({ plan }: { plan: PlanSummary }) {
       <div className="min-w-0">
         <StepBar steps={plan.steps} waiting={waiting} />
         <p className="m-0 mt-2 text-[13px] text-muted">{plan.current ? stepTitle(plan.current) : 'All steps done'}</p>
+        {plan.nextApproval && <p className="m-0 mt-1 text-xs text-muted">Next approval {plan.nextApproval.id}: {plan.nextApproval.what}</p>}
       </div>
       <PlanBadge plan={plan} />
     </article>

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import Page from '../app/page'
 import { PlanTabs } from '../app/_plan/PlanTabs'
+import { SignedIn } from './support/signedIn'
 import type { PlanEntry, PlanState, WorkflowSummary } from '../app/_plan/api'
 // The contract's fixture plans (docs/contracts/plan-state.md), valid against plan-state.schema.json.
 import answering from '../../test/fixtures/plan/good/plant-care-s3/plan.json'
@@ -35,7 +36,7 @@ function serve(plans: PlanEntry[] | 'error') {
 }
 
 function show() {
-  render(<PlanTabs sessions={() => <p>Session overview</p>} />)
+  render(<PlanTabs sessions={(view) => <SignedIn view={view} />} />)
 }
 
 async function openPlanTab() {
@@ -123,7 +124,7 @@ describe('the Plan tab', () => {
     expect(screen.getByRole('tab', { name: 'Plan' })).toBeDefined()
     const plan = card('example/switchboard')
     expect(within(plan).getByText('Building')).toBeDefined()
-    expect(within(plan).queryByText(/needs you|Approval|Answer/i)).toBeNull()
+    expect(within(plan).queryByText(/needs you|^Approval|^Answer/i)).toBeNull() // Not waiting; its next approval is still named.
   })
 
   test('an empty list says so and leads to the start form', async () => {
@@ -299,5 +300,39 @@ describe('the Plan tab', () => {
     await act(async () => { pending[0](answer(200, { plans: [] })) })
 
     expect(screen.getByText(a2.plan.idea)).toBeDefined()
+  })
+
+  test('a server slower than the refresh still gets its list shown: a read starts only after the last one answered', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetchMock = vi.fn(() => new Promise((resolve) => setTimeout(() => resolve(answer(200, { plans: [a2] })), 6000)))
+      vi.stubGlobal('fetch', fetchMock)
+      show()
+      await act(async () => { vi.advanceTimersByTime(5000) })
+      expect(fetchMock).toHaveBeenCalledTimes(1) // No second read while the first is unanswered.
+      await act(async () => { vi.advanceTimersByTime(1000) })
+      expect(screen.getByRole('tab', { name: 'Plan, 1 needs you' })).toBeDefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('a plan can be started even when the list cannot be read', async () => {
+    serve('error')
+    show()
+    await openPlanTab()
+    await screen.findByRole('alert')
+
+    fireEvent.click(screen.getByRole('button', { name: 'New plan' }))
+
+    expect(screen.getByRole('form', { name: 'Start a plan' })).toBeDefined()
+  })
+
+  test('a plan not waiting at an approval shows the next approval it will wait for (WF-07)', async () => {
+    serve([s3])
+    show()
+    await openPlanTab()
+
+    expect(within(card(s3.plan.idea)).getByText('Next approval A1: Simon approves the stack')).toBeDefined()
   })
 })

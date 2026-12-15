@@ -19,6 +19,8 @@ export interface SessionsView {
   onSummary: (summary: OverviewSummary) => void
   /** Shows the Sessions tab: a notification opened one of its terminals. */
   onShow: () => void
+  /** The page has traded its start-up token for the session cookie (or failed to): requests may go out now. */
+  onSignedIn: () => void
 }
 
 /**
@@ -28,14 +30,18 @@ export interface SessionsView {
 export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => ReactNode }) {
   const [tab, setTab] = useState<Tab>('sessions')
   const [summary, setSummary] = useState<OverviewSummary>({ needsYou: 0, recentProjects: [] })
-  const { plans, failure, refresh } = usePlans()
+  const [signedIn, setSignedIn] = useState(false)
+  const { plans, failure, refresh } = usePlans(signedIn)
   const waiting = plans === null ? 0 : countNeedingYou(plans)
   const choose = (next: Tab) => {
     setTab(next)
     if (next === 'plan') refresh() // Fresh on arrival, whatever the poll.
   }
   const hidden = tab !== 'sessions'
-  const view = useMemo<SessionsView>(() => ({ hidden, onSummary: setSummary, onShow: () => setTab('sessions') }), [hidden])
+  const view = useMemo<SessionsView>(
+    () => ({ hidden, onSummary: setSummary, onShow: () => setTab('sessions'), onSignedIn: () => setSignedIn(true) }),
+    [hidden],
+  )
 
   return (
     <div className="flex h-dvh flex-col">
@@ -73,35 +79,52 @@ function TabButton({ id, current, onChoose, count, children }: { id: Tab; curren
   )
 }
 
-/** The plans as last read, why the latest read failed (or null), and a way to read them again now. */
-function usePlans() {
+/**
+ * The plans as last read, why the latest read failed (or null), and a way to read them again now. Nothing is read
+ * before sign-in, whose cookie every request needs. The refresh waits for each answer before the next read, so a slow
+ * server is never overtaken; of answers that overlap, an older one never replaces a newer one.
+ */
+function usePlans(signedIn: boolean) {
   const [plans, setPlans] = useState<PlanEntry[] | null>(null)
   const [failure, setFailure] = useState<ReadFailure | null>(null)
-  const mounted = useRef(false)
-  const latest = useRef(0)
-  const refresh = useCallback(() => {
-    const request = ++latest.current
-    readPlans().then((result) => {
-      if (!mounted.current) return // An answer after the page closed changes nothing.
-      if (request !== latest.current) return // Only the newest read counts: an older answer may arrive later.
-      // A failed read keeps the last good list on screen and says so.
-      if ('failure' in result) setFailure(result.failure)
-      else {
-        setFailure(null)
-        setPlans(result.plans)
-      }
-    })
-  }, [])
+  const mounted = useRef(true)
+  const started = useRef(0)
+  const applied = useRef(0)
+  const refresh = useCallback(async () => {
+    if (!signedIn) return
+    const request = ++started.current
+    const result = await readPlans()
+    // An answer after the page closed, or older than one already shown, changes nothing.
+    if (!mounted.current || request < applied.current) return
+    applied.current = request
+    // A failed read keeps the last good list on screen and says so.
+    if ('failure' in result) setFailure(result.failure)
+    else {
+      setFailure(null)
+      setPlans(result.plans)
+    }
+  }, [signedIn])
 
   useEffect(() => {
     mounted.current = true
-    refresh()
-    const poll = setInterval(refresh, PlanRefreshMs)
     return () => {
       mounted.current = false
-      clearInterval(poll)
     }
-  }, [refresh])
+  }, [])
+
+  useEffect(() => {
+    if (!signedIn) return
+    let running = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const tick = () => refresh().then(() => {
+      if (running) timer = setTimeout(tick, PlanRefreshMs)
+    })
+    tick()
+    return () => {
+      running = false
+      clearTimeout(timer)
+    }
+  }, [signedIn, refresh])
 
   return { plans, failure, refresh }
 }

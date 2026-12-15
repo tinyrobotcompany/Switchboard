@@ -44,14 +44,21 @@ export interface OverviewSummary {
   recentProjects: string[]
 }
 
-export default function SessionOverview({ hidden = false, onSummary, onShow }: {
+export default function SessionOverview({ hidden = false, onSummary, onShow, onSignedIn }: {
   /** Another tab is shown: terminals stay connected but are not fitted to a panel that is not laid out. */
   hidden?: boolean
   onSummary?: (summary: OverviewSummary) => void
   /** Asks the tabs above to show the overview again, when a notification opens one of its terminals. */
   onShow?: () => void
+  /** Told once sign-in is over, signed in or not, so other views send their requests with the cookie. */
+  onSignedIn?: () => void
 } = {}) {
   const [sessions, setSessions] = useState<Sessions>(new Map())
+  // Sign-in runs once per page; it tells whoever is listening at the time it ends.
+  const signedIn = useRef(onSignedIn)
+  useEffect(() => {
+    signedIn.current = onSignedIn
+  }, [onSignedIn])
   const [status, setStatus] = useState<PageStatus>('connecting')
   const [now, setNow] = useState(() => new Date())
   const [terminals, setTerminals] = useState<OwnedTerminal[]>([])
@@ -84,6 +91,7 @@ export default function SessionOverview({ hidden = false, onSummary, onShow }: {
     let stopped = false
     signIn(window).then((result) => {
       if (stopped) return
+      signedIn.current?.()
       if (result === 'refused' || result === 'unreachable' || result === 'cookie-blocked') {
         setStatus(result === 'refused' ? 'signed-out' : result)
         return
