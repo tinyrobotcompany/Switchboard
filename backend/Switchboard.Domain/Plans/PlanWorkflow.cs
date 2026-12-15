@@ -11,15 +11,23 @@ public sealed record PlanWorkflow(
     IReadOnlyList<WorkflowApproval> Approvals,
     IReadOnlyList<string> QuestionIds)
 {
+    // Copies of the lists given, so a workflow cannot change after it is built (the catalog keeps it as read).
+    public IReadOnlyList<WorkflowStep> Steps { get; } = [.. Steps];
+
+    public IReadOnlyList<WorkflowApproval> Approvals { get; } = [.. Approvals];
+
+    public IReadOnlyList<string> QuestionIds { get; } = [.. QuestionIds];
+
     /// <summary>
     /// The version in a <c>{ name, version }</c> object as the schemas mean it: any integral number, 1 and 1.0 alike,
-    /// from 1 up to <see cref="int.MaxValue"/>. Read the same way everywhere, so no reader skips what another checks.
+    /// from 1 up to <see cref="int.MaxValue"/>, read exactly (as a decimal, never through a double, so 1.0000000000000001 is
+    /// not 1). Read the same way everywhere, so no reader skips what another checks.
     /// </summary>
     public static bool TryVersion(System.Text.Json.JsonElement named, out int version)
     {
         version = 0;
         if (!named.TryGetProperty("version", out var value) || value.ValueKind != System.Text.Json.JsonValueKind.Number
-            || !value.TryGetDouble(out var number) || !double.IsInteger(number) || number < 1 || number > int.MaxValue)
+            || !value.TryGetDecimal(out var number) || decimal.Truncate(number) != number || number < 1 || number > int.MaxValue)
         {
             return false;
         }

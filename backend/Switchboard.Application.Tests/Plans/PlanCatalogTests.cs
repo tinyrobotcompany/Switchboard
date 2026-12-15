@@ -50,6 +50,18 @@ public sealed class PlanCatalogTests
     }
 
     [Fact]
+    public void A_plan_s_workflow_cannot_be_changed_behind_the_catalog_s_back()
+    {
+        var catalog = new PlanCatalog();
+        var steps = new List<WorkflowStep> { new("S1", "Intake", null) };
+        catalog.Read("apple", State("apple", 3), new PlanWorkflow("standard", 1, steps, [], []));
+
+        steps.Add(new("S2", "Scan", null));
+
+        Assert.Single(catalog.Find("apple")!.Workflow!.Steps);
+    }
+
+    [Fact]
     public void A_new_catalog_lists_no_plans()
     {
         Assert.Empty(new PlanCatalog().All());
