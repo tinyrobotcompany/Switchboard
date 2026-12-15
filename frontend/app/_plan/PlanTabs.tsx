@@ -19,8 +19,8 @@ export interface SessionsView {
   onSummary: (summary: OverviewSummary) => void
   /** Shows the Sessions tab: a notification opened one of its terminals. */
   onShow: () => void
-  /** The page has traded its start-up token for the session cookie (or failed to): requests may go out now. */
-  onSignedIn: () => void
+  /** Sign-in is over: the page holds the session cookie, so requests may go out, or it failed (the overview says why). */
+  onSignedIn: (result: 'signed-in' | 'failed') => void
 }
 
 /**
@@ -30,8 +30,9 @@ export interface SessionsView {
 export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => ReactNode }) {
   const [tab, setTab] = useState<Tab>('sessions')
   const [summary, setSummary] = useState<OverviewSummary>({ needsYou: 0, recentProjects: [] })
-  const [signedIn, setSignedIn] = useState(false)
-  const { plans, failure, refresh } = usePlans(signedIn)
+  const [signIn, setSignIn] = useState<'pending' | 'signed-in' | 'failed'>('pending')
+  const { plans, failure: readFailure, refresh } = usePlans(signIn === 'signed-in')
+  const failure: ReadFailure | null = signIn === 'failed' ? { kind: 'notSignedIn' } : readFailure
   const waiting = plans === null ? 0 : countNeedingYou(plans)
   const choose = (next: Tab) => {
     setTab(next)
@@ -39,7 +40,7 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
   }
   const hidden = tab !== 'sessions'
   const view = useMemo<SessionsView>(
-    () => ({ hidden, onSummary: setSummary, onShow: () => setTab('sessions'), onSignedIn: () => setSignedIn(true) }),
+    () => ({ hidden, onSummary: setSummary, onShow: () => setTab('sessions'), onSignedIn: setSignIn }),
     [hidden],
   )
 

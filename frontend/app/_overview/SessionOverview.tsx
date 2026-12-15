@@ -50,8 +50,8 @@ export default function SessionOverview({ hidden = false, onSummary, onShow, onS
   onSummary?: (summary: OverviewSummary) => void
   /** Asks the tabs above to show the overview again, when a notification opens one of its terminals. */
   onShow?: () => void
-  /** Told once sign-in is over, signed in or not, so other views send their requests with the cookie. */
-  onSignedIn?: () => void
+  /** Told once sign-in is over: signed in (other views may send requests with the cookie), or failed. */
+  onSignedIn?: (result: 'signed-in' | 'failed') => void
 } = {}) {
   const [sessions, setSessions] = useState<Sessions>(new Map())
   // Sign-in runs once per page; it tells whoever is listening at the time it ends.
@@ -91,7 +91,8 @@ export default function SessionOverview({ hidden = false, onSummary, onShow, onS
     let stopped = false
     signIn(window).then((result) => {
       if (stopped) return
-      signedIn.current?.()
+      const failed = result === 'refused' || result === 'unreachable' || result === 'cookie-blocked'
+      signedIn.current?.(failed ? 'failed' : 'signed-in')
       if (result === 'refused' || result === 'unreachable' || result === 'cookie-blocked') {
         setStatus(result === 'refused' ? 'signed-out' : result)
         return

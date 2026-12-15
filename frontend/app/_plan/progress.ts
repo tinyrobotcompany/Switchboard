@@ -16,6 +16,7 @@ export type Standing =
   | { kind: 'building' }
   | { kind: 'working' }
   | { kind: 'done' }
+  | { kind: 'unreadable' }
 
 export interface PlanSummary {
   id: string
@@ -54,7 +55,8 @@ export function summarise({ plan, workflow, unreadable = false }: PlanEntry): Pl
     nextApproval: next ? { id: next.id, what: next.what } : null,
     steps,
     current,
-    state: stateOf({ plan, workflow }, current),
+    // A plan whose file cannot be read takes no reply, so it does not wait for Simon whatever its last state said.
+    state: unreadable ? { kind: 'unreadable' } : stateOf({ plan, workflow }, current),
   }
 }
 
@@ -64,9 +66,9 @@ export function summariseAll(entries: PlanEntry[]): PlanSummary[] {
   return [...summaries.filter((s) => s.state.kind === 'waiting'), ...summaries.filter((s) => s.state.kind !== 'waiting')]
 }
 
-/** How many plans wait for Simon: those whose `waitingFor` is set (WF-07). */
+/** How many plans wait for Simon: those whose `waitingFor` is set (WF-07) and whose file can be read. */
 export function countNeedingYou(entries: PlanEntry[]): number {
-  return entries.filter((entry) => entry.plan.waitingFor !== null).length
+  return entries.filter((entry) => !entry.unreadable && entry.plan.waitingFor !== null).length
 }
 
 /** The step the plan waits on, else the one in progress, else the next to start; null once every step is behind it. */

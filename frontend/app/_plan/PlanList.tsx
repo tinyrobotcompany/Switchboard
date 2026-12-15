@@ -72,6 +72,7 @@ export function PlanList({ plans, failure, recentProjects = [], onChanged }: {
 }
 
 function failureText(failure: ReadFailure): string {
+  if (failure.kind === 'notSignedIn') return 'Switchboard could not sign this page in: the Sessions tab says why.'
   if (failure.kind === 'signedOut') return 'Could not read the plans. If Switchboard restarted, use the tab it opened.'
   return failure.status === null ? 'Could not read the plans.' : `Could not read the plans (${failure.status}).`
 }
@@ -134,6 +135,7 @@ function PlanBadge({ plan }: { plan: PlanSummary }) {
   if (state.kind === 'building') {
     return <span className="justify-self-start whitespace-nowrap rounded-full bg-codex-tint px-3 py-1 text-[13px] font-semibold text-codex md:justify-self-end">Building</span>
   }
+  if (state.kind === 'unreadable') return <span className="text-[13px] font-semibold text-attn md:justify-self-end">Could not be read</span>
   if (state.kind === 'done') return <span className="text-[13px] font-semibold text-ok md:justify-self-end">Done</span>
   return <span className="text-[13px] text-muted md:justify-self-end">Planner working</span>
 }

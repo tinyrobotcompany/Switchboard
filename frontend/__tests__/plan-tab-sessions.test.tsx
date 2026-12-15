@@ -10,7 +10,7 @@ const answer = (status: number, body: unknown) => ({ ok: status >= 200 && status
 function FakeOverview({ view, needsYou, recentProjects = [] }: { view: SessionsView; needsYou: number; recentProjects?: string[] }) {
   const key = recentProjects.join('\n')
   useEffect(() => view.onSummary({ needsYou, recentProjects: key === '' ? [] : key.split('\n') }), [view, needsYou, key])
-  useEffect(() => view.onSignedIn(), [view])
+  useEffect(() => view.onSignedIn('signed-in'), [view])
   return <p data-hidden={String(view.hidden)}>Session overview</p>
 }
 
@@ -89,13 +89,24 @@ describe('the Sessions tab beside Plan', () => {
 
   test('plans are read only once the overview has signed in, so the first read carries the session cookie', async () => {
     const fetchMock = serve()
-    let signIn = () => {}
+    let signIn: (result: 'signed-in' | 'failed') => void = () => {}
     render(<PlanTabs sessions={(view) => { signIn = view.onSignedIn; return <p>Session overview</p> }} />)
     await act(async () => {})
     expect(fetchMock.mock.calls.filter(([url]) => url === '/api/plans')).toHaveLength(0)
 
-    await act(async () => { signIn() })
+    await act(async () => { signIn('signed-in') })
 
     expect(fetchMock.mock.calls.filter(([url]) => url === '/api/plans')).toHaveLength(1)
+  })
+
+  test('when sign-in failed, Plan sends no request and points to the reason the Sessions tab gives', async () => {
+    const fetchMock = serve()
+    let done: (result: 'signed-in' | 'failed') => void = () => {}
+    render(<PlanTabs sessions={(view) => { done = view.onSignedIn; return <p>Session overview</p> }} />)
+    await act(async () => { done('failed') })
+    fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Switchboard could not sign this page in: the Sessions tab says why.')
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/plans')).toHaveLength(0)
   })
 })

@@ -343,4 +343,14 @@ describe('the Plan tab', () => {
 
     expect(within(card(s3.plan.idea)).getByText('Next approval A1: Simon approves the stack')).toBeDefined()
   })
+
+  test('a plan whose file cannot be read is not counted or shown as waiting: a reply to it would be refused', async () => {
+    serve([{ ...a2, unreadable: true }])
+    show()
+    await openPlanTab()
+
+    expect(screen.getByRole('tab', { name: 'Plan' })).toBeDefined() // No "needs you".
+    const plan = card(a2.plan.idea)
+    expect(within(plan).queryByText('Approval A2')).toBeNull()
+  })
 })

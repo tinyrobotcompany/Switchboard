@@ -72,7 +72,7 @@ export const IdeaMaxLength = 4000
 export const RepositoryNamePattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 
 /** Why the plans could not be read: the session was refused, or another failure with its status, if any. */
-export type ReadFailure = { kind: 'signedOut' } | { kind: 'failed'; status: number | null }
+export type ReadFailure = { kind: 'notSignedIn' } | { kind: 'signedOut' } | { kind: 'failed'; status: number | null }
 
 /** The plans, or why they could not be read: an empty list then says nothing about which exist. */
 export async function readPlans(): Promise<{ plans: PlanEntry[] } | { failure: ReadFailure }> {
