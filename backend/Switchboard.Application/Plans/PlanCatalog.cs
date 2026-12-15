@@ -38,7 +38,7 @@ public sealed class PlanCatalog
     public void Read(string id, JsonElement plan, PlanWorkflow? workflow) => Change(id, old =>
         old is { Unreadable: false } && old.Plan.GetRawText() == plan.GetRawText() && SameWorkflow(old.Workflow, workflow)
             ? old // Read again unchanged: no change, so nothing is sent again.
-            : new PlanEntry(id, plan, workflow, Unreadable: false));
+            : new PlanEntry(id, plan.Clone(), workflow, Unreadable: false)); // Its own copy: outlives the caller's document.
 
     private static bool SameWorkflow(PlanWorkflow? a, PlanWorkflow? b) =>
         ReferenceEquals(a, b) || (a is not null && b is not null && a.Name == b.Name && a.Version == b.Version

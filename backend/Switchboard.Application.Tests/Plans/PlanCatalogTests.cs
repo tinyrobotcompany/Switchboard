@@ -38,6 +38,18 @@ public sealed class PlanCatalogTests
     }
 
     [Fact]
+    public void A_plan_stays_readable_after_the_document_it_was_read_from_is_disposed()
+    {
+        var catalog = new PlanCatalog();
+        using (var document = JsonDocument.Parse("""{ "id": "apple", "revision": 3 }"""))
+        {
+            catalog.Read("apple", document.RootElement, null);
+        }
+
+        Assert.Equal(3, catalog.Find("apple")!.Plan.GetProperty("revision").GetInt32());
+    }
+
+    [Fact]
     public void A_new_catalog_lists_no_plans()
     {
         Assert.Empty(new PlanCatalog().All());
