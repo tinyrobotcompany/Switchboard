@@ -35,7 +35,7 @@
   --color-claude-tint: var(--claude-tint);
   --color-codex: var(--codex);
   --color-codex-tint: var(--codex-tint);
-  --font-sans: var(--font-inter);
+  --font-sans: system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono);
 }
 
