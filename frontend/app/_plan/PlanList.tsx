@@ -34,7 +34,8 @@ export function PlanList({ plans, failure, recentProjects = [], onChanged }: {
           <h2 className="m-0 mb-1.5 text-[26px] font-bold">Plans</h2>
           <p className="m-0 text-muted">Each plan follows the standard workflow: planning steps, then build.</p>
         </div>
-        {!starting && ((plans !== null && plans.length > 0) || failure !== null) && (
+        {/* Not signed in: nothing can be started either, as nothing can be read. */}
+        {!starting && failure?.kind !== 'notSignedIn' && ((plans !== null && plans.length > 0) || failure !== null) && (
           <button type="button" onClick={() => setStarting(true)} className="rounded-lg bg-accent px-4 py-2.5 font-semibold text-bg">
             New plan
           </button>

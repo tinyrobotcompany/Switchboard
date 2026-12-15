@@ -291,19 +291,6 @@ describe('the Plan tab', () => {
     expect(screen.getByText(a2.plan.idea)).toBeDefined()
   })
 
-  test('an older answer arriving after a newer one does not replace the newer list', async () => {
-    const pending: ((value: ReturnType<typeof answer>) => void)[] = []
-    vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => { pending.push(resolve) })))
-    show()
-    fireEvent.click(screen.getByRole('tab', { name: /^Plan/ })) // A second read, while the first is unanswered.
-    expect(pending).toHaveLength(2)
-
-    await act(async () => { pending[1](answer(200, { plans: [a2] })) })
-    await act(async () => { pending[0](answer(200, { plans: [] })) })
-
-    expect(screen.getByText(a2.plan.idea)).toBeDefined()
-  })
-
   test('a server slower than the refresh still gets its list shown: a read starts only after the last one answered', async () => {
     vi.useFakeTimers()
     try {
@@ -408,6 +395,11 @@ describe('the Plan tab', () => {
     ['a repository whose isNew is not true or false', (x: Loose) => { x.plan.repository = { ...x.plan.repository, isNew: 'yes' } }],
     ['a repository name that is a number', (x: Loose) => { x.plan.repository = { ...x.plan.repository, name: 7 } }],
     ['a step without a status', (x: Loose) => { x.plan.steps = [{ id: 'S1' }] }],
+    ['an approval wait without its approval', (x: Loose) => { x.plan.waitingFor = { kind: 'approval', step: 'S6', approval: null, outputs: [] } }],
+    ['an answers wait naming an approval', (x: Loose) => { x.plan.waitingFor = { kind: 'answers', step: 'S3', approval: 'A1', outputs: [] } }],
+    ['a wait whose outputs are not a list', (x: Loose) => { x.plan.waitingFor = { ...x.plan.waitingFor, outputs: 'prd' } }],
+    ['a step of no known status', (x: Loose) => { x.plan.steps = [{ id: 'S1', status: 'sleeping' }] }],
+    ['a question of no known status', (x: Loose) => { x.plan.questions = [{ step: 'S3', status: 'maybe' }] }],
   ])('%s makes the list unreadable', async (_name, breakIt) => {
     const entry = structuredClone(a2)
     breakIt(entry)
@@ -426,5 +418,21 @@ describe('the Plan tab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New plan' }))
     expect(screen.getByRole('form', { name: 'Start a plan' })).toBeDefined()
     vi.restoreAllMocks()
+  })
+
+  test('opening the Plan tab while a read is under way sends no second read; one more follows when it answers', async () => {
+    const pending: ((value: ReturnType<typeof answer>) => void)[] = []
+    vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => { pending.push(resolve) })))
+    show()
+    await act(async () => {})
+    expect(pending).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
+    expect(pending).toHaveLength(1)
+
+    await act(async () => { pending[0](answer(200, { plans: [] })) })
+    expect(pending).toHaveLength(2) // The refresh asked for meanwhile.
+    await act(async () => { pending[1](answer(200, { plans: [a2] })) })
+    expect(screen.getByText(a2.plan.idea)).toBeDefined()
   })
 })

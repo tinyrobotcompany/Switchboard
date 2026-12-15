@@ -138,6 +138,8 @@ async function reason(response: Response): Promise<string> {
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+const StepStatuses = ['notStarted', 'working', 'waitingForSimon', 'done', 'notApplicable']
+const QuestionStatuses = ['open', 'answered', 'later', 'notApplicable']
 const isString = (value: unknown): value is string => typeof value === 'string'
 const isStringOrNull = (value: unknown) => value === null || isString(value)
 /** A list whose every item is an object with these string fields. */
@@ -154,11 +156,16 @@ function isPlanEntry(value: unknown): value is PlanEntry {
   const repository = plan.repository
   const waiting = plan.waitingFor
   const repositoryOk = isObject(repository) && isStringOrNull(repository.name) && isStringOrNull(repository.path) && typeof repository.isNew === 'boolean'
-  const waitingOk = waiting === null
-    || (isObject(waiting) && ['answers', 'followUpsDone', 'approval'].includes(waiting.kind as string) && isString(waiting.step) && isStringOrNull(waiting.approval ?? null))
+  const waitingOk = waiting === null || (isObject(waiting) && isString(waiting.step) && (
+    // An approval wait names its approval; the other waits name none and have no outputs (plan-state.md).
+    waiting.kind === 'approval'
+      ? isString(waiting.approval) && waiting.approval !== '' && Array.isArray(waiting.outputs) && waiting.outputs.every(isString)
+      : ['answers', 'followUpsDone'].includes(waiting.kind as string) && waiting.approval === null && Array.isArray(waiting.outputs) && waiting.outputs.length === 0))
   const workflowOk = workflow === null
     || (isObject(workflow) && listOf(workflow.steps, ['id', 'name']) && listOf(workflow.approvals, ['id', 'step', 'what']))
-  return isString(plan.id) && isString(plan.idea) && repositoryOk && listOf(plan.steps, ['id', 'status'])
-    && listOf(plan.questions, ['step', 'status']) && waitingOk && workflowOk
+  return isString(plan.id) && isString(plan.idea) && repositoryOk
+    && listOf(plan.steps, ['id', 'status']) && (plan.steps as { status: string }[]).every((step) => StepStatuses.includes(step.status))
+    && listOf(plan.questions, ['step', 'status']) && (plan.questions as { status: string }[]).every((q) => QuestionStatuses.includes(q.status))
+    && waitingOk && workflowOk
     && (unreadable === undefined || typeof unreadable === 'boolean')
 }

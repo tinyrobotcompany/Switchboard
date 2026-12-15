@@ -89,21 +89,32 @@ function usePlans(signedIn: boolean) {
   const [plans, setPlans] = useState<PlanEntry[] | null>(null)
   const [failure, setFailure] = useState<ReadFailure | null>(null)
   const mounted = useRef(true)
-  const started = useRef(0)
-  const applied = useRef(0)
-  const refresh = useCallback(async () => {
-    if (!signedIn) return
-    const request = ++started.current
-    const result = await readPlans()
-    // An answer after the page closed, or older than one already shown, changes nothing.
-    if (!mounted.current || request < applied.current) return
-    applied.current = request
-    // A failed read keeps the last good list on screen and says so.
-    if ('failure' in result) setFailure(result.failure)
-    else {
-      setFailure(null)
-      setPlans(result.plans)
+  const inFlight = useRef<Promise<void> | null>(null)
+  const again = useRef(false)
+  const refresh = useCallback((): Promise<void> => {
+    if (!signedIn) return Promise.resolve()
+    // One read at a time: a refresh asked for during a read runs once, right after it.
+    if (inFlight.current) {
+      again.current = true
+      return inFlight.current
     }
+    const read = (async () => {
+      do {
+        again.current = false
+        const result = await readPlans()
+        if (!mounted.current) return // An answer after the page closed changes nothing.
+        // A failed read keeps the last good list on screen and says so.
+        if ('failure' in result) setFailure(result.failure)
+        else {
+          setFailure(null)
+          setPlans(result.plans)
+        }
+      } while (again.current)
+    })().finally(() => {
+      inFlight.current = null
+    })
+    inFlight.current = read
+    return read
   }, [signedIn])
 
   useEffect(() => {

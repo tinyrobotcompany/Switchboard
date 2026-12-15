@@ -109,4 +109,16 @@ describe('the Sessions tab beside Plan', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Switchboard could not sign this page in: the Sessions tab says why.')
     expect(fetchMock.mock.calls.filter(([url]) => url === '/api/plans')).toHaveLength(0)
   })
+
+  test('when sign-in failed, no plan can be started either', async () => {
+    const fetchMock = serve()
+    let done: (result: 'signed-in' | 'failed') => void = () => {}
+    render(<PlanTabs sessions={(view) => { done = view.onSignedIn; return <p>Session overview</p> }} />)
+    await act(async () => { done('failed') })
+    fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
+    await screen.findByRole('alert')
+
+    expect(screen.queryByRole('button', { name: /New plan|Start a plan/ })).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 })
