@@ -6,8 +6,8 @@ namespace Switchboard.Api.Plans;
 /// <summary>
 /// The plans Switchboard has read (#168), in the shape the Plan tab reads (frontend/app/_plan/api.ts):
 /// <c>GET /api/plans</c> answers <c>{ plans: [PlanEntry] }</c>, and <c>GET /api/plans/{id}</c> one entry or 404. Read
-/// only: starting a plan (<c>POST /api/plans</c>) is #170. The guard has already checked Host, Origin and the session
-/// cookie (ADR-0004).
+/// only: starting a plan (<c>POST /api/plans</c>) is #170. The guard has already checked Host and the session cookie;
+/// as for every GET, Origin is not checked (ADR-0004 rule 4) and no CORS headers are sent.
 /// </summary>
 public static class PlanEndpoints
 {

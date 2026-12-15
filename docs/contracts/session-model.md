@@ -87,6 +87,8 @@ changed.
 
 - **Ids** are `<start>:<version>` on `snapshot` and `session` only. `plan` and `planRemoved` carry no id, so
   `Last-Event-ID` keeps resuming sessions; after a reconnect every plan, and every plan removed meanwhile, is sent again.
+- **A `snapshot` replaces the plan list too:** the page drops every plan it holds and rebuilds the list from the `plan`
+  events that follow. A server restart forgets the plans removed while it was down, so only this keeps them off the page.
 - Session ids are `<start>:<version>`. `<start>` is new at each server start; `<version>` counts every change
   in the catalog, and each session keeps the version of its last change.
 - **Resume:** `EventSource` reconnects with `Last-Event-ID`. When its `<start>` matches and its version is not
