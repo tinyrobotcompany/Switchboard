@@ -30,8 +30,6 @@ export interface PlanState {
   steps: { id: string; status: StepStatus; notApplicableReason: string | null; decidedBy: 'simon' | 'planner' | null }[]
   waitingFor: WaitingFor | null
   questions: PlanQuestion[]
-  /** Only what the tab needs: which approvals Simon gave. */
-  history: { kind: string; target: string | null; by: 'simon' | 'planner' }[]
 }
 
 /** The steps and approvals of the workflow version a plan follows, read from its copy (ADR-0014). */

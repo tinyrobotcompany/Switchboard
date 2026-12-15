@@ -328,6 +328,14 @@ describe('the Plan tab', () => {
     expect(screen.getByRole('form', { name: 'Start a plan' })).toBeDefined()
   })
 
+  test('the next approval follows the steps, not the history, which may not list every approval given', async () => {
+    serve([build]) // At S11 with S1 to S10 done; its history records only A5.
+    show()
+    await openPlanTab()
+
+    expect(within(card('example/switchboard')).getByText(/^Next approval A6: /)).toBeDefined()
+  })
+
   test('a plan not waiting at an approval shows the next approval it will wait for (WF-07)', async () => {
     serve([s3])
     show()
