@@ -1,0 +1,426 @@
+using System.Diagnostics;
+using Switchboard.Application.Plans;
+using Switchboard.Infrastructure.Plans;
+
+namespace Switchboard.Infrastructure.Tests.Plans;
+
+/// <summary>
+/// #168, PIX-08: the plans are read at start, and a change to a plan file reaches the catalog within 1 second. A file
+/// that can no longer be read keeps the plan's last good state, marked unreadable, and never stops the watcher.
+/// </summary>
+[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+public sealed class PlanWatcherTests : IDisposable
+{
+    private static readonly TimeSpan Freshness = TimeSpan.FromSeconds(1);
+
+    private readonly PlanStateFolder state = new();
+    private readonly PlanCatalog catalog = new();
+    private readonly List<PlanRefusal> refusals = [];
+
+    public void Dispose() => state.Dispose();
+
+    [Fact]
+    public async Task The_plans_are_in_the_catalog_once_started()
+    {
+        state.AddFixture("good/plant-care-a2");
+        state.AddFixture("good/switchboard-build");
+        Directory.CreateDirectory(Path.Combine(state.Plans, "never-good"));
+        File.Copy(PlanStateFolder.Fixture("bad/plan-extra-field.json"), state.PlanFile("never-good"));
+
+        await using var watcher = await StartAsync();
+
+        Assert.Equal(["plant-care", "switchboard-plan"], catalog.All().Select(entry => entry.Id));
+        Assert.All(catalog.All(), entry => Assert.Equal("standard", entry.Workflow?.Name));
+    }
+
+    [Fact]
+    public async Task A_rewritten_plan_file_reaches_the_catalog_within_a_second()
+    {
+        var id = state.AddFixture("good/plant-care-s3");
+        await using var watcher = await StartAsync();
+        var plan = state.ReadPlan(id);
+        plan["revision"] = 8;
+        var seen = catalog.Version;
+
+        var clock = Stopwatch.StartNew();
+        state.WritePlan(id, plan);
+        await WaitForAsync(() => catalog.Find(id)?.Plan.GetProperty("revision").GetInt32() == 8, seen);
+
+        Assert.True(clock.Elapsed < Freshness, $"took {clock.Elapsed}");
+    }
+
+    [Fact]
+    public async Task A_plan_that_becomes_unreadable_keeps_its_last_good_state_and_recovers()
+    {
+        var id = state.AddFixture("good/plant-care-s3");
+        await using var watcher = await StartAsync();
+        var good = state.ReadPlan(id);
+
+        state.WritePlan(id, "{ broken");
+        await WaitForAsync(() => catalog.Find(id)?.Unreadable == true, 0);
+
+        Assert.Equal(7, catalog.Find(id)!.Plan.GetProperty("revision").GetInt32());
+        Assert.Contains(new PlanRefusal(id, "not valid JSON"), refusals);
+
+        good["revision"] = 9;
+        state.WritePlan(id, good);
+        await WaitForAsync(() => catalog.Find(id) is { Unreadable: false } entry && entry.Plan.GetProperty("revision").GetInt32() == 9, 0);
+    }
+
+    [Fact]
+    public async Task A_plan_that_appears_later_is_added_and_one_removed_is_dropped()
+    {
+        await using var watcher = await StartAsync();
+
+        var id = state.AddFixture("good/switchboard-build");
+        await WaitForAsync(() => catalog.Find(id) is not null, 0);
+
+        Directory.Delete(Path.Combine(state.Plans, id), recursive: true);
+        await WaitForAsync(() => catalog.Find(id) is null, 0);
+    }
+
+    [Fact]
+    public async Task A_workflow_copy_written_later_is_picked_up()
+    {
+        var id = state.AddFixture("good/plant-care-s3");
+        File.Delete(Path.Combine(state.Workflows, "standard-1.json"));
+        await using var watcher = await StartAsync();
+        Assert.Null(catalog.Find(id)!.Workflow);
+
+        state.AddWorkflow();
+
+        await WaitForAsync(() => catalog.Find(id)?.Workflow is not null, 0);
+    }
+
+    [Fact]
+    public async Task A_new_output_file_is_picked_up_without_a_change_to_the_plan_file()
+    {
+        var id = state.AddFixture("good/plant-care-a2");
+        File.Delete(Path.Combine(state.Plans, id, "prd.md"));
+        await using var watcher = await StartAsync();
+        Assert.Null(catalog.Find(id)); // Its output is missing: refused, never read well.
+
+        File.WriteAllText(Path.Combine(state.Plans, id, "prd.md"), "# PRD");
+
+        await WaitForAsync(() => catalog.Find(id) is not null, 0);
+    }
+
+    [Fact]
+    public async Task A_file_it_may_not_open_is_refused_and_the_watcher_goes_on()
+    {
+        var id = state.AddFixture("good/plant-care-s3");
+        var other = state.AddFixture("good/switchboard-build");
+        await using var watcher = await StartAsync();
+
+        File.SetUnixFileMode(state.PlanFile(id), UnixFileMode.None);
+        File.SetLastWriteTimeUtc(state.PlanFile(id), DateTime.UtcNow.AddMinutes(1));
+        await WaitForAsync(() => catalog.Find(id)?.Unreadable == true, 0);
+
+        var plan = state.ReadPlan(other);
+        plan["revision"] = 42;
+        state.WritePlan(other, plan);
+        await WaitForAsync(() => catalog.Find(other)?.Plan.GetProperty("revision").GetInt32() == 42, 0);
+        File.SetUnixFileMode(state.PlanFile(id), UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    }
+
+    [Fact]
+    public async Task A_plan_folder_it_may_not_list_is_refused_once_not_on_every_poll()
+    {
+        var id = state.AddFixture("good/plant-care-s3");
+        await using var watcher = await StartAsync();
+        var folder = Path.Combine(state.Plans, id);
+
+        File.SetUnixFileMode(folder, UnixFileMode.None);
+        try
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(800)); // 8 polls.
+            lock (refusals)
+            {
+                // Each reason once (a read under way when the mode changed may give its own), never once per poll.
+                var reasons = refusals.Where(refusal => refusal.Id == id).Select(refusal => refusal.Reason).ToList();
+                Assert.InRange(reasons.Count, 1, 2);
+                Assert.Equal(reasons.Count, reasons.Distinct().Count());
+            }
+        }
+        finally
+        {
+            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
+    public async Task A_refusal_callback_that_throws_never_stops_the_watcher()
+    {
+        var id = state.AddFixture("good/plant-care-s3");
+        var other = state.AddFixture("good/switchboard-build");
+        state.WritePlan(id, "not json");
+        await using var watcher = new PlanWatcher(
+            new PlanWatcherOptions { StateDirectory = state.Root, PollInterval = TimeSpan.FromMilliseconds(100) },
+            catalog,
+            _ => throw new InvalidOperationException("logger gone"));
+        await watcher.StartAsync();
+
+        var plan = state.ReadPlan(other);
+        plan["revision"] = 42;
+        state.WritePlan(other, plan);
+        await WaitForAsync(() => catalog.Find(other)?.Plan.GetProperty("revision").GetInt32() == 42, 0);
+    }
+
+    [Fact]
+    public async Task A_plan_file_made_readable_again_by_chmod_alone_is_read_again()
+    {
+        var id = state.AddFixture("good/plant-care-s3");
+        var file = state.PlanFile(id);
+        var written = File.GetLastWriteTimeUtc(file);
+        File.SetUnixFileMode(file, UnixFileMode.None);
+        await using var watcher = await StartAsync();
+        await WaitForAsync(() => refusals.Exists(refusal => refusal.Id == id), 0);
+        Assert.Null(catalog.Find(id));
+
+        File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        Assert.Equal(written, File.GetLastWriteTimeUtc(file)); // Nothing but the mode changed.
+
+        await WaitForAsync(() => catalog.Find(id) is { Unreadable: false }, 0);
+    }
+
+    [Fact]
+    public async Task A_second_write_with_the_same_length_and_time_is_still_read_when_it_comes_soon_after()
+    {
+        var id = state.AddFixture("good/plant-care-s3");
+        await using var watcher = await StartAsync();
+        var file = state.PlanFile(id);
+        var plan = state.ReadPlan(id);
+        plan["revision"] = 41;
+        state.WritePlan(id, plan);
+        var coarse = File.GetLastWriteTimeUtc(file);
+        await WaitForAsync(() => catalog.Find(id)?.Plan.GetProperty("revision").GetInt32() == 41, 0);
+
+        plan["revision"] = 42; // Same length, and the same time as a coarse file clock would give it.
+        state.WritePlan(id, plan);
+        File.SetLastWriteTimeUtc(file, coarse);
+
+        await WaitForAsync(() => catalog.Find(id)?.Plan.GetProperty("revision").GetInt32() == 42, 0);
+    }
+
+    [Fact]
+    public async Task A_read_that_never_ends_is_given_up_and_the_other_plans_go_on()
+    {
+        var stuck = state.AddFixture("good/plant-care-s3");
+        var other = state.AddFixture("good/switchboard-build");
+        var real = new PlanFolder(state.Root);
+        using var never = new ManualResetEventSlim();
+        await using var watcher = new PlanWatcher(
+            new PlanWatcherOptions { StateDirectory = state.Root, PollInterval = TimeSpan.FromMilliseconds(100), ReadTimeout = TimeSpan.FromMilliseconds(200) },
+            catalog,
+            refusal => { lock (refusals) refusals.Add(refusal); },
+            id =>
+            {
+                if (id == stuck) never.Wait(TimeSpan.FromSeconds(30)); // As an open on a FIFO swapped in would block.
+                return real.Read(id);
+            });
+        try
+        {
+            await watcher.StartAsync();
+
+            Assert.NotNull(catalog.Find(other));
+            await UntilAsync(() => { lock (refusals) return refusals.Contains(new PlanRefusal(stuck, "took too long to read")); });
+        }
+        finally
+        {
+            never.Set();
+        }
+    }
+
+    [Fact]
+    public async Task A_plan_refused_for_the_same_reason_on_every_read_is_reported_once()
+    {
+        var id = state.AddFixture("good/plant-care-s3");
+        state.WritePlan(id, "not json"); // Written just now: re-read on every poll while its stamp settles.
+        await using var watcher = await StartAsync();
+
+        await Task.Delay(TimeSpan.FromMilliseconds(800));
+
+        lock (refusals) Assert.Single(refusals, refusal => refusal.Id == id);
+    }
+
+    [Fact]
+    public async Task Many_stalled_plans_hold_up_neither_the_start_nor_the_stop()
+    {
+        var ids = Enumerable.Range(0, 4).Select(i => state.AddFixture("good/plant-care-s3", $"stalled-{i}")).ToList();
+        using var never = new ManualResetEventSlim();
+        var watcher = new PlanWatcher(
+            new PlanWatcherOptions
+            {
+                StateDirectory = state.Root,
+                PollInterval = TimeSpan.FromMilliseconds(100),
+                ReadTimeout = TimeSpan.FromMilliseconds(400),
+                StartBudget = TimeSpan.FromMilliseconds(500),
+            },
+            catalog,
+            read: _ => { never.Wait(TimeSpan.FromSeconds(30)); return new PlanRead.Missing(); });
+
+        try
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            await watcher.StartAsync();
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1.5), $"start took {clock.Elapsed}"); // Not 4 × 400 ms.
+
+            await Task.Delay(TimeSpan.FromMilliseconds(300)); // Reads are under way.
+            clock.Restart();
+            await watcher.DisposeAsync();
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1.5), $"stop took {clock.Elapsed}");
+        }
+        finally
+        {
+            never.Set(); // Releases the blocked readers even when an assertion fails.
+            await watcher.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task A_plan_whose_read_once_ran_too_long_is_read_again_without_any_change_to_its_files()
+    {
+        var id = state.AddFixture("good/plant-care-s3");
+        var real = new PlanFolder(state.Root);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        await using var watcher = new PlanWatcher(
+            new PlanWatcherOptions { StateDirectory = state.Root, PollInterval = TimeSpan.FromMilliseconds(100), ReadTimeout = TimeSpan.FromMilliseconds(200), StartBudget = TimeSpan.FromMilliseconds(300) },
+            catalog,
+            refusal => { lock (refusals) refusals.Add(refusal); },
+            read: plan =>
+            {
+                if (clock.Elapsed < TimeSpan.FromSeconds(3))
+                {
+                    return new PlanRead.Refused("could not be opened"); // A passing cause, outlasting the settle time.
+                }
+
+                return real.Read(plan);
+            });
+        await watcher.StartAsync();
+        lock (refusals) Assert.Contains(new PlanRefusal(id, "could not be opened"), refusals);
+
+        // Nothing in the folder changes: the plan is read again once the cause has passed.
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        while (catalog.Find(id) is null)
+        {
+            await Task.Delay(50, limit.Token);
+        }
+    }
+
+    [Fact]
+    public async Task A_plan_whose_read_never_ends_delays_no_change_to_another_plan()
+    {
+        var stuck = state.AddFixture("good/plant-care-s3");
+        var other = state.AddFixture("good/switchboard-build");
+        var real = new PlanFolder(state.Root);
+        using var never = new ManualResetEventSlim();
+        await using var watcher = new PlanWatcher(
+            new PlanWatcherOptions { StateDirectory = state.Root, PollInterval = TimeSpan.FromMilliseconds(100), ReadTimeout = TimeSpan.FromSeconds(2), StartBudget = TimeSpan.FromMilliseconds(300) },
+            catalog,
+            read: id =>
+            {
+                if (id == stuck) never.Wait(TimeSpan.FromSeconds(30));
+                return real.Read(id);
+            });
+        await watcher.StartAsync();
+        using var touching = new CancellationTokenSource();
+        var toucher = Task.Run(async () =>
+        {
+            while (!touching.IsCancellationRequested)
+            {
+                File.SetLastWriteTimeUtc(state.PlanFile(stuck), DateTime.UtcNow); // Keeps changing, so it is read again.
+                await Task.Delay(100);
+            }
+        });
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
+
+        var plan = state.ReadPlan(other);
+        plan["revision"] = 42;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        state.WritePlan(other, plan);
+        await WaitForAsync(() => catalog.Find(other)?.Plan.GetProperty("revision").GetInt32() == 42, 0);
+
+        try
+        {
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1), $"took {clock.Elapsed}");
+        }
+        finally
+        {
+            await touching.CancelAsync();
+            await toucher;
+            never.Set();
+        }
+    }
+
+    [Fact]
+    public async Task A_read_that_ran_past_its_timeout_still_counts_when_it_ends_and_the_plan_is_read_again()
+    {
+        var id = state.AddFixture("good/plant-care-s3");
+        var real = new PlanFolder(state.Root);
+        using var slow = new ManualResetEventSlim();
+        var first = 1;
+        await using var watcher = new PlanWatcher(
+            new PlanWatcherOptions { StateDirectory = state.Root, PollInterval = TimeSpan.FromMilliseconds(100), ReadTimeout = TimeSpan.FromMilliseconds(300), StartBudget = TimeSpan.FromMilliseconds(400) },
+            catalog,
+            refusal => { lock (refusals) refusals.Add(refusal); },
+            plan =>
+            {
+                if (Interlocked.Exchange(ref first, 0) == 1) slow.Wait(TimeSpan.FromSeconds(30)); // A slow disk.
+                return real.Read(plan);
+            });
+        try
+        {
+            await watcher.StartAsync();
+            await UntilAsync(() => { lock (refusals) return refusals.Contains(new PlanRefusal(id, "took too long to read")); });
+
+            var put = state.ReadPlan(id);
+            put["revision"] = 99;
+            state.WritePlan(id, put); // Changed while the slow read runs.
+            slow.Set();
+
+            await UntilAsync(() => catalog.Find(id)?.Plan.GetProperty("revision").GetInt32() == 99);
+        }
+        finally
+        {
+            slow.Set();
+        }
+    }
+
+    [Fact]
+    public async Task Disposing_twice_at_once_is_harmless()
+    {
+        var watcher = await StartAsync();
+
+        await Task.WhenAll(watcher.DisposeAsync().AsTask(), watcher.DisposeAsync().AsTask(), Task.Run(() => watcher.DisposeAsync().AsTask()));
+        await watcher.DisposeAsync();
+    }
+
+    private async Task<PlanWatcher> StartAsync()
+    {
+        var watcher = new PlanWatcher(
+            new PlanWatcherOptions { StateDirectory = state.Root, PollInterval = TimeSpan.FromMilliseconds(100) },
+            catalog,
+            refusal => { lock (refusals) refusals.Add(refusal); });
+        await watcher.StartAsync();
+        return watcher;
+    }
+
+    private static async Task UntilAsync(Func<bool> done)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (!done())
+        {
+            await Task.Delay(25, limit.Token);
+        }
+    }
+
+    private async Task WaitForAsync(Func<bool> done, long since)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (!done())
+        {
+            await catalog.WaitForChangeAsync(since, limit.Token);
+            since = catalog.Version;
+        }
+    }
+}

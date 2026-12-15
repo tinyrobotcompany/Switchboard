@@ -1,0 +1,282 @@
+using Switchboard.Application.Plans;
+
+namespace Switchboard.Infrastructure.Plans;
+
+/// <summary>A plan file refused whole: the plan's id and a reason that names a rule, never the content.</summary>
+public sealed record PlanRefusal(string Id, string Reason);
+
+/// <summary>Where <see cref="PlanWatcher"/> finds the plans, and how often it looks.</summary>
+public sealed record PlanWatcherOptions
+{
+    /// <summary>Switchboard's state folder; the plans are in its <c>plans/</c> folder.</summary>
+    public required string StateDirectory { get; init; }
+
+    /// <summary>How often the plan folders are checked; well within the 1 second freshness target (PIX-08).</summary>
+    public TimeSpan PollInterval { get; init; } = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>A read not done by then is given up, so one blocked open (a FIFO swapped in) cannot stop the watcher.</summary>
+    public TimeSpan ReadTimeout { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// How long the first scan, before the server answers, may take: plans not read by then are read on the next poll,
+    /// so stalled plan folders cannot hold up Switchboard's start.
+    /// </summary>
+    public TimeSpan StartBudget { get; init; } = TimeSpan.FromSeconds(3);
+}
+
+/// <summary>
+/// Keeps the <see cref="PlanCatalog"/> in step with <c>&lt;state&gt;/plans/</c> (#168). The folders are checked every
+/// <see cref="PlanWatcherOptions.PollInterval"/>, and a plan is read again when something its reading depends on (its
+/// folder's files, the workflow copies) has changed. Reads run in the background, one at a time per plan, so a plan
+/// that cannot be read, or whose read never ends, never holds up the others, the start or the stop.
+/// </summary>
+public sealed class PlanWatcher(
+    PlanWatcherOptions options,
+    PlanCatalog catalog,
+    Action<PlanRefusal>? onRefused = null,
+    Func<string, PlanRead>? read = null) : IAsyncDisposable
+{
+    /// <summary>Longer than the coarsest file clock Switchboard is expected on (whole seconds on HFS+ and some NFS).</summary>
+    private const long SettleMilliseconds = 2_000;
+
+    /// <summary>How often a plan whose last read was refused is read again, in case the cause has passed.</summary>
+    private const long RetryMilliseconds = 1_000;
+
+    /// <summary>The stamp of a plan folder that could not be stamped; no real stamp starts with a NUL.</summary>
+    private const string Unstampable = "\0unstampable";
+
+    private readonly PlanFolder folder = new(options.StateDirectory);
+    private readonly Func<string, PlanRead> readPlan = read ?? new PlanFolder(options.StateDirectory).Read;
+    private readonly Dictionary<string, Watched> plans = new(StringComparer.Ordinal);
+    private readonly Lock gate = new();
+    private readonly CancellationTokenSource stopping = new();
+    private Task? loop;
+    private int disposed;
+
+    /// <summary>
+    /// Reads every plan once, waiting up to <see cref="PlanWatcherOptions.StartBudget"/> for the reads, then keeps
+    /// watching until disposed. Plans not read by then are shown when their reads finish.
+    /// </summary>
+    public async Task StartAsync(CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.PollInterval, TimeSpan.Zero);
+        cancellationToken.ThrowIfCancellationRequested();
+        var reads = Scan();
+        try
+        {
+            await Task.WhenAll(reads).WaitAsync(options.StartBudget, cancellationToken);
+        }
+        catch (TimeoutException)
+        {
+            // Some reads are slow: Switchboard starts without them.
+        }
+
+        Scan(); // Marks the reads still running past their timeout.
+        loop = Task.Run(WatchAsync, CancellationToken.None);
+    }
+
+    /// <summary>Stops watching. Safe to call more than once, and from several threads at once. Never waits for a read.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) == 1)
+        {
+            return;
+        }
+
+        await stopping.CancelAsync();
+        if (loop is not null)
+        {
+            await loop;
+        }
+
+        stopping.Dispose();
+    }
+
+    private async Task WatchAsync()
+    {
+        using var timer = new PeriodicTimer(options.PollInterval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stopping.Token))
+            {
+                Scan();
+            }
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+    }
+
+    /// <summary>Checks every plan without waiting for any read; answers the reads it started.</summary>
+    private List<Task> Scan()
+    {
+        IReadOnlyList<string> ids;
+        try
+        {
+            ids = folder.PlanIds();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return []; // The plans folder could not be listed this time: nothing changes until it can.
+        }
+
+        var started = new List<Task>();
+        lock (gate)
+        {
+            foreach (var gone in plans.Keys.Except(ids).ToList())
+            {
+                plans.Remove(gone); // A read still running for it is ignored when it ends.
+                catalog.Gone(gone);
+            }
+
+            foreach (var id in ids)
+            {
+                if (Check(id) is { } reading)
+                {
+                    started.Add(reading);
+                }
+            }
+        }
+
+        return started;
+    }
+
+    private Task? Check(string id)
+    {
+        var now = Environment.TickCount64;
+        if (!plans.TryGetValue(id, out var plan))
+        {
+            plans[id] = plan = new Watched();
+        }
+
+        string stamp;
+        try
+        {
+            stamp = folder.Stamp(id);
+        }
+        catch (Exception) // A hostile plan folder must never stop the watcher: the plan is refused instead.
+        {
+            stamp = Unstampable;
+        }
+
+        if (stamp != plan.Stamp)
+        {
+            plan.Stamp = stamp;
+            plan.ChangedAt = now;
+        }
+
+        if (stamp == Unstampable)
+        {
+            Apply(id, new PlanRead.Refused("could not be read")); // Reported once; read again once it can be stamped.
+            return null;
+        }
+
+        if (plan.Reading is { IsCompleted: false } && Interlocked.Read(ref plan.RunningSince) is var since and > 0)
+        {
+            // One read at a time. One that has run past its timeout (an open blocked on a FIFO swapped in after the
+            // checks) marks the plan unreadable once; its result is applied when it ends, and the plan read again.
+            // Known limit: a read that never ends keeps only its own plan unreadable until Switchboard restarts.
+            if (now - since >= (long)options.ReadTimeout.TotalMilliseconds && !plan.OverdueReported)
+            {
+                plan.OverdueReported = true;
+                Apply(id, new PlanRead.Refused("took too long to read"));
+            }
+
+            return null;
+        }
+
+        if (plan.Reading is not null || !NeedsRead(plan, now))
+        {
+            return null; // Queued, or done and about to be applied; or nothing to read.
+        }
+
+        plan.ReadStamp = stamp;
+        plan.ReadStartedAt = now;
+        plan.OverdueReported = false;
+        Interlocked.Exchange(ref plan.RunningSince, 0);
+        plan.Reading = Task.Run(() =>
+        {
+            // Timed from when the read starts, not from when it was queued behind others.
+            Interlocked.Exchange(ref plan.RunningSince, Environment.TickCount64);
+            return readPlan(id);
+        });
+        return plan.Reading.ContinueWith(done => Finished(id, plan, done), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+    }
+
+    /// <summary>
+    /// A plan is read when its stamp changed since its last read; again until a read has started a settle time after
+    /// the change (file times can be coarse, so two writes of the same length within one tick stamp alike); and again
+    /// every second while its last read was refused or overdue, in case the cause has passed.
+    /// </summary>
+    private static bool NeedsRead(Watched plan, long now) =>
+        plan.ReadStamp != plan.Stamp
+        || plan.ReadStartedAt < plan.ChangedAt + SettleMilliseconds
+        || (plan.LastRefused && now - plan.ReadStartedAt >= RetryMilliseconds);
+
+    private void Finished(string id, Watched plan, Task<PlanRead> done)
+    {
+        lock (gate)
+        {
+            if (Volatile.Read(ref disposed) == 1 || !plans.TryGetValue(id, out var current) || current != plan)
+            {
+                return; // Stopped, or the plan went away while it was read.
+            }
+
+            plan.Reading = null;
+            var result = done.IsCompletedSuccessfully ? done.Result : new PlanRead.Refused("could not be read");
+            plan.LastRefused = result is PlanRead.Refused;
+            Apply(id, result);
+        }
+    }
+
+    private void Apply(string id, PlanRead result)
+    {
+        var plan = plans[id];
+        switch (result)
+        {
+            case PlanRead.Good good:
+                plan.Reported = null;
+                catalog.Read(id, good.Plan, good.Workflow);
+                break;
+            case PlanRead.Refused refused:
+                catalog.Refused(id);
+                if (plan.Reported == refused.Reason)
+                {
+                    break; // Reported already: a plan read again for the same reason is not reported again.
+                }
+
+                plan.Reported = refused.Reason;
+                try
+                {
+                    onRefused?.Invoke(new PlanRefusal(id, refused.Reason));
+                }
+                catch (Exception)
+                {
+                    // Reporting a refusal is best effort: it must never stop the watcher.
+                }
+
+                break;
+            default:
+                plan.Reported = null;
+                catalog.Gone(id);
+                break;
+        }
+    }
+
+    /// <summary>What the watcher knows of one plan folder.</summary>
+    private sealed class Watched
+    {
+        public string? Stamp { get; set; }
+        public long ChangedAt { get; set; }
+        public string? ReadStamp { get; set; }
+        public long ReadStartedAt { get; set; } = long.MinValue / 2;
+        public Task<PlanRead>? Reading { get; set; }
+        public bool OverdueReported { get; set; }
+#pragma warning disable SA1401, CA1051 // A field, for Interlocked: set by the read itself when it starts.
+        public long RunningSince;
+#pragma warning restore SA1401, CA1051
+        public bool LastRefused { get; set; }
+        public string? Reported { get; set; }
+    }
+}
