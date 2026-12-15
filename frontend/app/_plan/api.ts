@@ -101,8 +101,9 @@ export async function readPlans(): Promise<{ plans: PlanEntry[] } | { failure: R
 }
 
 /**
- * Starts a plan, or says why Switchboard did not. Any 2xx answer means it started, whatever its body: the list shows
- * the new plan on its next read, and a misread body must never invite a second start.
+ * Starts a plan, or says why Switchboard did not. Any 2xx answer means it started, whatever its body: a misread body
+ * must never invite a second start. The list shows the new plan once its planner has written plan.json; until then its
+ * planner is in Sessions, and Switchboard refuses a second start in the same folder (#170, option A).
  */
 export async function startPlan(request: StartPlanRequest): Promise<{ started: true } | { error: string }> {
   const controller = new AbortController()
@@ -119,7 +120,7 @@ export async function startPlan(request: StartPlanRequest): Promise<{ started: t
     return response.ok ? { started: true } : { error: await reason(response) }
   } catch {
     // Given up: the plan may have started all the same, so Simon checks before trying again.
-    if (controller.signal.aborted) return { error: 'Switchboard did not answer. Check the list before starting again.' }
+    if (controller.signal.aborted) return { error: 'Switchboard did not answer. The plan may still be starting: look in Sessions for its planner before starting again.' }
     return { error: 'Could not reach Switchboard.' }
   } finally {
     clearTimeout(timeout)

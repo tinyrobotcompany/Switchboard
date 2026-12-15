@@ -246,7 +246,7 @@ describe('starting a plan from the Plan tab (PIX-01)', () => {
     await waitFor(() => expect(screen.queryByRole('form', { name: 'Start a plan' })).toBeNull())
   })
 
-  test('a Start the server never answers is given up, and the form says to check the list before trying again', async () => {
+  test('a Start the server never answers is given up, and the form says to look in Sessions before trying again', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       serve(() => new Promise(() => {}))
@@ -261,7 +261,7 @@ describe('starting a plan from the Plan tab (PIX-01)', () => {
 
       await vi.advanceTimersByTimeAsync(30_000)
 
-      await waitFor(() => expect(within(form).getByRole('alert').textContent).toBe('Switchboard did not answer. Check the list before starting again.'))
+      await waitFor(() => expect(within(form).getByRole('alert').textContent).toBe('Switchboard did not answer. The plan may still be starting: look in Sessions for its planner before starting again.'))
       expect(within(form).getByRole('button', { name: 'Cancel' })).toHaveProperty('disabled', false)
     } finally {
       vi.useRealTimers()
@@ -283,7 +283,7 @@ describe('starting a plan from the Plan tab (PIX-01)', () => {
 
       await vi.advanceTimersByTimeAsync(30_000)
 
-      await waitFor(() => expect(within(form).getByRole('alert').textContent).toBe('Switchboard did not answer. Check the list before starting again.'))
+      await waitFor(() => expect(within(form).getByRole('alert').textContent).toBe('Switchboard did not answer. The plan may still be starting: look in Sessions for its planner before starting again.'))
     } finally {
       vi.useRealTimers()
     }
