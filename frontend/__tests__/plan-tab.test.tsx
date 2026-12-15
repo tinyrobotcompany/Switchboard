@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import Page from '../app/page'
 import { PlanTabs } from '../app/_plan/PlanTabs'
 import { PlanBoundary } from '../app/_plan/PlanBoundary'
+import { PlanList } from '../app/_plan/PlanList'
 import { SignedIn } from './support/signedIn'
 import type { PlanEntry, PlanState, WorkflowSummary } from '../app/_plan/api'
 // The contract's fixture plans (docs/contracts/plan-state.md), valid against plan-state.schema.json.
@@ -392,5 +393,38 @@ describe('the Plan tab', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Could not read the plans')
     fireEvent.click(screen.getByRole('tab', { name: 'Sessions' }))
     expect(screen.getByText('Session overview')).toBeDefined()
+  })
+
+  // Every field the tab reads, broken one at a time from a good plan (a2): each makes the list unreadable.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a broken entry is any shape by design.
+  type Loose = Record<string, any>
+  test.each([
+    ['an approval of the workflow that is null', (x: Loose) => { x.workflow.approvals = [null] }],
+    ['a workflow step without a name', (x: Loose) => { x.workflow.steps = [{ id: 'S1' }] }],
+    ['a question that is null', (x: Loose) => { x.plan.questions = [null] }],
+    ['a question without a status', (x: Loose) => { x.plan.questions = [{ step: 'S3' }] }],
+    ['a wait without its step', (x: Loose) => { x.plan.waitingFor = { kind: 'approval', approval: 'A2' } }],
+    ['a wait of no known kind', (x: Loose) => { x.plan.waitingFor = { kind: 'coffee', step: 'S6', approval: null } }],
+    ['a repository whose isNew is not true or false', (x: Loose) => { x.plan.repository = { ...x.plan.repository, isNew: 'yes' } }],
+    ['a repository name that is a number', (x: Loose) => { x.plan.repository = { ...x.plan.repository, name: 7 } }],
+    ['a step without a status', (x: Loose) => { x.plan.steps = [{ id: 'S1' }] }],
+  ])('%s makes the list unreadable', async (_name, breakIt) => {
+    const entry = structuredClone(a2)
+    breakIt(entry)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer(200, { plans: [entry] })))
+    show()
+    await openPlanTab()
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not read the plans')
+  })
+
+  test('a card the tab cannot render keeps the header, New plan and the start form around it', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {}) // React reports the caught error.
+    render(<PlanList plans={[{ plan: null, workflow: null } as unknown as PlanEntry]} failure={null} onChanged={() => {}} />)
+
+    expect(screen.getByRole('alert').textContent).toContain('The plans could not be shown')
+    fireEvent.click(screen.getByRole('button', { name: 'New plan' }))
+    expect(screen.getByRole('form', { name: 'Start a plan' })).toBeDefined()
+    vi.restoreAllMocks()
   })
 })

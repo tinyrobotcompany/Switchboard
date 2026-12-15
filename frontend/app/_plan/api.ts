@@ -138,13 +138,27 @@ async function reason(response: Response): Promise<string> {
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** Whether an entry has every part the Plan tab reads; the schema and masking are the server's job (#168). */
+const isString = (value: unknown): value is string => typeof value === 'string'
+const isStringOrNull = (value: unknown) => value === null || isString(value)
+/** A list whose every item is an object with these string fields. */
+const listOf = (value: unknown, fields: string[]) =>
+  Array.isArray(value) && value.every((item) => isObject(item) && fields.every((field) => isString(item[field])))
+
+/**
+ * Whether an entry has every field the Plan tab reads, of the type it reads it as (progress.ts, PlanList.tsx): the
+ * schema check and masking are the server's job (#168), this only keeps the page from reading what is not there.
+ */
 function isPlanEntry(value: unknown): value is PlanEntry {
   if (!isObject(value) || !isObject(value.plan)) return false
   const { plan, workflow, unreadable } = value
-  const stepsOk = Array.isArray(plan.steps) && plan.steps.every((step) => isObject(step) && typeof step.id === 'string' && typeof step.status === 'string')
-  const workflowOk = workflow === null || (isObject(workflow) && Array.isArray(workflow.steps) && Array.isArray(workflow.approvals))
-  return typeof plan.id === 'string' && typeof plan.idea === 'string' && isObject(plan.repository) && stepsOk
-    && Array.isArray(plan.questions) && (plan.waitingFor === null || isObject(plan.waitingFor))
-    && workflowOk && (unreadable === undefined || typeof unreadable === 'boolean')
+  const repository = plan.repository
+  const waiting = plan.waitingFor
+  const repositoryOk = isObject(repository) && isStringOrNull(repository.name) && isStringOrNull(repository.path) && typeof repository.isNew === 'boolean'
+  const waitingOk = waiting === null
+    || (isObject(waiting) && ['answers', 'followUpsDone', 'approval'].includes(waiting.kind as string) && isString(waiting.step) && isStringOrNull(waiting.approval ?? null))
+  const workflowOk = workflow === null
+    || (isObject(workflow) && listOf(workflow.steps, ['id', 'name']) && listOf(workflow.approvals, ['id', 'step', 'what']))
+  return isString(plan.id) && isString(plan.idea) && repositoryOk && listOf(plan.steps, ['id', 'status'])
+    && listOf(plan.questions, ['step', 'status']) && waitingOk && workflowOk
+    && (unreadable === undefined || typeof unreadable === 'boolean')
 }

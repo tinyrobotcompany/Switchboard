@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import type { PlanEntry, ReadFailure } from './api'
 import { describeStep, stepTitle, summariseAll, type PlanSummary, type StepMark } from './progress'
+import { PlanBoundary } from './PlanBoundary'
 import { StartPlan } from './StartPlan'
 
 /**
@@ -18,9 +19,9 @@ export function PlanList({ plans, failure, recentProjects = [], onChanged }: {
   onChanged: () => void
 }) {
   const [starting, setStarting] = useState(false)
-  const summaries = plans === null ? [] : summariseAll(plans)
-  // Folders of the plans already listed, so the start form can offer them.
-  const folders = [...new Set([...(plans ?? []).flatMap((entry) => (entry.plan.repository.path ? [entry.plan.repository.path] : [])), ...recentProjects])]
+  // Folders of the plans already listed, so the start form can offer them. Read outside the cards' boundary, so read
+  // with care: nothing here may stop New plan or the form from showing.
+  const folders = [...new Set([...(plans ?? []).flatMap((entry) => (entry.plan?.repository?.path ? [entry.plan.repository.path] : [])), ...recentProjects])]
   const started = () => {
     setStarting(false)
     onChanged()
@@ -62,12 +63,21 @@ export function PlanList({ plans, failure, recentProjects = [], onChanged }: {
         </div>
       )}
 
-      {summaries.length > 0 && (
-        <ul aria-label="Plans" className="m-0 flex list-none flex-col gap-3 p-0">
-          {summaries.map((plan) => <li key={plan.id}><PlanCard plan={plan} /></li>)}
-        </ul>
+      {/* Only the cards: the header, New plan, the failure banner and a half-typed form survive what a card cannot render. */}
+      {plans !== null && plans.length > 0 && (
+        <PlanBoundary resetKey={plans}>
+          <PlanCards plans={plans} />
+        </PlanBoundary>
       )}
     </main>
+  )
+}
+
+function PlanCards({ plans }: { plans: PlanEntry[] }) {
+  return (
+    <ul aria-label="Plans" className="m-0 flex list-none flex-col gap-3 p-0">
+      {summariseAll(plans).map((plan) => <li key={plan.id}><PlanCard plan={plan} /></li>)}
+    </ul>
   )
 }
 
