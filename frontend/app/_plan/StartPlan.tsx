@@ -3,7 +3,7 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { useFolderCompletion } from '../_overview/folderCompletion'
 import { startPlan } from './api'
-import { checkStart, type StartFormErrors, type StartFormValues } from './startForm'
+import { checkStart, newFolderOf, type StartFormErrors, type StartFormValues } from './startForm'
 
 const field = 'rounded-lg border border-line bg-bg px-3 py-2 text-text aria-[invalid=true]:border-attn'
 
@@ -12,13 +12,15 @@ const field = 'rounded-lg border border-line bg-bg px-3 py-2 text-text aria-[inv
  * refuse is refused here first; Switchboard's own refusal is shown beside Start.
  */
 export function StartPlan({ folders, onStarted, onCancel }: { folders: string[]; onStarted: () => void; onCancel: () => void }) {
-  const [values, setValues] = useState<StartFormValues>({ idea: '', repository: 'existing', folder: '', name: '', agent: 'claudeCode' })
+  const [values, setValues] = useState<StartFormValues>({ idea: '', repository: 'existing', folder: '', parent: '', name: '', agent: 'claudeCode' })
   const [errors, setErrors] = useState<StartFormErrors>({})
   const [refusal, setRefusal] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
   const busy = useRef(false) // A second click before the first is answered starts nothing (PIX-09).
   const set = (change: Partial<StartFormValues>) => setValues((current) => ({ ...current, ...change }))
   const completion = useFolderCompletion(values.folder, (folder) => set({ folder }))
+  const parentCompletion = useFolderCompletion(values.parent, (parent) => set({ parent }))
+  const created = newFolderOf(values)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -27,7 +29,7 @@ export function StartPlan({ folders, onStarted, onCancel }: { folders: string[];
     setRefusal(null)
     if ('errors' in checked) {
       setErrors(checked.errors)
-      const first = (['idea', 'folder', 'name'] as const).find((key) => checked.errors[key])
+      const first = (['idea', 'folder', 'parent', 'name'] as const).find((key) => checked.errors[key])
       event.currentTarget.querySelector<HTMLElement>(`[name="${first}"]`)?.focus()
       return
     }
@@ -104,11 +106,37 @@ export function StartPlan({ folders, onStarted, onCancel }: { folders: string[];
           </>
         ) : (
           <>
-            <label htmlFor="plan-name" className="sr-only">Repository name</label>
+            <label htmlFor="plan-parent" className="text-[13px] text-muted">Create it in</label>
+            <input id="plan-parent" name="parent" type="text" value={values.parent} onChange={(e) => {
+                set({ parent: e.target.value })
+                parentCompletion.reset()
+              }}
+              onKeyDown={parentCompletion.complete}
+              aria-invalid={errors.parent ? true : undefined} aria-describedby={errors.parent ? 'plan-parent-error' : undefined}
+              autoComplete="off" spellCheck={false} placeholder="/Users/you/Projects" className={`${field} font-mono text-[13px]`} />
+            {errors.parent && <p id="plan-parent-error" className="m-0 text-[13px] text-attn">{errors.parent}</p>}
+            {parentCompletion.hint && <p role="status" className="m-0 text-[13px] text-muted">{parentCompletion.hint}</p>}
+            {parentCompletion.matches.length > 0 && (
+              <ul aria-label="Matching folders" className="m-0 flex max-h-48 list-none flex-col gap-0.5 overflow-y-auto rounded-lg border border-line p-1">
+                {parentCompletion.matches.map((path) => (
+                  <li key={path}>
+                    <button type="button" onClick={() => parentCompletion.choose(`${path}/`)} className="w-full rounded-md px-2 py-1 text-left font-mono text-xs text-text hover:bg-raised">
+                      {path}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <label htmlFor="plan-name" className="text-[13px] text-muted">Repository name</label>
             <input id="plan-name" name="name" type="text" value={values.name} onChange={(e) => set({ name: e.target.value })}
               aria-invalid={errors.name ? true : undefined} aria-describedby={errors.name ? 'plan-name-error' : undefined}
               autoComplete="off" spellCheck={false} placeholder="owner/name" className={`${field} font-mono text-[13px]`} />
             {errors.name && <p id="plan-name-error" className="m-0 text-[13px] text-attn">{errors.name}</p>}
+            {created && (
+              <p className="m-0 text-xs text-muted">
+                Switchboard creates <code className="font-mono text-text">{created}</code> and starts the planner there.
+              </p>
+            )}
           </>
         )}
       </fieldset>

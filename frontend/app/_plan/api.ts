@@ -1,3 +1,4 @@
+import { refusalText } from '../_overview/refusal'
 // The Plan tab's requests and answers, in one place so they can be aligned with the backend (#168, #170) when it
 // lands. The plan itself is plan.json as docs/contracts/plan-state.md and plan-state.schema.json define it; the
 // backend checks it against that schema before sending it (PSEC-05).
@@ -57,12 +58,13 @@ export interface PlansResponse {
 }
 
 /**
- * POST /api/plans (PIX-01): the idea, and either an existing folder (`path`, `isNew: false`) or a new repository's
- * `owner/name` (`isNew: true`). Any 2xx answer means it started; an error status carries `{ error }`.
+ * POST /api/plans (PIX-01, #170): the idea, and either an existing folder (`path`, `isNew: false`) or a new repository:
+ * the folder Switchboard creates for it (`path`) and its `owner/name` (`isNew: true`). Any 2xx answer means it started;
+ * an error status carries `{ error }`.
  */
 export interface StartPlanRequest {
   idea: string
-  repository: { path: string; name: null; isNew: false } | { path: null; name: string; isNew: true }
+  repository: { path: string; name: null; isNew: false } | { path: string; name: string; isNew: true }
   agent: PlannerAgent
 }
 
@@ -124,7 +126,7 @@ export async function startPlan(request: StartPlanRequest): Promise<{ started: t
   }
 }
 
-/** The reason in Switchboard's error answer, or the status when it gave none. A stalled body is left to the caller's timeout. */
+/** The reason in Switchboard's error answer, or a plain sentence for its status when it gave none. A stalled body is left to the caller's timeout. */
 async function reason(response: Response): Promise<string> {
   let body: { error?: unknown } | null
   try {
@@ -133,7 +135,7 @@ async function reason(response: Response): Promise<string> {
     if (error instanceof DOMException && error.name === 'AbortError') throw error
     body = null // No JSON reason: fall back to the status.
   }
-  return typeof body?.error === 'string' ? body.error : `Switchboard refused the request (${response.status}).`
+  return typeof body?.error === 'string' ? body.error : refusalText(response.status, 'start the plan')
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)

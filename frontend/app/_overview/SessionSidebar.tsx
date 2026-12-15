@@ -9,7 +9,7 @@ type Need = keyof Sidebar
  * (Simon, 2026-12-10: "really unclear which sessions I am actively working on"). Agents running elsewhere stay on the
  * overview. Each line opens its agent's terminal in one click.
  */
-export function SessionSidebar({ sidebar, current, beside = null, onBeside, overviewShown = current === null, onOverview, onChoose, needsYouCount = sidebar.needsYou.length }: {
+export function SessionSidebar({ sidebar, current, beside = null, onBeside, overviewShown = current === null, onOverview, onChoose, needsYouCount = sidebar.needsYou.length, planners }: {
   sidebar: Sidebar
   /** The terminal shown, or null. */
   current: string | null
@@ -21,6 +21,8 @@ export function SessionSidebar({ sidebar, current, beside = null, onBeside, over
   overviewShown?: boolean
   onOverview: () => void
   onChoose: (item: SidebarItem) => void
+  /** The terminals plans run their planners in, marked Planner (#170). */
+  planners?: ReadonlySet<string>
   /** Every session waiting for Simon, those running elsewhere included: the overview shows them all. */
   needsYouCount?: number
 }) {
@@ -48,6 +50,7 @@ export function SessionSidebar({ sidebar, current, beside = null, onBeside, over
     const isCurrent = item.terminalId === current && highlighted === current
     const word = needWords(item)[need]
     const wordId = `need-${item.terminalId}`
+    const planner = planners?.has(item.terminalId) ?? false
     const besideOffered = onBeside && item.terminalId !== current && item.terminalId !== beside
     return (
       <div key={item.terminalId} className="group relative shrink-0">
@@ -55,7 +58,7 @@ export function SessionSidebar({ sidebar, current, beside = null, onBeside, over
         type="button"
         aria-current={item.terminalId === current ? 'page' : undefined}
         data-terminal={item.terminalId}
-        aria-label={`${item.agent} in ${item.name}`}
+        aria-label={`${item.agent}${planner ? ' planner' : ''} in ${item.name}`}
         aria-describedby={wordId}
         data-current={isCurrent ? 'true' : undefined}
         data-need={need}
@@ -74,6 +77,10 @@ export function SessionSidebar({ sidebar, current, beside = null, onBeside, over
           <span className="flex h-5 min-w-0 items-center gap-1.5">
             <span className={`min-w-0 truncate leading-5 ${isCurrent || item.unread ? 'font-bold text-text' : names[need]}`}>{item.name}</span>
             <AgentBadge agent={item.agent} compact />
+            {planner && (
+              <span aria-hidden="true" className={`shrink-0 whitespace-nowrap rounded-md border px-1.5 text-[11px] font-semibold leading-[16px] ${
+                isCurrent ? 'border-bg/60 text-bg' : 'border-accent text-accent'}`}>Planner</span>
+            )}
           </span>
           <span className={`flex min-w-0 gap-2 text-[12px] leading-4 ${isCurrent ? 'text-bg/80' : 'text-muted'}`}>
             <span className="min-w-0 flex-1 truncate">{item.label}</span>

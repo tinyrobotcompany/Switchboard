@@ -1,5 +1,6 @@
 'use client'
 
+import { refusalText } from '../_overview/refusal'
 import { useState } from 'react'
 import type { PlanEntry, ReadFailure } from './api'
 import { describeStep, stepTitle, summariseAll, type PlanSummary, type StepMark } from './progress'
@@ -85,7 +86,7 @@ function PlanCards({ plans }: { plans: PlanEntry[] }) {
 function failureText(failure: ReadFailure): string {
   if (failure.kind === 'notSignedIn') return 'Switchboard could not sign this page in: the Sessions tab says why.'
   if (failure.kind === 'signedOut') return 'Could not read the plans. If Switchboard restarted, use the tab it opened.'
-  return failure.status === null ? 'Could not read the plans.' : `Could not read the plans (${failure.status}).`
+  return failure.status === null ? 'Could not read the plans.' : refusalText(failure.status, 'read the plans')
 }
 
 function PlanCard({ plan }: { plan: PlanSummary }) {

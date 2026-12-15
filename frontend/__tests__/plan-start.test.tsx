@@ -73,18 +73,41 @@ describe('starting a plan from the Plan tab (PIX-01)', () => {
     expect(lists(fetchMock).length).toBeGreaterThanOrEqual(2)
   })
 
-  test('a new repository is named owner/name', async () => {
+  test('a new repository is named owner/name and created in a folder Simon chooses, shown before Start', async () => {
     const fetchMock = serve()
     const form = await openForm()
 
     type(within(form).getByRole('textbox', { name: 'Your idea' }), 'A plant care app.')
     fireEvent.click(within(form).getByRole('radio', { name: 'New repository' }))
     expect(within(form).queryByRole('textbox', { name: 'Folder' })).toBeNull()
+    type(within(form).getByRole('textbox', { name: 'Create it in' }), '/Users/simon/Projects/')
     type(within(form).getByRole('textbox', { name: 'Repository name' }), 'simonholmes001/plant-care')
+    // The folder to be made is shown before anything is created (#170).
+    expect(within(form).getByText('/Users/simon/Projects/plant-care').closest('p')?.textContent)
+      .toBe('Switchboard creates /Users/simon/Projects/plant-care and starts the planner there.')
     fireEvent.click(within(form).getByRole('button', { name: 'Start' }))
 
     await waitFor(() => expect(posts(fetchMock)).toHaveLength(1))
-    expect(JSON.parse(posts(fetchMock)[0][1]?.body as string).repository).toEqual({ path: null, name: 'simonholmes001/plant-care', isNew: true })
+    expect(JSON.parse(posts(fetchMock)[0][1]?.body as string).repository)
+      .toEqual({ path: '/Users/simon/Projects/plant-care', name: 'simonholmes001/plant-care', isNew: true })
+  })
+
+  test('the folder a new repository is created in completes with Tab, like the existing folder', async () => {
+    const fetchMock = serve()
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/folders?')) return answer(200, { folders: ['/Users/simon/Projects'] })
+      if (url !== '/api/plans') return answer(404, {})
+      return (init?.method ?? 'GET') === 'POST' ? answer(201, existing) : answer(200, { plans: [existing] })
+    })
+    const form = await openForm()
+    fireEvent.click(within(form).getByRole('radio', { name: 'New repository' }))
+    const parent = within(form).getByRole('textbox', { name: 'Create it in' })
+    type(parent, '/Users/simon/Proj')
+    parent.focus()
+
+    fireEvent.keyDown(parent, { key: 'Tab', code: 'Tab' })
+
+    await waitFor(() => expect(parent).toHaveProperty('value', '/Users/simon/Projects/'))
   })
 
   test.each([
@@ -121,12 +144,18 @@ describe('starting a plan from the Plan tab (PIX-01)', () => {
     ['no folder', 'Folder', '', 'Type the full path of the folder, starting with /.'],
     ['a relative folder', 'Folder', 'Projects/Voxa', 'Type the full path of the folder, starting with /.'],
     ['a new repository without its owner', 'Repository name', 'plant-care', 'Name the new repository as owner/name.'],
+    ['a new repository with no folder to create it in', 'Create it in', '', 'Type the full path of the folder to create it in, starting with /.'],
+    ['a new repository in a relative folder', 'Create it in', 'Projects', 'Type the full path of the folder to create it in, starting with /.'],
   ])('%s is refused before anything is posted', async (_, field, value, message) => {
     const fetchMock = serve()
     const form = await openForm()
 
     type(within(form).getByRole('textbox', { name: 'Your idea' }), 'A plant care app.')
-    if (field === 'Repository name') fireEvent.click(within(form).getByRole('radio', { name: 'New repository' }))
+    if (field !== 'Folder') {
+      fireEvent.click(within(form).getByRole('radio', { name: 'New repository' }))
+      type(within(form).getByRole('textbox', { name: 'Create it in' }), '/Users/simon/Projects')
+      type(within(form).getByRole('textbox', { name: 'Repository name' }), 'simonholmes001/plant-care')
+    }
     type(within(form).getByRole('textbox', { name: field }), value)
     fireEvent.click(within(form).getByRole('button', { name: 'Start' }))
 
@@ -156,7 +185,7 @@ describe('starting a plan from the Plan tab (PIX-01)', () => {
     type(within(form).getByRole('textbox', { name: 'Folder' }), '/Users/simon/Projects/Voxa')
 
     fireEvent.click(within(form).getByRole('button', { name: 'Start' }))
-    expect((await within(form).findByRole('alert')).textContent).toBe('Switchboard refused the request (503).')
+    expect((await within(form).findByRole('alert')).textContent).toBe('Switchboard is busy. Wait a moment, then try again.')
 
     reply = () => Promise.reject(new TypeError('Failed to fetch'))
     fireEvent.click(within(form).getByRole('button', { name: 'Start' }))
