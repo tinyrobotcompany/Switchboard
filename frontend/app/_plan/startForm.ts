@@ -23,11 +23,14 @@ export interface StartFormErrors {
 const FolderMaxLength = 1024 // plan-state.schema.json, repository.path.maxLength
 const NameMaxLength = 200 // plan-state.schema.json, repository.name.maxLength
 
+/** owner/name, where neither part is . or .., as each names a folder too (#170 review). */
+const isRepositoryName = (name: string) => RepositoryNamePattern.test(name) && name.split('/').every((part) => part !== '.' && part !== '..')
+
 /** The folder Switchboard creates for a new repository: inside the chosen folder, named after the repository. */
 export function newFolderOf(values: Pick<StartFormValues, 'parent' | 'name'>): string | null {
   const parent = withoutEndSlash(values.parent.trim())
   const name = values.name.trim()
-  if (!parent.startsWith('/') || !RepositoryNamePattern.test(name)) return null
+  if (!parent.startsWith('/') || !isRepositoryName(name)) return null
   return `${parent === '/' ? '' : parent}/${name.slice(name.indexOf('/') + 1)}`
 }
 
@@ -49,7 +52,10 @@ export function checkStart(values: StartFormValues): { request: StartPlanRequest
   if (values.repository === 'new' && (!withoutEndSlash(values.parent.trim()).startsWith('/') || values.parent.trim().length > FolderMaxLength)) {
     errors.parent = 'Type the full path of the folder to create it in, starting with /.'
   }
-  if (values.repository === 'new' && (!RepositoryNamePattern.test(name) || name.length > NameMaxLength)) {
+  if (values.repository === 'new' && !errors.parent && created !== null && created.length > FolderMaxLength) {
+    errors.parent = 'Choose a folder with a shorter path: at most 1,024 characters.'
+  }
+  if (values.repository === 'new' && (!isRepositoryName(name) || name.length > NameMaxLength)) {
     errors.name = 'Name the new repository as owner/name.'
   }
 

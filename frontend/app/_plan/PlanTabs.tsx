@@ -123,7 +123,9 @@ function useTabShortcuts(choose: (tab: Tab) => void) {
       event.stopPropagation()
       choose(tab)
     }
-    const up = (event: KeyboardEvent) => setArmed(modifiersHeld(event, isMac))
+    // Letting go of one of the shortcut's own modifiers dims the caps, whatever the event still reports held.
+    const released = (event: KeyboardEvent) => event.key === 'Control' || (!isMac && event.key === 'Shift')
+    const up = (event: KeyboardEvent) => setArmed(!released(event) && modifiersHeld(event, isMac))
     const away = () => setArmed(false)
     window.addEventListener('keydown', down, { capture: true })
     window.addEventListener('keyup', up, { capture: true })

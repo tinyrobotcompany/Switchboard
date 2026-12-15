@@ -144,6 +144,8 @@ describe('starting a plan from the Plan tab (PIX-01)', () => {
     ['no folder', 'Folder', '', 'Type the full path of the folder, starting with /.'],
     ['a relative folder', 'Folder', 'Projects/Voxa', 'Type the full path of the folder, starting with /.'],
     ['a new repository without its owner', 'Repository name', 'plant-care', 'Name the new repository as owner/name.'],
+    ['a new repository named as a dot folder', 'Repository name', 'acme/..', 'Name the new repository as owner/name.'],
+    ['a new repository whose folder would be past 1,024 characters', 'Create it in', '/' + 'p'.repeat(1020), 'Choose a folder with a shorter path: at most 1,024 characters.'],
     ['a new repository with no folder to create it in', 'Create it in', '', 'Type the full path of the folder to create it in, starting with /.'],
     ['a new repository in a relative folder', 'Create it in', 'Projects', 'Type the full path of the folder to create it in, starting with /.'],
   ])('%s is refused before anything is posted', async (_, field, value, message) => {

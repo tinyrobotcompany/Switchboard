@@ -89,6 +89,12 @@ describe('the tab shortcuts on the page', () => {
     fireEvent.keyUp(window, { code: 'ControlLeft', key: 'Control', ctrlKey: false })
     expect(caps()).toBe('false')
 
+    // Releasing Control dims them even when the event still reports Control held, as Chrome's automation sends it
+    // (seen in the #170 demo) and as a key the system kept for itself can leave it.
+    fireEvent.keyDown(window, { code: 'ControlLeft', key: 'Control', ctrlKey: true })
+    fireEvent.keyUp(window, { code: 'ControlLeft', key: 'Control', ctrlKey: true })
+    expect(caps()).toBe('false')
+
     fireEvent.keyDown(window, { code: 'ControlLeft', key: 'Control', ctrlKey: true })
     act(() => {
       window.dispatchEvent(new Event('blur'))
