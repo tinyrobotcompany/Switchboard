@@ -64,8 +64,9 @@ public static partial class PlanStart
                 return Error(StatusCodes.Status409Conflict, $"{request.Folder} already exists. Choose another name, or start the plan in the existing folder.");
             }
 
-            // The plan folder is made complete in a staging folder of Switchboard's own, then moved into place: a move
-            // never replaces a folder that exists, so a start never writes into, or undoes, another writer's plan.
+            // The plan folder is made complete in a staging folder of Switchboard's own, then moved into place. The move
+            // never replaces a folder holding anything (rename(2) may replace one made empty in the instant before), and
+            // undo removes only what this start wrote, so a start never overwrites or deletes another writer's files.
             Directory.CreateDirectory(plans, OwnerOnly);
             Directory.CreateDirectory(staging, OwnerOnly);
             var staged = Path.Combine(staging, Guid.NewGuid().ToString("N"));
