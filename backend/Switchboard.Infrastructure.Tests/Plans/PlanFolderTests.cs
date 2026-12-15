@@ -384,7 +384,10 @@ public sealed class PlanFolderTests : IDisposable
         File.SetUnixFileMode(state.Root, UnixFileMode.UserRead);
         try
         {
+            // Every way in gives no answer or a refusal, never "no plan here" (each was a separate bug).
             Assert.ThrowsAny<UnauthorizedAccessException>(() => Folder.PlanIds());
+            Assert.ThrowsAny<UnauthorizedAccessException>(() => Folder.Stamp("plant-care-s3"));
+            Assert.Equal(new PlanRead.Refused("could not be read"), Folder.Read("plant-care-s3"));
         }
         finally
         {

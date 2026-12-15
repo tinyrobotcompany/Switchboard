@@ -37,19 +37,8 @@ public sealed class PlanFolder(string stateDirectory)
     /// <summary>The ids of the plan folders: real folders (not links) named as plan ids, ordered.</summary>
     public IReadOnlyList<string> PlanIds()
     {
-        if (!IsRealFolder(Plans))
+        if (!HasPlansFolder())
         {
-            // No plans folder means no plans; one that cannot be checked (a state folder it may not search) is no
-            // answer at all, so the watcher changes nothing rather than dropping every plan.
-            try
-            {
-                _ = File.GetAttributes(Plans); // Answers for a link or a file there; throws when it cannot be checked.
-            }
-            catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
-            {
-                // Really not there.
-            }
-
             return [];
         }
 
@@ -62,7 +51,7 @@ public sealed class PlanFolder(string stateDirectory)
     /// <summary>A short description of everything a plan's reading depends on, so a watcher knows when to read again.</summary>
     public string Stamp(string id)
     {
-        if (!PlanId.IsValid(id) || !IsRealFolder(Plans))
+        if (!PlanId.IsValid(id) || !HasPlansFolder())
         {
             return "";
         }
@@ -112,9 +101,16 @@ public sealed class PlanFolder(string stateDirectory)
 
     public PlanRead Read(string id)
     {
-        if (!PlanId.IsValid(id) || !IsRealFolder(Plans))
+        try
         {
-            return new PlanRead.Missing();
+            if (!PlanId.IsValid(id) || !HasPlansFolder())
+            {
+                return new PlanRead.Missing();
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return new PlanRead.Refused("could not be read");
         }
 
         var folder = Path.Combine(Plans, id);
@@ -311,6 +307,30 @@ public sealed class PlanFolder(string stateDirectory)
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// Whether the plans folder is there as a real folder. Only a plans folder that is really not there (or is a link or
+    /// a file) answers false; one that cannot be checked, such as in a state folder Switchboard may not search, throws,
+    /// so no caller takes every plan for gone.
+    /// </summary>
+    private bool HasPlansFolder()
+    {
+        if (IsRealFolder(Plans))
+        {
+            return true;
+        }
+
+        try
+        {
+            _ = File.GetAttributes(Plans); // Answers for a link or a file there; throws when it cannot be checked.
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // Really not there.
+        }
+
+        return false;
     }
 
     private static bool IsRealFolder(string path)
