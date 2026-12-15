@@ -89,7 +89,8 @@ terminal. The answer is `201 { "id", "terminal" }`.
 
 Every refusal is `{ "error": "<a sentence the Plan tab shows as it is>" }`: `400` for an empty or too long idea,
 an unknown agent, a folder outside the home folder or missing, or a name not `owner/name`; `409` when the new
-repository's folder already exists; `500` when the plan could not be written or the planner could not be started.
+repository's folder already exists, or while a plan for the same folder is still starting (its `start.json` is
+under ten minutes old and its planner has not written `plan.json` yet), so two planners never start in one repository; `500` when the plan could not be written or the planner could not be started.
 A refused or failed start leaves no plan folder and no new repository folder behind.
 
 ## Replies (ADR-0013)

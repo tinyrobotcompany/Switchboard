@@ -166,6 +166,51 @@ public sealed class PlanStartTests : IDisposable
     }
 
     [Fact]
+    public async Task A_second_start_in_a_folder_whose_plan_is_still_starting_is_refused_and_says_where_to_look()
+    {
+        // Option A (Simon, #170 review): a plan is still starting while it has a start.json and no plan.json yet. A
+        // second start there would run two planners in one repository, so it is refused until the first has written
+        // its plan.json, or for ten minutes at most, so a planner that never wrote one does not block the folder.
+        var folder = Folder("Voxa");
+        using (var first = await StartAsync(Existing(folder)))
+        {
+            Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        }
+
+        using var again = await StartAsync(Existing(folder));
+
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Equal($"A plan for {folder} is still starting. Look in Sessions for its planner before starting another.", await ErrorAsync(again));
+        Assert.Single(terminals.Starts);
+    }
+
+    [Theory]
+    [InlineData("its planner wrote plan.json")]
+    [InlineData("it started over ten minutes ago")]
+    public async Task A_folder_whose_plan_is_no_longer_starting_takes_another_plan(string because)
+    {
+        var folder = Folder("Voxa");
+        using (var first = await StartAsync(Existing(folder)))
+        {
+            Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        }
+
+        var planFolder = Path.Combine(Plans, "voxa");
+        if (because.Contains("plan.json", StringComparison.Ordinal))
+        {
+            File.WriteAllText(Path.Combine(planFolder, "plan.json"), "{}");
+        }
+        else
+        {
+            File.SetLastWriteTimeUtc(Path.Combine(planFolder, "start.json"), DateTime.UtcNow.AddMinutes(-11));
+        }
+
+        using var again = await StartAsync(Existing(folder));
+
+        Assert.Equal(HttpStatusCode.Created, again.StatusCode);
+    }
+
+    [Fact]
     public async Task Starting_a_plan_needs_the_session_and_Switchboard_s_own_page()
     {
         var body = JsonSerializer.Serialize(Existing(Folder("Voxa")));
