@@ -32,6 +32,7 @@ public static partial class PlanStart
     private const string Unreadable = "Switchboard could not read the request. Reload the page and try again.";
     private const string NotAFolder = "Choose an existing folder inside your home folder.";
     private const int MaxIdTries = 1000;
+    private static readonly TimeSpan StartingFor = TimeSpan.FromMinutes(10);
     private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
     private const string NoParent = "Create the new repository in an existing folder inside your home folder.";
 
@@ -63,7 +64,12 @@ public static partial class PlanStart
         {
             if (request.IsNew && Exists(request.Folder))
             {
-                return Error(StatusCodes.Status409Conflict, $"{request.Folder} already exists. Choose another name, or start the plan in the existing folder.");
+                return Error(StatusCodes.Status409Conflict, AlreadyExists(request.Folder));
+            }
+
+            if (StillStarting(plans, request.Folder))
+            {
+                return Error(StatusCodes.Status409Conflict, $"A plan for {request.Folder} is still starting. Look in Sessions for its planner before starting another.");
             }
 
             // The plan folder is made complete in a staging folder of Switchboard's own, then moved into place. The move
@@ -79,7 +85,11 @@ public static partial class PlanStart
             planFolder = Path.Combine(plans, id);
             if (request.IsNew)
             {
-                Directory.CreateDirectory(request.Folder);
+                if (!NewFolder.TryCreate(request.Folder))
+                {
+                    return Error(StatusCodes.Status409Conflict, AlreadyExists(request.Folder)); // Arrived since the check.
+                }
+
                 madeFolder = true;
             }
 
@@ -281,6 +291,47 @@ public static partial class PlanStart
         {
             // Best effort: the start already failed and says so.
         }
+    }
+
+    private static string AlreadyExists(string folder) =>
+        $"{folder} already exists. Choose another name, or start the plan in the existing folder.";
+
+    /// <summary>
+    /// Whether a plan for <paramref name="folder"/> is still starting: Switchboard wrote its start.json in the last ten
+    /// minutes and its planner has not yet written plan.json (option A, Simon, #170 review). A start file that cannot be
+    /// read names no folder.
+    /// </summary>
+    private static bool StillStarting(string plans, string folder)
+    {
+        if (!Directory.Exists(plans))
+        {
+            return false;
+        }
+
+        foreach (var plan in Directory.EnumerateDirectories(plans))
+        {
+            var start = new FileInfo(Path.Combine(plan, "start.json"));
+            if (start.LinkTarget is not null || !start.Exists || start.Length > MaxBodyBytes || File.Exists(Path.Combine(plan, "plan.json"))
+                || DateTime.UtcNow - start.LastWriteTimeUtc > StartingFor)
+            {
+                continue;
+            }
+
+            try
+            {
+                using var document = JsonDocument.Parse(File.ReadAllBytes(start.FullName));
+                if (document.RootElement.GetProperty("repository").GetProperty("path").GetString() == folder)
+                {
+                    return true;
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException)
+            {
+                // Unreadable: it names no folder.
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Removes staged plan folders a failed start left: they are Switchboard's own, never a plan yet.</summary>
