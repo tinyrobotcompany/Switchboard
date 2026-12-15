@@ -226,3 +226,18 @@ test('board rules: it belongs to its plan, and issues it links to exist', () => 
   assert.ok(broken((b) => { b.issues[1].blockedBy = [b.issues[1].number]; }).some((e) => e.includes(`#${board.issues[1].number} is blocked by itself`)));
   assert.ok(broken((b) => { b.gates.push(clone(b.gates[0])); }).some((e) => e.includes(`gate ${board.gates[0].id} appears twice`)));
 });
+
+test('replies: "more follow-ups" answers the wait for the end of the follow-up questions, with the question Simon wants asked', () => {
+  const s3 = loadPlan('plant-care-s3');
+  const waiting = { ...clone(s3), waitingFor: { kind: 'followUpsDone', step: 'S4', approval: null, outputs: [] } };
+  const reply = (plan, fields) => ({ schemaVersion: 1, planId: plan.id, revision: plan.revision, at: '2026-12-15T10:00:00Z', source: 'tab', part: null, kind: 'moreFollowUps', target: 'S4', text: 'What about offline reminders?', ...fields });
+  assert.deepEqual(validate(schema.reply, reply(waiting, {})), []);
+  assert.ok(validate(schema.reply, reply(waiting, { text: null })).length > 0, 'the question is required');
+  assert.deepEqual(replyProblems(reply(waiting, {}), waiting), []);
+  assert.ok(replyProblems(reply(s3, {}), s3).some((e) => e.includes('the plan is not waiting for the follow-up questions to end')));
+  assert.ok(replyProblems(reply(waiting, { target: 'S3' }), waiting).some((e) => e.includes('the plan is not waiting for the follow-up questions to end')));
+  assert.equal(replyFileName(reply(waiting, { revision: 12 })), 'S4-r12.json', 'the same name as "follow-ups done", so only one of the two can be given');
+  const recorded = clone(s3);
+  recorded.history.push({ at: '2026-12-15T10:00:00Z', kind: 'moreFollowUps', target: 'S4', text: 'What about offline reminders?', by: 'simon', source: 'tab' });
+  assert.deepEqual(validate(schema.plan, recorded), []);
+});
