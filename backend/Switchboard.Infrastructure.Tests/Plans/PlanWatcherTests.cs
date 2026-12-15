@@ -272,21 +272,83 @@ public sealed class PlanWatcherTests : IDisposable
         Assert.False(catalog.Find("plan-c")!.Unreadable);
         await Task.Delay(TimeSpan.FromSeconds(2.5)); // Past the 2 s settle after a plan is first seen: no read is due.
 
-        // Pushes plan-c past the limit (a copy of plan-b, leaving the workflow copy the watcher reads alone).
-        var planA = Path.Combine(state.Root, "plans", "plan-a");
-        Directory.CreateDirectory(planA);
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(state.Root, "plans", "plan-b")))
-        {
-            File.Copy(file, Path.Combine(planA, Path.GetFileName(file)));
-        }
-
-        var a = state.ReadPlan("plan-a");
-        a["id"] = "plan-a";
-        state.WritePlan("plan-a", a);
+        AddCopy("plan-b", "plan-a"); // Pushes plan-c past the limit.
         await UntilAsync(() => catalog.Find("plan-c")!.Unreadable);
         Directory.Delete(Path.Combine(state.Root, "plans", "plan-a"), recursive: true);
 
         await UntilAsync(() => !catalog.Find("plan-c")!.Unreadable);
+    }
+
+    [Fact]
+    public async Task A_read_that_ends_after_its_plan_went_past_the_limit_changes_nothing()
+    {
+        AddPlan("plan-b");
+        AddPlan("plan-c");
+        using var holdC = new ManualResetEventSlim(initialState: true);
+        var cReading = new ManualResetEventSlim();
+        await using var watcher = new PlanWatcher(
+            new PlanWatcherOptions { StateDirectory = state.Root, PollInterval = TimeSpan.FromMilliseconds(50), MaxPlans = 2, ReadTimeout = TimeSpan.FromSeconds(10) },
+            catalog,
+            refusal => { lock (refusals) refusals.Add(refusal); },
+            read: id =>
+            {
+                if (id == "plan-c" && !holdC.IsSet)
+                {
+                    cReading.Set();
+                    holdC.Wait(TimeSpan.FromSeconds(30));
+                }
+
+                return new PlanFolder(state.Root).Read(id);
+            });
+        try
+        {
+            await watcher.StartAsync();
+            await Task.Delay(TimeSpan.FromSeconds(2.5)); // Past the settle: plan-c is read only when it changes.
+            holdC.Reset();
+            var c = state.ReadPlan("plan-c");
+            c["revision"] = 7;
+            state.WritePlan("plan-c", c);
+            Assert.True(cReading.Wait(TimeSpan.FromSeconds(5)));
+
+            AddCopy("plan-b", "plan-a"); // Pushes plan-c past the limit while it is being read.
+            await UntilAsync(() => { lock (refusals) return refusals.Contains(new PlanRefusal("plan-c", "too many plans")); });
+            holdC.Set();
+            await Task.Delay(TimeSpan.FromMilliseconds(300)); // The read ends; several polls.
+
+            Assert.True(catalog.Find("plan-c")!.Unreadable);
+            lock (refusals) Assert.Single(refusals, refusal => refusal.Id == "plan-c");
+        }
+        finally
+        {
+            holdC.Set();
+        }
+    }
+
+    [Fact]
+    public async Task A_watcher_stopped_while_it_starts_never_starts_watching()
+    {
+        AddPlan("slow");
+        using var release = new ManualResetEventSlim();
+        var read = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var watcher = new PlanWatcher(
+            new PlanWatcherOptions { StateDirectory = state.Root, PollInterval = TimeSpan.FromMilliseconds(50), StartBudget = TimeSpan.FromMilliseconds(500) },
+            catalog,
+            read: id => { read.Add(id); release.Wait(TimeSpan.FromSeconds(30)); return new PlanRead.Missing(); });
+        try
+        {
+            var starting = watcher.StartAsync();
+            await UntilAsync(() => read.Contains("slow"));
+            await watcher.DisposeAsync();
+            AddCopy("slow", "after");
+            await starting;
+            await Task.Delay(TimeSpan.FromMilliseconds(300)); // Several polls, were it watching.
+
+            Assert.DoesNotContain("after", read);
+        }
+        finally
+        {
+            release.Set();
+        }
     }
 
     [Fact]
@@ -500,6 +562,21 @@ public sealed class PlanWatcherTests : IDisposable
     private void AddPlan(string id)
     {
         state.AddFixture("good/plant-care-s3", id);
+        var plan = state.ReadPlan(id);
+        plan["id"] = id;
+        state.WritePlan(id, plan);
+    }
+
+    /// <summary>A copy of a plan under a new id, leaving the workflow copy a running watcher reads alone.</summary>
+    private void AddCopy(string from, string id)
+    {
+        var folder = Path.Combine(state.Root, "plans", id);
+        Directory.CreateDirectory(folder);
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(state.Root, "plans", from)))
+        {
+            File.Copy(file, Path.Combine(folder, Path.GetFileName(file)));
+        }
+
         var plan = state.ReadPlan(id);
         plan["id"] = id;
         state.WritePlan(id, plan);

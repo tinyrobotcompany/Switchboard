@@ -51,6 +51,7 @@ public sealed class PlanWatcher(
     private readonly PlanFolder folder = new(options.StateDirectory);
     private readonly Func<string, PlanRead> readPlan = read ?? new PlanFolder(options.StateDirectory).Read;
     private readonly Dictionary<string, Watched> plans = new(StringComparer.Ordinal);
+    private readonly HashSet<string> pastLimit = new(StringComparer.Ordinal); // Refused, reported once, not watched.
     private readonly Lock gate = new();
     private readonly CancellationTokenSource stopping = new();
     private Task? loop;
@@ -77,7 +78,15 @@ public sealed class PlanWatcher(
         }
 
         Scan(); // Marks the reads still running past their timeout.
-        loop = Task.Run(WatchAsync, CancellationToken.None);
+        lock (gate)
+        {
+            if (Volatile.Read(ref disposed) == 1)
+            {
+                return; // Stopped while starting: never watch.
+            }
+
+            loop = Task.Run(WatchAsync, CancellationToken.None);
+        }
     }
 
     /// <summary>Stops watching. Safe to call more than once, and from several threads at once. Never waits for a read.</summary>
@@ -89,9 +98,15 @@ public sealed class PlanWatcher(
         }
 
         await stopping.CancelAsync();
-        if (loop is not null)
+        Task? started;
+        lock (gate)
         {
-            await loop;
+            started = loop; // Read under the lock StartAsync starts it in, after disposed is set: never missed.
+        }
+
+        if (started is not null)
+        {
+            await started;
         }
 
         stopping.Dispose();
@@ -129,26 +144,34 @@ public sealed class PlanWatcher(
         var started = new List<Task>();
         lock (gate)
         {
+            if (Volatile.Read(ref disposed) == 1)
+            {
+                return started;
+            }
+
+            pastLimit.IntersectWith(ids);
             foreach (var gone in plans.Keys.Except(ids).ToList())
             {
                 plans.Remove(gone); // A read still running for it is ignored when it ends.
                 catalog.Gone(gone);
             }
 
-            // A bound on the plans, and so on the threads reads can hold: the folders past it are refused, never read.
+            // A bound on the plans watched: the folders past it (by id) are not watched, as if removed, so a read still
+            // running for one is ignored when it ends, and one back inside the limit is read afresh. Each is refused
+            // (its last good state kept, marked unreadable) and reported once.
             foreach (var id in ids.Skip(options.MaxPlans))
             {
-                if (!plans.TryGetValue(id, out var past))
+                plans.Remove(id);
+                catalog.Refused(id);
+                if (pastLimit.Add(id))
                 {
-                    plans[id] = past = new Watched();
+                    Report(id, "too many plans");
                 }
-
-                past.ReadStamp = null; // Read again once back inside the limit: its last read no longer shows.
-                Apply(id, new PlanRead.Refused("too many plans"));
             }
 
             foreach (var id in ids.Take(options.MaxPlans))
             {
+                pastLimit.Remove(id);
                 if (Check(id) is { } reading)
                 {
                     started.Add(reading);
@@ -283,20 +306,24 @@ public sealed class PlanWatcher(
                 }
 
                 plan.Reported = refused.Reason;
-                try
-                {
-                    onRefused?.Invoke(new PlanRefusal(id, refused.Reason));
-                }
-                catch (Exception)
-                {
-                    // Reporting a refusal is best effort: it must never stop the watcher.
-                }
-
+                Report(id, refused.Reason);
                 break;
             default:
                 plan.Reported = null;
                 catalog.Gone(id);
                 break;
+        }
+    }
+
+    private void Report(string id, string reason)
+    {
+        try
+        {
+            onRefused?.Invoke(new PlanRefusal(id, reason));
+        }
+        catch (Exception)
+        {
+            // Reporting a refusal is best effort: it must never stop the watcher.
         }
     }
 
