@@ -1,3 +1,4 @@
+import { withoutEndSlash } from '../_overview/folderCompletion'
 import { IdeaMaxLength, RepositoryNamePattern, type PlannerAgent, type StartPlanRequest } from './api'
 
 // What the start form checks before posting (PIX-01), so a plan the schema would refuse is never asked for.
@@ -44,7 +45,3 @@ export function checkStart(values: StartFormValues): { request: StartPlanRequest
   return { request: { idea, repository, agent: values.agent } }
 }
 
-/** A typed or completed folder may end in a slash; the folder itself is sent without it. */
-function withoutEndSlash(path: string): string {
-  return path.length > 1 ? path.replace(/\/+$/, '') : path
-}

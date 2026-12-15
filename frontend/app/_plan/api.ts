@@ -40,10 +40,15 @@ export interface WorkflowSummary {
   approvals: { id: string; step: string; what: string }[]
 }
 
-/** One plan in GET /api/plans: its state, and its workflow, or null when the workflow copy could not be read. */
+/**
+ * One plan in GET /api/plans: its state, and its workflow, or null when the workflow copy could not be read.
+ * `unreadable` says plan.json is now invalid, too large or refused by the schema: `plan` is then the last good state
+ * Switchboard read (plan-state.md). A plan never read successfully is not listed.
+ */
 export interface PlanEntry {
   plan: PlanState
   workflow: WorkflowSummary | null
+  unreadable?: boolean
 }
 
 /** GET /api/plans answers 200 with this. */
@@ -66,15 +71,19 @@ export const IdeaMaxLength = 4000
 /** A new repository's name as plan.json records it (plan-state.schema.json, `repository.name`). */
 export const RepositoryNamePattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 
-/** The plans, or null when they could not be read: an empty list then says nothing about which exist. */
-export async function readPlans(): Promise<PlanEntry[] | null> {
+/** Why the plans could not be read: the session was refused, or another failure with its status, if any. */
+export type ReadFailure = { kind: 'signedOut' } | { kind: 'failed'; status: number | null }
+
+/** The plans, or why they could not be read: an empty list then says nothing about which exist. */
+export async function readPlans(): Promise<{ plans: PlanEntry[] } | { failure: ReadFailure }> {
   try {
     const response = await fetch('/api/plans', { credentials: 'same-origin', cache: 'no-store' })
-    if (!response.ok) return null
+    if (response.status === 401) return { failure: { kind: 'signedOut' } }
+    if (!response.ok) return { failure: { kind: 'failed', status: response.status } }
     const body = (await response.json()) as Partial<PlansResponse> | null
-    return Array.isArray(body?.plans) ? body.plans : null
+    return Array.isArray(body?.plans) ? { plans: body.plans } : { failure: { kind: 'failed', status: null } }
   } catch {
-    return null
+    return { failure: { kind: 'failed', status: null } }
   }
 }
 

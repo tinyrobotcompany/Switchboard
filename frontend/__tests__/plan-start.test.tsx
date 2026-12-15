@@ -22,7 +22,7 @@ const posts = (fetchMock: ReturnType<typeof serve>) => fetchMock.mock.calls.filt
 const lists = (fetchMock: ReturnType<typeof serve>) => fetchMock.mock.calls.filter(([, init]) => (init?.method ?? 'GET') === 'GET')
 
 async function openForm() {
-  render(<PlanTabs sessions={<p>Session overview</p>} />)
+  render(<PlanTabs sessions={() => <p>Session overview</p>} />)
   fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
   await screen.findByText('example/switchboard')
   fireEvent.click(screen.getByRole('button', { name: 'New plan' }))
@@ -186,5 +186,20 @@ describe('starting a plan from the Plan tab (PIX-01)', () => {
 
     expect(screen.queryByRole('form', { name: 'Start a plan' })).toBeNull()
     expect(posts(fetchMock)).toHaveLength(0)
+  })
+
+  test('Start acts once even when the form is sent twice before Switchboard answers (PIX-09)', async () => {
+    let finish: (value: ReturnType<typeof answer>) => void = () => {}
+    const fetchMock = serve(() => new Promise((resolve) => { finish = resolve }))
+    const form = await openForm()
+    type(within(form).getByRole('textbox', { name: 'Your idea' }), 'A plant care app.')
+    type(within(form).getByRole('textbox', { name: 'Folder' }), '/Users/simon/Projects/Voxa')
+
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+
+    expect(posts(fetchMock)).toHaveLength(1)
+    finish(answer(201, existing))
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Start a plan' })).toBeNull())
   })
 })

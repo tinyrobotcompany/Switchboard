@@ -1,19 +1,26 @@
 'use client'
 
 import { useState } from 'react'
-import type { PlanEntry } from './api'
+import type { PlanEntry, ReadFailure } from './api'
 import { describeStep, stepTitle, summariseAll, type PlanSummary, type StepMark } from './progress'
 import { StartPlan } from './StartPlan'
 
 /**
  * The Plan tab's list of plans (PUI-01, WF-07, mockup screen 1) and the start form (PIX-01).
- * `plans` is null until the first answer; `failed` says the latest read did not work.
+ * `plans` is null until the first answer; `failure` says why the latest read did not work.
  */
-export function PlanList({ plans, failed, onChanged }: { plans: PlanEntry[] | null; failed: boolean; onChanged: () => void }) {
+export function PlanList({ plans, failure, recentProjects = [], onChanged }: {
+  plans: PlanEntry[] | null
+  /** Why the latest read failed, or null when it worked. */
+  failure: ReadFailure | null
+  /** Folders Simon worked in recently, from the session overview. */
+  recentProjects?: string[]
+  onChanged: () => void
+}) {
   const [starting, setStarting] = useState(false)
   const summaries = plans === null ? [] : summariseAll(plans)
   // Folders of the plans already listed, so the start form can offer them.
-  const folders = [...new Set((plans ?? []).flatMap((entry) => (entry.plan.repository.path ? [entry.plan.repository.path] : [])))]
+  const folders = [...new Set([...(plans ?? []).flatMap((entry) => (entry.plan.repository.path ? [entry.plan.repository.path] : [])), ...recentProjects])]
   const started = () => {
     setStarting(false)
     onChanged()
@@ -33,15 +40,15 @@ export function PlanList({ plans, failed, onChanged }: { plans: PlanEntry[] | nu
         )}
       </div>
 
-      {failed && (
+      {failure && (
         <p role="alert" className="m-0 rounded-xl border border-attn bg-attn-tint px-5 py-4 text-attn">
-          Could not read the plans. If Switchboard restarted, use the tab it opened.
+          {failureText(failure)}
         </p>
       )}
 
       {starting && <StartPlan folders={folders} onStarted={started} onCancel={() => setStarting(false)} />}
 
-      {plans === null && !failed && <p className="m-0 text-muted">Loading plans…</p>}
+      {plans === null && !failure && <p className="m-0 text-muted">Loading plans…</p>}
 
       {plans !== null && plans.length === 0 && !starting && (
         <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed border-line px-6 py-8">
@@ -64,6 +71,11 @@ export function PlanList({ plans, failed, onChanged }: { plans: PlanEntry[] | nu
   )
 }
 
+function failureText(failure: ReadFailure): string {
+  if (failure.kind === 'signedOut') return 'Could not read the plans. If Switchboard restarted, use the tab it opened.'
+  return failure.status === null ? 'Could not read the plans.' : `Could not read the plans (${failure.status}).`
+}
+
 function PlanCard({ plan }: { plan: PlanSummary }) {
   const waiting = plan.state.kind === 'waiting'
   return (
@@ -76,6 +88,7 @@ function PlanCard({ plan }: { plan: PlanSummary }) {
           {plan.repository.isNew && <span>new repository</span>}
           {plan.repository.path && <span className="truncate">{plan.repository.path}</span>}
         </p>
+        {plan.unreadable && <p className="m-0 mt-1 text-[13px] text-attn">This plan&apos;s file could not be read</p>}
       </div>
       <div className="min-w-0">
         <StepBar steps={plan.steps} waiting={waiting} />

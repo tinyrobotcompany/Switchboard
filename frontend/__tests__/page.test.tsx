@@ -324,6 +324,22 @@ describe('the overview page', () => {
     expect(within(details).queryByText(/\*\*/)).toBeNull()
   })
 
+  test('while another tab is shown the overview keeps its terminals connected but hidden, so none is refitted', () => {
+    const terminals = [{ id: 't1', agent: 'claudeCode' as const, projectDirectory: '/p/Weather_Station', startedAt: '2026-12-04T11:00:00Z', sessionId: 'w' }]
+    const view = (hidden: boolean) => <OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" terminals={terminals} opened={['t1']} selected="t1" hidden={hidden} />
+    const { rerender } = render(view(true))
+    expect(screen.getByTestId('terminal t1').dataset.visible).toBe('false')
+    rerender(view(false))
+    expect(screen.getByTestId('terminal t1').dataset.visible).toBe('true')
+  })
+
+  test('the overview reports how many sessions need Simon and the folders worked in, for the tabs above it', async () => {
+    const onSummary = vi.fn()
+    render(<OverviewView overview={buildOverview(sessions, now)} now={now} sessions={sessions} status="live" onSummary={onSummary} />)
+    // The folders are those New agent offers as recent projects: the sessions grouped by folder, then the terminals.
+    await waitFor(() => expect(onSummary).toHaveBeenLastCalledWith({ needsYou: 1, recentProjects: ['/p/Weather_Station'] }))
+  })
+
   test('a session running here has Terminal and Details, and its terminal stays connected on Details', () => {
     const terminals = [{ id: 't1', agent: 'claudeCode' as const, projectDirectory: '/p/Weather_Station', startedAt: '2026-12-04T11:00:00Z', sessionId: 'w' }]
     render(<OverviewView overview={buildOverview(sessions, now)} sessions={sessions} status="live" terminals={terminals} opened={['t1']} selected="t1" />)

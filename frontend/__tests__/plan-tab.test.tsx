@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import Page from '../app/page'
 import { PlanTabs } from '../app/_plan/PlanTabs'
 import type { PlanEntry, PlanState, WorkflowSummary } from '../app/_plan/api'
@@ -35,7 +35,7 @@ function serve(plans: PlanEntry[] | 'error') {
 }
 
 function show() {
-  render(<PlanTabs sessions={<p>Session overview</p>} />)
+  render(<PlanTabs sessions={() => <p>Session overview</p>} />)
 }
 
 async function openPlanTab() {
@@ -230,5 +230,61 @@ describe('the Plan tab', () => {
     await openPlanTab()
 
     expect((await screen.findByRole('alert')).textContent).toContain('Could not read the plans')
+  })
+
+  test('a plan whose file could not be read says so and keeps showing its last good state', async () => {
+    serve([{ ...a2, unreadable: true }])
+    show()
+    await openPlanTab()
+
+    const plan = card(a2.plan.idea)
+    expect(within(plan).getByText("This plan's file could not be read")).toBeDefined()
+  })
+
+  test('only a refused session says to use the tab Switchboard opened; any other failure gives its status', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer(404, {})))
+    show()
+    await openPlanTab()
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Could not read the plans (404)')
+    expect(alert.textContent).not.toContain('restarted')
+  })
+
+  test('a refused session says to use the tab Switchboard opened', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer(401, {})))
+    show()
+    await openPlanTab()
+    expect((await screen.findByRole('alert')).textContent).toContain('If Switchboard restarted, use the tab it opened')
+  })
+
+  test('plans are read again every 5 seconds, so the count stays current from Sessions (PUI-02)', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetchMock = serve([])
+      show()
+      await act(async () => {})
+      const reads = () => fetchMock.mock.calls.filter(([url]) => url === '/api/plans').length
+      expect(reads()).toBe(1)
+      await act(async () => { vi.advanceTimersByTime(5000) })
+      expect(reads()).toBe(2)
+      fetchMock.mockImplementation(async () => answer(200, { plans: [a2] }))
+      await act(async () => { vi.advanceTimersByTime(5000) })
+      expect(screen.getByRole('tab', { name: 'Plan, 1 needs you' })).toBeDefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('a failed read keeps the last good list on screen and says so', async () => {
+    const fetchMock = serve([a2])
+    show()
+    await openPlanTab()
+    await screen.findByText(a2.plan.idea)
+    fetchMock.mockImplementation(async () => answer(500, {}))
+    fireEvent.click(screen.getByRole('tab', { name: 'Sessions' }))
+    fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
+
+    await screen.findByRole('alert')
+    expect(screen.getByText(a2.plan.idea)).toBeDefined()
   })
 })

@@ -38,7 +38,17 @@ const statusText: Record<PageStatus, string> = {
 }
 
 /** The overview (PRD UI-01, UI-02), kept up to date from the session stream without reloading. */
-export default function SessionOverview() {
+/** What the tabs above the overview show of it: how many sessions need Simon, and the folders worked in recently. */
+export interface OverviewSummary {
+  needsYou: number
+  recentProjects: string[]
+}
+
+export default function SessionOverview({ hidden = false, onSummary }: {
+  /** Another tab is shown: terminals stay connected but are not fitted to a panel that is not laid out. */
+  hidden?: boolean
+  onSummary?: (summary: OverviewSummary) => void
+} = {}) {
   const [sessions, setSessions] = useState<Sessions>(new Map())
   const [status, setStatus] = useState<PageStatus>('connecting')
   const [now, setNow] = useState(() => new Date())
@@ -145,6 +155,8 @@ export default function SessionOverview() {
   const overview = useMemo(() => buildOverview([...sessions.values()], now), [sessions, now])
   return (
     <OverviewView
+      hidden={hidden}
+      onSummary={onSummary}
       overview={overview}
       now={now}
       sessions={[...sessions.values()]}
@@ -172,7 +184,7 @@ export default function SessionOverview() {
 export function OverviewView({
   overview, now = new Date(), sessions = [], status, terminals = [], onTerminalsChanged = () => {}, opened = [], selected = null, beside = null, details = null,
   onOpen = () => {}, onBeside, onCloseBeside = () => {}, onDetails = () => {}, onStarted = onOpen, onEnded = () => {}, olderRemaining = 0, loadingOlder = false,
-  onLoadOlder = () => {}, update = null,
+  onLoadOlder = () => {}, update = null, hidden = false, onSummary,
 }: {
   overview: OverviewData
   /** The time the overview was built for: a stopped agent counts as idle after an hour. */
@@ -203,10 +215,19 @@ export function OverviewView({
   onLoadOlder?: () => void
   /** A newer release to offer, or null. */
   update?: Update | null
+  /** Another tab is shown: its terminals stay connected, but none is fitted while the overview is not laid out. */
+  hidden?: boolean
+  /** Told how many sessions need Simon and which folders he worked in, whenever either changes. */
+  onSummary?: (summary: OverviewSummary) => void
 }) {
   // Folders Simon worked in recently: those of the sessions on screen, then those of the terminals.
   const recentProjects = [...new Set([...overview.groups.map((g) => g.path), ...terminals.map((t) => t.projectDirectory)])].filter(Boolean)
   const empty = overview.needsYou.length === 0 && overview.groups.length === 0
+  const needsYouCount = overview.needsYou.length
+  const recentKey = recentProjects.join('\n')
+  useEffect(() => {
+    onSummary?.({ needsYou: needsYouCount, recentProjects: recentKey === '' ? [] : recentKey.split('\n') })
+  }, [onSummary, needsYouCount, recentKey])
   const [seen, markSeen] = useSeen(terminals.flatMap((t) => (t.sessionId ? [t.sessionId] : [])))
   const sidebar = buildSidebar(overview, terminals, seen, now)
   // The tab title counts the agents waiting for Simon, and he is alerted as he chose (Simon, 2026-12-12).
@@ -410,7 +431,7 @@ export function OverviewView({
               <div className="min-h-0 flex-1" hidden={onDetailsTab}>
                 <TerminalView id={id} title={title} directory={terminals.find((t) => t.id === id)?.projectDirectory}
                   agent={terminals.find((t) => t.id === id)?.agent} needsYou={waiting.has(id)}
-                  visible={(id === selected || isBeside) && !onDetailsTab}
+                  visible={(id === selected || isBeside) && !onDetailsTab && !hidden}
                   onEnded={() => onEnded(id)} actions={(
                     <>
                       {!known && closeSplit}

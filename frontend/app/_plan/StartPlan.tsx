@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState, type FormEvent } from 'react'
+import { useFolderCompletion } from '../_overview/folderCompletion'
 import { startPlan } from './api'
 import { checkStart, type StartFormErrors, type StartFormValues } from './startForm'
 
@@ -17,6 +18,7 @@ export function StartPlan({ folders, onStarted, onCancel }: { folders: string[];
   const [starting, setStarting] = useState(false)
   const busy = useRef(false) // A second click before the first is answered starts nothing (PIX-09).
   const set = (change: Partial<StartFormValues>) => setValues((current) => ({ ...current, ...change }))
+  const completion = useFolderCompletion(values.folder, (folder) => set({ folder }))
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -69,14 +71,30 @@ export function StartPlan({ folders, onStarted, onCancel }: { folders: string[];
         {values.repository === 'existing' ? (
           <>
             <label htmlFor="plan-folder" className="sr-only">Folder</label>
-            <input id="plan-folder" name="folder" type="text" value={values.folder} onChange={(e) => set({ folder: e.target.value })}
+            <input id="plan-folder" name="folder" type="text" value={values.folder} onChange={(e) => {
+                set({ folder: e.target.value })
+                completion.reset()
+              }}
+              onKeyDown={completion.complete}
               aria-invalid={errors.folder ? true : undefined} aria-describedby={errors.folder ? 'plan-folder-error' : undefined}
               autoComplete="off" spellCheck={false} placeholder="/Users/you/Projects/…" className={`${field} font-mono text-[13px]`} />
             {errors.folder && <p id="plan-folder-error" className="m-0 text-[13px] text-attn">{errors.folder}</p>}
+            {completion.hint && <p role="status" className="m-0 text-[13px] text-muted">{completion.hint}</p>}
+            {completion.matches.length > 0 && (
+              <ul aria-label="Matching folders" className="m-0 flex max-h-48 list-none flex-col gap-0.5 overflow-y-auto rounded-lg border border-line p-1">
+                {completion.matches.map((path) => (
+                  <li key={path}>
+                    <button type="button" onClick={() => completion.choose(`${path}/`)} className="w-full rounded-md px-2 py-1 text-left font-mono text-xs text-text hover:bg-raised">
+                      {path}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             {folders.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {folders.map((path) => (
-                  <button key={path} type="button" onClick={() => set({ folder: path })}
+                  <button key={path} type="button" onClick={() => completion.choose(path)}
                     className={`rounded-md border px-2 py-1 font-mono text-xs ${values.folder === path ? 'border-accent text-accent' : 'border-line text-muted'}`}>
                     {path}
                   </button>
