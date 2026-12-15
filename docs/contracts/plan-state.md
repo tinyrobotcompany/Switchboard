@@ -56,6 +56,7 @@ Switchboard never writes `plan.json`. Each reply from Simon is one new file in `
 | `later` | an open question (not one already left for later) | `null` | `null` |
 | `notApplicable` | an open or "later" question | the reason, required | `null` |
 | `followUpsDone` | `S4`, while the plan waits for it | `null` | `null` |
+| `moreFollowUps` | `S4`, while the plan waits for `followUpsDone` | the question Simon wants asked, required | `null` |
 | `approve` | the approval the plan waits for | an optional note | `null` |
 | `requestChanges` | the approval the plan waits for | the comment, required | `null` |
 | `comment` | the approval the plan waits for | the comment, required | `null` (the whole output) or `{ "output", "id" }` (one part of an output that approval is for) |
@@ -77,6 +78,11 @@ the plan as it now stands, records it in `history` (or a `refused` entry with th
 had moved on), raises `revision`, writes `plan.json` (write a temporary file, then rename), and moves
 the reply to `replies/done/`. An answer typed in the planner's terminal is recorded the same way, with
 `source: "terminal"`.
+
+**More follow-up questions.** While the plan waits for `followUpsDone`, Simon can answer instead
+with `moreFollowUps` and the question he wants asked. It shares the file name `S4-r<revision>.json`
+with `followUpsDone`, so only one of the two is given for a revision. The planner records it
+(`moreFollowUps` in `history`), ends the wait, so S4 is `working` again, and asks the question.
 
 **Telling the planner.** After writing a reply that acts, Switchboard sends the planner's own
 Switchboard-owned session the fixed line `Simon replied in the Plan tab. Read the plan state file.`,

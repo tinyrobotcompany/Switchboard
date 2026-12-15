@@ -7,6 +7,7 @@
     { "$ref": "#/$defs/later" },
     { "$ref": "#/$defs/notApplicable" },
     { "$ref": "#/$defs/followUpsDone" },
+    { "$ref": "#/$defs/moreFollowUps" },
     { "$ref": "#/$defs/approve" },
     { "$ref": "#/$defs/requestChanges" },
     { "$ref": "#/$defs/comment" }
@@ -45,6 +46,12 @@
       "required": ["schemaVersion", "planId", "revision", "at", "source", "kind", "target", "text", "part"],
       "properties": { "schemaVersion": { "$ref": "#/$defs/schemaVersion" }, "planId": { "$ref": "#/$defs/planId" }, "revision": { "$ref": "#/$defs/revision" }, "at": { "$ref": "#/$defs/at" }, "source": { "$ref": "#/$defs/source" },
         "kind": { "const": "followUpsDone" }, "target": { "const": "S4" }, "text": { "$ref": "#/$defs/noText" }, "part": { "$ref": "#/$defs/noPart" } }
+    },
+    "moreFollowUps": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schemaVersion", "planId", "revision", "at", "source", "kind", "target", "text", "part"],
+      "properties": { "schemaVersion": { "$ref": "#/$defs/schemaVersion" }, "planId": { "$ref": "#/$defs/planId" }, "revision": { "$ref": "#/$defs/revision" }, "at": { "$ref": "#/$defs/at" }, "source": { "$ref": "#/$defs/source" },
+        "kind": { "const": "moreFollowUps" }, "target": { "const": "S4" }, "text": { "$ref": "#/$defs/text" }, "part": { "$ref": "#/$defs/noPart" } }
     },
     "approve": {
       "type": "object", "additionalProperties": false,

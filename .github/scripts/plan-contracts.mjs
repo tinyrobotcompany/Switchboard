@@ -3,7 +3,7 @@
 // function returns a list of problems, empty when the file is sound.
 export const LIMITS = { planFile: 1024 * 1024, outputFile: 1024 * 1024, boardFile: 4 * 1024 * 1024, replyFile: 16 * 1024 };
 
-const ONCE = new Set(['answer', 'later', 'notApplicable', 'followUpsDone', 'approve', 'requestChanges']);
+const ONCE = new Set(['answer', 'later', 'notApplicable', 'followUpsDone', 'moreFollowUps', 'approve', 'requestChanges']);
 const twice = (ids) => ids.filter((id, i) => ids.indexOf(id) !== i);
 
 /** The file that holds a workflow version, under <state>/plans/ (ADR-0014). */
@@ -77,7 +77,7 @@ export function replyProblems(reply, plan) {
     if (waiting?.kind !== 'answers' || waiting.step !== question.step) return [`the plan is not waiting for an answer to ${reply.target}`];
     return [];
   }
-  if (reply.kind === 'followUpsDone') return waiting?.kind === 'followUpsDone' && reply.target === waiting.step ? [] : ['the plan is not waiting for the follow-up questions to end'];
+  if (reply.kind === 'followUpsDone' || reply.kind === 'moreFollowUps') return waiting?.kind === 'followUpsDone' && reply.target === waiting.step ? [] : ['the plan is not waiting for the follow-up questions to end'];
   if (waiting?.kind !== 'approval' || waiting.approval !== reply.target) return [`the plan is not waiting for ${reply.target}`];
   if (reply.part) {
     const output = plan.outputs.find((o) => o.id === reply.part.output);
