@@ -82,7 +82,10 @@ public sealed class SessionEventStream(SessionCatalog catalog, PlanCatalog plans
         await response.Body.FlushAsync(stopping);
     }
 
-    /// <summary>Writes the plans changed after <paramref name="since"/>; on a connection's first pass (0), only the listed ones.</summary>
+    /// <summary>
+    /// Writes the plans changed after <paramref name="since"/>. A connection's first pass (0) sends every plan and every
+    /// plan known to be gone, so a page that reconnects drops the plans removed while it was away.
+    /// </summary>
     private async Task<long> WritePlansAsync(HttpResponse response, long since, CancellationToken stopping)
     {
         var changes = plans.ChangesSince(since);
@@ -92,7 +95,7 @@ public sealed class SessionEventStream(SessionCatalog catalog, PlanCatalog plans
             {
                 await WriteWithoutIdAsync(response, "plan", PlanView.Of(entry), stopping);
             }
-            else if (since > 0)
+            else
             {
                 await WriteWithoutIdAsync(response, "planRemoved", new { id = change.Id }, stopping);
             }

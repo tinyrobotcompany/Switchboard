@@ -104,4 +104,41 @@ public sealed class PlanEventTests : IDisposable
         Assert.Equal("switchboard-plan", (string)JsonNode.Parse(plan.Data)!["plan"]!["id"]!);
         Assert.True(await again.StaysQuietAsync(TimeSpan.FromMilliseconds(500)));
     }
+
+    [Fact]
+    public async Task A_plan_removed_while_the_page_was_away_is_announced_when_it_reconnects()
+    {
+        var gone = state.AddFixture("good/plant-care-s3");
+        state.AddFixture("good/switchboard-build");
+        using var client = factory.CreateLocalClient();
+        var secret = await factory.SignInAsync(client);
+        string lastId;
+        await using (var stream = await EventStreamClient.ConnectAsync(client, secret))
+        {
+            lastId = (await stream.NextAsync()).Id;
+        }
+
+        Directory.Delete(Path.Combine(state.Plans, gone), recursive: true);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (await ListsAsync(gone))
+        {
+            await Task.Delay(50, limit.Token);
+        }
+
+        async Task<bool> ListsAsync(string id)
+        {
+            using var response = await client.SendAsync(SwitchboardFactory.WithCookie(new HttpRequestMessage(HttpMethod.Get, "/api/plans"), secret), limit.Token);
+            return (await response.EnsureSuccessStatusCode().Content.ReadAsStringAsync(limit.Token)).Contains(id, StringComparison.Ordinal);
+        }
+
+        await using var again = await EventStreamClient.ConnectAsync(client, secret, lastId);
+        var events = new List<(string Type, string Data)>();
+        for (var i = 0; i < 2; i++)
+        {
+            var next = await again.NextAsync();
+            events.Add((next.Type, next.Data));
+        }
+
+        Assert.Contains(events, e => e.Type == "planRemoved" && e.Data.Contains(gone, StringComparison.Ordinal));
+    }
 }

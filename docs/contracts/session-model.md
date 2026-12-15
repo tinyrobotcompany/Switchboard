@@ -83,10 +83,10 @@ changed.
 | `snapshot` | JSON array of every session (the shape above) | First message of a new connection |
 | `session` | JSON object of one changed session, in its latest state | After each change |
 | `plan` | JSON object of one plan entry, as `GET /api/plans` lists it (#168) | Each listed plan once after the `snapshot` or a resume, then after each change |
-| `planRemoved` | `{ "id": "<plan id>" }` | When a listed plan's folder is gone |
+| `planRemoved` | `{ "id": "<plan id>" }` | Each plan known to be gone once after the `snapshot` or a resume, then when a listed plan's folder goes |
 
 - **Ids** are `<start>:<version>` on `snapshot` and `session` only. `plan` and `planRemoved` carry no id, so
-  `Last-Event-ID` keeps resuming sessions; after a reconnect every plan is sent again.
+  `Last-Event-ID` keeps resuming sessions; after a reconnect every plan, and every plan removed meanwhile, is sent again.
 - Session ids are `<start>:<version>`. `<start>` is new at each server start; `<version>` counts every change
   in the catalog, and each session keeps the version of its last change.
 - **Resume:** `EventSource` reconnects with `Last-Event-ID`. When its `<start>` matches and its version is not

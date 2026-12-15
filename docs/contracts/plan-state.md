@@ -54,7 +54,8 @@ refused by the schema or the rules is not used: a plan read well before keeps it
 `unreadable`; one never read well is not listed. Secrets in every string are hidden, except identifiers the schema
 limits to a pattern (`id`, `step`, `approval`, `target`, `file`, `terminal`, `workflow.name`).
 
-Both endpoints need the session cookie, Switchboard's Host and, where sent, its Origin (ADR-0004):
+Both endpoints need the session cookie and Switchboard's Host. Like every `GET`, they do not check Origin, which
+ADR-0004 rule 4 requires only of state-changing requests; no CORS headers are sent, so another site cannot read them:
 
 | Request | Answer |
 |---|---|
