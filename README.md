@@ -154,8 +154,10 @@ for your next message; a dot marks a reply you have not opened yet), Background 
 never given a first message). Opening an agent marks its reply as read, in this browser only. Its Shells tab lists each background command with a Stop button and confirmation. Stopping a shell keeps its agent open. A stop requires an empty terminal prompt and no pending question or foreground work; unsupported screens show an error. The shell stays listed until Claude confirms it ended. Questions and approvals always take priority over background work (ADR-0015). Each one shows its terminal
 live beside the sidebar, where you can type into it, with a Details tab, and it stays connected while you look at
 another. A Claude Code agent also has a Sub-agents tab: each sub-agent of the Agent tool and each agent of a workflow
-run, grouped by run with its workflow name and phase, says whether it needs you, works (with the tool it runs), is idle
-(silent for over 10 minutes without finishing) or is done, with its type, model and tokens. Details shows the same list
+run is summarised by workflow, with counts for working, idle, waiting and completed agents. Questions stay visible at the top,
+with an Open parent terminal action for sessions running here. Expand a workflow to inspect activity, phase, model and tokens;
+completed agents stay collapsed under Completed. View reports opens only that agent’s captured reports, and missing reports
+are labelled explicitly. Sessions running elsewhere explain where to respond. Details shows the same view
 for sessions running elsewhere. Details also shows the agents' return-format reports as cards, newest first and open, older ones folded: each named after its `AGENT:`, with who wrote it, when and (for a sub-agent) its tokens, and every field word for word; a report missing fields says which. Sessions running elsewhere, and those quiet for over a day under Earlier, are on the overview: their
 "Details" offer "Continue in terminal" to resume them in a terminal here. "New agent" starts Claude Code or Codex in a
 folder inside your home folder and shows its terminal; Tab completes the folder as in a shell. Drag any file (an image, a `.md`, a PDF…) onto an agent's terminal to give it to the agent, as in a native terminal: Switchboard keeps a copy under its own name in `~/.switchboard/drops` for a day (owner-only, at most 20 MB) and types its path. "Appearance", in a

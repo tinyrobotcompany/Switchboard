@@ -464,7 +464,7 @@ export function OverviewView({
               </div>
               {shownTab === 'details' && known && (
                 <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-6">
-                  <SessionDetails key={known.session.id} session={known.session} card={known.card} runningHere terminalId={id} now={now} />
+                  <SessionDetails key={known.session.id} session={known.session} card={known.card} runningHere terminalId={id} now={now} onOpenTerminal={() => setPaneTab(null)} />
                 </div>
               )}
               {shownTab === 'shells' && known && (
@@ -474,7 +474,7 @@ export function OverviewView({
               )}
               {shownTab === 'agents' && known && (
                 <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-6">
-                  <SubAgents agents={known.session.agents} now={now} />
+                  <SubAgents key={known.session.id} agents={known.session.agents} reports={known.session.reports} now={now} onOpenTerminal={() => setPaneTab(null)} />
                 </div>
               )}
             </div>

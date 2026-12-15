@@ -70,7 +70,7 @@ IDs are referenced by backlog issues and tests.
 |---|---|
 | UI-01 | Overview: one card per AiC session, grouped by project, with state, agent kind, branch, current activity, last message, tokens and the age of the last activity. |
 | UI-02 | Sessions that need Simon are visually highlighted and sorted first. |
-| UI-03 | Session detail: the sub-agent tree (workflow agents with description, model, branch or worktree, tokens, finished) and a readable live transcript (messages, tool calls, results). |
+| UI-03 | Session detail: attention items first with a parent-terminal action where available; expandable workflow summaries; completed agents collapsed with access to their captured reports. Agent details include description, model, branch or worktree, tokens, phase and finished status. A readable live transcript shows messages, tool calls and results. |
 | UI-04 | Return-format reports are shown as structured report cards, word for word. |
 | UI-05 | Light and dark mode, keyboard navigation, and readable at laptop and large-monitor sizes. |
 
