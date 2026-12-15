@@ -399,9 +399,11 @@ describe('the overview page', () => {
     const sub = {
       id: 'a1', description: 'review:0', agentType: 'workflow-subagent', model: 'claude-opus-5-5', workflowRunId: 'wf_1',
       workflowPhase: 'Review', workflowName: 'skill-audit', startedAt: now.toISOString(), lastActivityAt: now.toISOString(), tokens,
-      currentTool: { name: 'Read', summary: 'SKILL.md' }, lastMessage: null, attention: null, finished: false,
+      currentTool: { name: 'Read', summary: 'SKILL.md' }, lastMessage: null, attention: { kind: 'questionToSimon' as const, detail: 'Proceed with review?' }, finished: false,
     }
-    const withAgents = sessions.map((x) => x.id === 'w' ? { ...x, agents: [sub, { ...sub, id: 'a2', description: 'judge:0', finished: true }] } : x)
+    const withAgents = sessions.map((x) => x.id === 'w' ? { ...x, agents: [sub, { ...sub, id: 'a2', description: 'judge:0', finished: true }], reports: [
+      { agentId: 'a1', timestamp: null, partial: false, fields: [{ name: 'AGENT', value: 'Review result' }] },
+    ] } : x)
     const terminals = [
       { id: 't1', agent: 'claudeCode' as const, projectDirectory: '/p/Weather_Station', startedAt: '2026-12-04T11:00:00Z', sessionId: 'w' },
       { id: 't2', agent: 'codex' as const, projectDirectory: '/p/Voxa', startedAt: '2026-12-04T11:00:00Z', sessionId: 'v' },
@@ -415,8 +417,12 @@ describe('the overview page', () => {
 
     expect(screen.getByTestId('terminal t1').dataset.visible).toBe('false') // Hidden, still connected.
     const run = screen.getByRole('region', { name: 'Workflow skill-audit' })
-    expect(within(run).getByText('Read: SKILL.md')).toBeDefined()
+    expect(within(run).getByText(/1 needs you · 1 completed/)).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'View reports for review:0' }))
+    expect(screen.getByText('Review result')).toBeDefined()
     expect(screen.getByRole('tab', { name: 'Sub-agents (2)' }).getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Open parent terminal' }))
+    expect(screen.getByTestId('terminal t1').dataset.visible).toBe('true')
 
     const [details] = screen.getAllByRole('tab', { name: 'Details' }) // The main pane's, before the one beside.
     fireEvent.click(details)

@@ -6,4 +6,7 @@
     <!-- The plan state contract (docs/contracts/plan-state.md) is the schema Switchboard checks each plan.json against. -->
     <EmbeddedResource Include="../../docs/contracts/plan-state.schema.json" LogicalName="plan-state.schema.json" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Switchboard.Infrastructure.Tests" />
+  </ItemGroup>
 </Project>
