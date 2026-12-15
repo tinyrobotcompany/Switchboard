@@ -25,6 +25,8 @@ public static partial class PlanStart
 
     private const int MaxBodyBytes = 32 * 1024; // An idea of 4,000 characters of up to 4 bytes each, and the rest.
     private const int NameMaxLength = 200; // plan-state.schema.json, repository.name.maxLength
+    private const int PathMaxLength = 1024; // plan-state.schema.json, repository.path.maxLength
+    private const string TooLong = "Choose a folder with a shorter path: at most 1,024 characters.";
     private const int StartColumns = 120;
     private const int StartRows = 40;
     private const string Unreadable = "Switchboard could not read the request. Reload the page and try again.";
@@ -166,7 +168,8 @@ public static partial class PlanStart
                 : (new StartRequest(idea, folder, null, false, agent.Value, Path.GetFileName(Path.TrimEndingDirectorySeparator(folder))), null);
         }
 
-        if (name is null || name.Length > NameMaxLength || !RepositoryName().IsMatch(name))
+        // Each part names a folder too, so neither may be . or .. (#170 review).
+        if (name is null || name.Length > NameMaxLength || !RepositoryName().IsMatch(name) || name.Split('/').Any(part => part is "." or ".."))
         {
             return (null, Error(StatusCodes.Status400BadRequest, "Name the new repository as owner/name, for example tinyrobotcompany/plant-care."));
         }
@@ -175,6 +178,11 @@ public static partial class PlanStart
         var parent = path is null || !Path.IsPathFullyQualified(path) || leaf is "" or "." or ".."
             ? null
             : ProjectFolder.InsideHome(home, Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path))!);
+        if (parent is not null && Path.Combine(parent, leaf).Length > PathMaxLength)
+        {
+            return (null, Error(StatusCodes.Status400BadRequest, TooLong));
+        }
+
         return parent is null
             ? (null, Error(StatusCodes.Status400BadRequest, NoParent))
             : (new StartRequest(idea, Path.Combine(parent, leaf), name, true, agent.Value, name[(name.IndexOf('/', StringComparison.Ordinal) + 1)..]), null);
