@@ -394,7 +394,7 @@ describe('the overview page', () => {
     expect(screen.getByTestId('terminal t1').dataset.visible).toBe('true')
   })
 
-  test('a Claude Code session running here has a Sub-agents tab with what each one does (issue #30)', () => {
+  test('an active agent graph is inspectable beside the live terminal without a Sub-agents tab', () => {
     const tokens = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, reasoning: 0, total: 5000 }
     const sub = {
       id: 'a1', description: 'review:0', agentType: 'workflow-subagent', model: 'claude-opus-5-5', workflowRunId: 'wf_1',
@@ -413,21 +413,19 @@ describe('the overview page', () => {
     const codexPane = screen.getByRole('region', { name: 'Codex · Voxa, beside' })
     expect(within(codexPane).queryByRole('tab', { name: /Sub-agents/ })).toBeNull() // Codex has none to show.
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Sub-agents (2)' }))
-
-    expect(screen.getByTestId('terminal t1').dataset.visible).toBe('false') // Hidden, still connected.
-    const run = screen.getByRole('region', { name: 'Workflow skill-audit' })
-    expect(within(run).getByText(/1 needs you · 1 completed/)).toBeDefined()
-    fireEvent.click(screen.getByRole('button', { name: 'View reports for review:0' }))
-    expect(screen.getByText('Review result')).toBeDefined()
-    expect(screen.getByRole('tab', { name: 'Sub-agents (2)' }).getAttribute('aria-selected')).toBe('true')
-    fireEvent.click(screen.getByRole('button', { name: 'Open parent terminal' }))
+    expect(screen.queryByRole('tab', { name: /Sub-agents/ })).toBeNull()
+    const graph = screen.getByRole('region', { name: 'Active agent graph' })
+    expect(within(graph).getByText('1 active agent')).toBeDefined()
+    fireEvent.click(within(graph).getByRole('button', { name: 'Inspect review:0' }))
     expect(screen.getByTestId('terminal t1').dataset.visible).toBe('true')
+    expect(within(graph).getByText('Read: SKILL.md')).toBeDefined()
+    fireEvent.click(within(graph).getByText('Captured reports (1)'))
+    expect(within(graph).getByText('Review result')).toBeDefined()
 
     const [details] = screen.getAllByRole('tab', { name: 'Details' }) // The main pane's, before the one beside.
     fireEvent.click(details)
     expect(details.getAttribute('aria-selected')).toBe('true')
-    expect(within(screen.getByRole('region', { name: 'Weather_Station' })).getByRole('region', { name: 'Workflow skill-audit' })).toBeDefined()
+    expect(within(screen.getByRole('region', { name: 'Weather_Station' })).getByRole('region', { name: 'Active agent graph' })).toBeDefined()
     fireEvent.click(screen.getAllByRole('tab', { name: 'Terminal' })[0])
     expect(screen.getByTestId('terminal t1').dataset.visible).toBe('true')
   })
