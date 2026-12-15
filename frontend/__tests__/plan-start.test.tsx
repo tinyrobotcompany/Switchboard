@@ -203,4 +203,15 @@ describe('starting a plan from the Plan tab (PIX-01)', () => {
     finish(answer(201, existing))
     await waitFor(() => expect(screen.queryByRole('form', { name: 'Start a plan' })).toBeNull())
   })
+
+  test('a plan started with an answer that has no body still counts as started, so it is not started twice', async () => {
+    serve(() => ({ ok: true, status: 201, json: () => Promise.reject(new SyntaxError('Unexpected end of JSON input')) }))
+    const form = await openForm()
+    type(within(form).getByRole('textbox', { name: 'Your idea' }), 'A plant care app.')
+    type(within(form).getByRole('textbox', { name: 'Folder' }), '/Users/simon/Projects/Voxa')
+
+    fireEvent.click(within(form).getByRole('button', { name: 'Start' }))
+
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Start a plan' })).toBeNull())
+  })
 })

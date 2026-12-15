@@ -58,7 +58,7 @@ export interface PlansResponse {
 
 /**
  * POST /api/plans (PIX-01): the idea, and either an existing folder (`path`, `isNew: false`) or a new repository's
- * `owner/name` (`isNew: true`). It answers 201 with the new plan's PlanEntry, or an error status with `{ error }`.
+ * `owner/name` (`isNew: true`). Any 2xx answer means it started; an error status carries `{ error }`.
  */
 export interface StartPlanRequest {
   idea: string
@@ -74,32 +74,43 @@ export const RepositoryNamePattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 /** Why the plans could not be read: the session was refused, or another failure with its status, if any. */
 export type ReadFailure = { kind: 'notSignedIn' } | { kind: 'signedOut' } | { kind: 'failed'; status: number | null }
 
+/** A read not answered by then is given up, so the refresh that waits for it goes on. */
+const ReadTimeoutMs = 10_000
+
 /** The plans, or why they could not be read: an empty list then says nothing about which exist. */
 export async function readPlans(): Promise<{ plans: PlanEntry[] } | { failure: ReadFailure }> {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), ReadTimeoutMs)
   try {
-    const response = await fetch('/api/plans', { credentials: 'same-origin', cache: 'no-store' })
+    const response = await fetch('/api/plans', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
     if (response.status === 401) return { failure: { kind: 'signedOut' } }
     if (!response.ok) return { failure: { kind: 'failed', status: response.status } }
     const body = (await response.json()) as Partial<PlansResponse> | null
     return Array.isArray(body?.plans) ? { plans: body.plans } : { failure: { kind: 'failed', status: null } }
   } catch {
-    return { failure: { kind: 'failed', status: null } }
+    return { failure: { kind: 'failed', status: null } } // Not reachable, too slow, or not JSON.
+  } finally {
+    clearTimeout(timeout)
   }
 }
 
-/** Starts a plan: its entry, or why Switchboard did not start it. */
-export async function startPlan(request: StartPlanRequest): Promise<{ plan: PlanEntry } | { error: string }> {
+/**
+ * Starts a plan, or says why Switchboard did not. Any 2xx answer means it started, whatever its body: the list shows
+ * the new plan on its next read, and a misread body must never invite a second start.
+ */
+export async function startPlan(request: StartPlanRequest): Promise<{ started: true } | { error: string }> {
+  let response: Response
   try {
-    const response = await fetch('/api/plans', {
+    response = await fetch('/api/plans', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(request),
       credentials: 'same-origin',
     })
-    return response.ok ? { plan: (await response.json()) as PlanEntry } : { error: await reason(response) }
   } catch {
     return { error: 'Could not reach Switchboard.' }
   }
+  return response.ok ? { started: true } : { error: await reason(response) }
 }
 
 /** The reason in Switchboard's error answer, or the status when it gave none. */

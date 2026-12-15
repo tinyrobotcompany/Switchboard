@@ -353,4 +353,19 @@ describe('the Plan tab', () => {
     const plan = card(a2.plan.idea)
     expect(within(plan).queryByText('Approval A2')).toBeNull()
   })
+
+  test('a read the server never answers is given up after a while, and the refresh goes on', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetchMock = vi.fn((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+      }))
+      vi.stubGlobal('fetch', fetchMock)
+      show()
+      await act(async () => { await vi.advanceTimersByTimeAsync(20_000) })
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
