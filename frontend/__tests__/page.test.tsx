@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import Page from '../app/page'
 import { OverviewView } from '../app/_overview/SessionOverview'
 import { forgetAppearance } from '../app/_terminal/appearance'
+import { forgetAlertSettings } from '../app/_overview/alerts'
 import { buildOverview } from '../app/_overview/overview'
 import type { SessionSnapshot } from '../app/_overview/types'
 
@@ -333,11 +334,49 @@ describe('the overview page', () => {
     expect(screen.getByTestId('terminal t1').dataset.visible).toBe('true')
   })
 
-  test('the overview reports how many sessions need Simon and the folders worked in, for the tabs above it', async () => {
+  test('the overview reports, for the tabs above it, the agents needing Simon as the window title counts them, and the folders worked in', async () => {
     const onSummary = vi.fn()
-    render(<OverviewView overview={buildOverview(sessions, now)} now={now} sessions={sessions} status="live" onSummary={onSummary} />)
+    // Voxa waits for Simon but runs elsewhere: the title and the sidebar count only Switchboard's own terminals.
+    const { rerender } = render(<OverviewView overview={buildOverview(sessions, now)} now={now} sessions={sessions} status="live" onSummary={onSummary} />)
     // The folders are those New agent offers as recent projects: the sessions grouped by folder, then the terminals.
-    await waitFor(() => expect(onSummary).toHaveBeenLastCalledWith({ needsYou: 1, recentProjects: ['/p/Weather_Station'] }))
+    await waitFor(() => expect(onSummary).toHaveBeenLastCalledWith({ needsYou: 0, recentProjects: ['/p/Weather_Station'] }))
+
+    const terminals = [{ id: 't2', agent: 'codex' as const, projectDirectory: '/p/Voxa', startedAt: '2026-12-04T11:00:00Z', sessionId: 'v' }]
+    rerender(<OverviewView overview={buildOverview(sessions, now)} now={now} sessions={sessions} status="live" terminals={terminals} onSummary={onSummary} />)
+    await waitFor(() => expect(onSummary).toHaveBeenLastCalledWith({ needsYou: 1, recentProjects: ['/p/Weather_Station', '/p/Voxa'] }))
+  })
+
+  test('a reply that arrives while the overview is hidden behind another tab stays unread', () => {
+    localStorage.removeItem('switchboard.seen')
+    const terminals = [{ id: 't1', agent: 'claudeCode' as const, projectDirectory: '/p/Weather_Station', startedAt: '2026-12-04T11:00:00Z', sessionId: 'w' }]
+    render(<OverviewView overview={buildOverview(sessions, now)} now={now} sessions={sessions} status="live" terminals={terminals} opened={['t1']} selected="t1" hidden />)
+    expect(JSON.parse(localStorage.getItem('switchboard.seen') ?? '{}')).toEqual({})
+  })
+
+  test('opening a terminal from a notification while the overview is hidden asks the tabs to show it', () => {
+    localStorage.setItem('switchboard.alerts', JSON.stringify({ notify: true, sound: false }))
+    forgetAlertSettings() // The settings are read once per page; read them again.
+    const shown: { onclick: (() => void) | null }[] = []
+    vi.stubGlobal('Notification', class {
+      static permission = 'granted'
+      onclick: (() => void) | null = null
+      constructor() { shown.push(this) }
+      close() {}
+    })
+    const onShow = vi.fn()
+    const onOpen = vi.fn()
+    const terminals = [{ id: 't2', agent: 'codex' as const, projectDirectory: '/p/Voxa', startedAt: '2026-12-04T11:00:00Z', sessionId: 'v' }]
+    const calm = sessions.map((s) => ({ ...s, needsAttention: false, attention: null }))
+    const view = (list: SessionSnapshot[]) => <OverviewView overview={buildOverview(list, now)} now={now} sessions={list} status="live" terminals={terminals} hidden onShow={onShow} onOpen={onOpen} />
+    const { rerender } = render(view(calm))
+    rerender(view(sessions))
+
+    shown[0].onclick?.()
+
+    expect(onShow).toHaveBeenCalled()
+    expect(onOpen).toHaveBeenCalledWith('t2')
+    localStorage.removeItem('switchboard.alerts')
+    forgetAlertSettings()
   })
 
   test('a session running here has Terminal and Details, and its terminal stays connected on Details', () => {

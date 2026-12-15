@@ -60,4 +60,28 @@ describe('the Sessions tab beside Plan', () => {
     await act(async () => { fireEvent.keyDown(folder, { key: 'Tab' }) })
     await waitFor(() => expect(folder.value).toBe('/Users/simon/Projects/Switchboard/'))
   })
+
+  test('a terminal opened from a notification while Plan is shown brings Sessions back', async () => {
+    serve()
+    render(<PlanTabs sessions={(view) => <button type="button" onClick={view.onShow}>Open from notification</button>} />)
+    fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
+    await screen.findByRole('heading', { name: 'Plans' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open from notification', hidden: true }))
+
+    expect(screen.getByRole('tab', { name: 'Sessions' }).getAttribute('aria-selected')).toBe('true')
+  })
+
+  test('a half-typed start form is still there after a look at Sessions', async () => {
+    serve()
+    render(<PlanTabs sessions={(view) => <FakeOverview view={view} needsYou={0} />} />)
+    fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Start a plan' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your idea' }), { target: { value: 'A long idea' } })
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Sessions' }))
+    fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
+
+    expect((screen.getByRole('textbox', { name: 'Your idea' }) as HTMLTextAreaElement).value).toBe('A long idea')
+  })
 })

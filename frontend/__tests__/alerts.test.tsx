@@ -67,8 +67,8 @@ describe('useAttentionAlerts', () => {
   function alerts(initial: SidebarItem[], selected: string | null = null) {
     const notify = vi.fn()
     const onOpen = vi.fn()
-    const hook = renderHook(({ items, chosen }) => useAttentionAlerts({ items, selected: chosen, onOpen, notify }), {
-      initialProps: { items: initial, chosen: selected },
+    const hook = renderHook(({ items, chosen, shown = true }: { items: SidebarItem[]; chosen: string | null; shown?: boolean }) => useAttentionAlerts({ items, selected: chosen, shown, onOpen, notify }), {
+      initialProps: { items: initial, chosen: selected } as { items: SidebarItem[]; chosen: string | null; shown?: boolean },
     })
     return { notify, onOpen, ...hook }
   }
@@ -131,6 +131,27 @@ describe('useAttentionAlerts', () => {
 
     expect(notify).not.toHaveBeenCalled()
     expect(chimes.played).toBe(0)
+  })
+
+  test('the terminal selected behind another Switchboard tab is not looked at, so it alerts', () => {
+    localStorage.setItem('switchboard.alerts', JSON.stringify({ notify: true, sound: false }))
+    const { notify, rerender } = alerts([], 'a')
+    rerender({ items: [], chosen: 'a', shown: false })
+
+    rerender({ items: [item('a')], chosen: 'a', shown: false })
+
+    expect(notify).toHaveBeenCalledTimes(1)
+  })
+
+  test('a question held back while Simon looked at it alerts once he switches to another Switchboard tab', () => {
+    localStorage.setItem('switchboard.alerts', JSON.stringify({ notify: true, sound: false }))
+    const { notify, rerender } = alerts([], 'a')
+    rerender({ items: [item('a')], chosen: 'a' })
+    expect(notify).not.toHaveBeenCalled()
+
+    rerender({ items: [item('a')], chosen: 'a', shown: false })
+
+    expect(notify).toHaveBeenCalledTimes(1)
   })
 
   test('but does once he has left the tab, even on that terminal', () => {

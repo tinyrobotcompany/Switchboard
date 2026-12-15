@@ -17,6 +17,8 @@ export interface SessionsView {
   /** The Plan tab is shown: the sessions stay mounted, but their terminals must not be fitted to a hidden panel. */
   hidden: boolean
   onSummary: (summary: OverviewSummary) => void
+  /** Shows the Sessions tab: a notification opened one of its terminals. */
+  onShow: () => void
 }
 
 /**
@@ -33,7 +35,7 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
     if (next === 'plan') refresh() // Fresh on arrival, whatever the poll.
   }
   const hidden = tab !== 'sessions'
-  const view = useMemo<SessionsView>(() => ({ hidden, onSummary: setSummary }), [hidden])
+  const view = useMemo<SessionsView>(() => ({ hidden, onSummary: setSummary, onShow: () => setTab('sessions') }), [hidden])
 
   return (
     <div className="flex h-dvh flex-col">
@@ -46,11 +48,10 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
       <div role="tabpanel" id="tabpanel-sessions" aria-labelledby="tab-sessions" hidden={hidden} className="min-h-0 flex-1 [&>div]:h-full">
         {sessions(view)}
       </div>
-      {tab === 'plan' && (
-        <div role="tabpanel" id="tabpanel-plan" aria-labelledby="tab-plan" className="relative min-h-0 flex-1 overflow-y-auto">
-          <PlanList plans={plans} failure={failure} recentProjects={summary.recentProjects} onChanged={refresh} />
-        </div>
-      )}
+      {/* Kept mounted too, so a half-typed start form survives a look at Sessions. */}
+      <div role="tabpanel" id="tabpanel-plan" aria-labelledby="tab-plan" hidden={tab !== 'plan'} className="relative min-h-0 flex-1 overflow-y-auto">
+        <PlanList plans={plans} failure={failure} recentProjects={summary.recentProjects} onChanged={refresh} />
+      </div>
     </div>
   )
 }
@@ -77,9 +78,12 @@ function usePlans() {
   const [plans, setPlans] = useState<PlanEntry[] | null>(null)
   const [failure, setFailure] = useState<ReadFailure | null>(null)
   const mounted = useRef(false)
+  const latest = useRef(0)
   const refresh = useCallback(() => {
+    const request = ++latest.current
     readPlans().then((result) => {
       if (!mounted.current) return // An answer after the page closed changes nothing.
+      if (request !== latest.current) return // Only the newest read counts: an older answer may arrive later.
       // A failed read keeps the last good list on screen and says so.
       if ('failure' in result) setFailure(result.failure)
       else {

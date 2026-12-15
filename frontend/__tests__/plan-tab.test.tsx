@@ -287,4 +287,17 @@ describe('the Plan tab', () => {
     await screen.findByRole('alert')
     expect(screen.getByText(a2.plan.idea)).toBeDefined()
   })
+
+  test('an older answer arriving after a newer one does not replace the newer list', async () => {
+    const pending: ((value: ReturnType<typeof answer>) => void)[] = []
+    vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => { pending.push(resolve) })))
+    show()
+    fireEvent.click(screen.getByRole('tab', { name: /^Plan/ })) // A second read, while the first is unanswered.
+    expect(pending).toHaveLength(2)
+
+    await act(async () => { pending[1](answer(200, { plans: [a2] })) })
+    await act(async () => { pending[0](answer(200, { plans: [] })) })
+
+    expect(screen.getByText(a2.plan.idea)).toBeDefined()
+  })
 })
