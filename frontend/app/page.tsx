@@ -1,5 +1,6 @@
+import { PlanTabs } from "./_plan/PlanTabs";
 import SessionOverview from "./_overview/SessionOverview";
 
 export default function Page() {
-  return <SessionOverview />;
+  return <PlanTabs sessions={<SessionOverview />} />;
 }

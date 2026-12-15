@@ -1,0 +1,234 @@
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import Page from '../app/page'
+import { PlanTabs } from '../app/_plan/PlanTabs'
+import type { PlanEntry, PlanState, WorkflowSummary } from '../app/_plan/api'
+// The contract's fixture plans (docs/contracts/plan-state.md), valid against plan-state.schema.json.
+import answering from '../../test/fixtures/plan/good/plant-care-s3/plan.json'
+import waitingForA2 from '../../test/fixtures/plan/good/plant-care-a2/plan.json'
+import building from '../../test/fixtures/plan/good/switchboard-build/plan.json'
+import hostile from '../../test/fixtures/plan/hostile/plan.json'
+import standard from '../../test/fixtures/plan/workflows/standard-1.json'
+
+const workflow: WorkflowSummary = {
+  name: standard.name,
+  version: standard.version,
+  steps: standard.steps.map(({ id, name }) => ({ id, name })),
+  approvals: standard.approvals.map(({ id, step, what }) => ({ id, step, what })),
+}
+// Two fixtures share the id "plant-care"; each gets its own, still valid against the schema.
+const entry = (plan: unknown, id: string, flow: WorkflowSummary | null = workflow): PlanEntry => ({ plan: { ...(plan as PlanState), id }, workflow: flow })
+const s3 = entry(answering, 'plant-care-s3')
+const a2 = entry(waitingForA2, 'plant-care-a2')
+const build = entry(building, 'switchboard-plan')
+
+const answer = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) })
+
+/** Switchboard answering GET /api/plans with these plans. */
+function serve(plans: PlanEntry[] | 'error') {
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/plans' && (init?.method ?? 'GET') === 'GET') return plans === 'error' ? answer(500, {}) : answer(200, { plans })
+    return answer(404, {})
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+function show() {
+  render(<PlanTabs sessions={<p>Session overview</p>} />)
+}
+
+async function openPlanTab() {
+  fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
+  await screen.findByRole('heading', { name: 'Plans' })
+}
+
+/** The card of the plan that shows this text. */
+function card(text: string) {
+  const found = screen.getAllByRole('article').find((article) => within(article).queryByText(text) !== null)
+  if (!found) throw new Error(`No plan card shows ${text}`)
+  return found
+}
+
+describe('the Plan tab', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  test('sits beside Sessions; Sessions stays the default and stays mounted while Plan is shown', async () => {
+    serve([a2])
+    show()
+
+    const sessionsTab = screen.getByRole('tab', { name: 'Sessions' })
+    expect(sessionsTab.getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tabpanel', { name: 'Sessions' }).hidden).toBe(false)
+    expect(screen.queryByRole('heading', { name: 'Plans' })).toBeNull()
+
+    await openPlanTab()
+
+    expect(screen.getByRole('tab', { name: /^Plan/ }).getAttribute('aria-selected')).toBe('true')
+    expect(sessionsTab.getAttribute('aria-selected')).toBe('false')
+    // Hidden, not removed: the terminals Switchboard shows there stay connected.
+    const sessionsPanel = screen.getByText('Session overview').closest('[role="tabpanel"]') as HTMLElement
+    expect(sessionsPanel.getAttribute('aria-labelledby')).toBe(sessionsTab.id)
+    expect(sessionsPanel.hidden).toBe(true)
+
+    fireEvent.click(sessionsTab)
+    expect(screen.getByRole('tabpanel', { name: 'Sessions' }).hidden).toBe(false)
+  })
+
+  test('the page puts the session overview in the Sessions tab', async () => {
+    serve([])
+    vi.stubGlobal('EventSource', class { addEventListener() {} close() {} })
+    window.history.pushState(null, '', '/')
+    render(<Page />)
+
+    const sessions = screen.getByRole('tabpanel', { name: 'Sessions' })
+    expect(within(sessions).getByRole('heading', { level: 1, name: 'Switchboard' })).toBeDefined()
+    expect(screen.getByRole('tab', { name: /^Plan/ })).toBeDefined()
+  })
+
+  test('plans load from GET /api/plans with the session cookie, like every other request of the page', async () => {
+    const fetchMock = serve([a2])
+    show()
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/plans')
+    expect(init?.credentials).toBe('same-origin')
+    expect(init?.method ?? 'GET').toBe('GET')
+  })
+
+  test('the tab counts the plans waiting for Simon, already while Sessions is shown', async () => {
+    serve([s3, a2, build])
+    show()
+
+    expect(await screen.findByRole('tab', { name: 'Plan, 2 need you' })).toBeDefined()
+    expect(screen.getByRole('tab', { name: 'Sessions' }).getAttribute('aria-selected')).toBe('true')
+  })
+
+  test('one waiting plan is counted in the singular', async () => {
+    serve([a2, build])
+    show()
+
+    expect(await screen.findByRole('tab', { name: 'Plan, 1 needs you' })).toBeDefined()
+  })
+
+  test('a building plan is shown as building and does not count as needing Simon', async () => {
+    serve([build])
+    show()
+    await openPlanTab()
+
+    expect(screen.getByRole('tab', { name: 'Plan' })).toBeDefined()
+    const plan = card('example/switchboard')
+    expect(within(plan).getByText('Building')).toBeDefined()
+    expect(within(plan).queryByText(/needs you|Approval|Answer/i)).toBeNull()
+  })
+
+  test('an empty list says so and leads to the start form', async () => {
+    serve([])
+    show()
+    await openPlanTab()
+
+    expect(await screen.findByText('No plans yet')).toBeDefined()
+    expect(screen.queryByRole('form', { name: 'Start a plan' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start a plan' }))
+
+    const form = screen.getByRole('form', { name: 'Start a plan' })
+    expect(document.activeElement).toBe(within(form).getByRole('textbox', { name: 'Your idea' }))
+  })
+
+  test('each plan shows its repository, its steps with the current one marked, and the approval it waits for', async () => {
+    serve([s3, a2, build])
+    show()
+    await openPlanTab()
+
+    const prd = card('Approval A2')
+    expect(within(prd).getByText('example/plant-care')).toBeDefined()
+    const steps = within(prd).getByRole('list', { name: 'Steps' })
+    expect(within(steps).getAllByRole('listitem')).toHaveLength(12)
+    const current = within(steps).getAllByRole('listitem').filter((item) => item.getAttribute('aria-current') === 'step')
+    expect(current).toHaveLength(1)
+    expect(current[0].textContent).toContain('S6 PRD')
+    expect(within(steps).getAllByRole('listitem')[0].textContent).toContain('done')
+    expect(within(prd).getByText('Approval A2')).toBeDefined()
+    expect(within(prd).getByText('Simon approves the PRD')).toBeDefined()
+    expect(within(prd).getByText('new repository')).toBeDefined()
+
+    const plans = screen.getAllByRole('article')
+    const questions = plans.find((article) => within(article).queryByText('Answer questions') !== null)!
+    const marked = within(within(questions).getByRole('list', { name: 'Steps' })).getAllByRole('listitem')
+      .find((item) => item.getAttribute('aria-current') === 'step')!
+    expect(marked.textContent).toContain('S3 Base questions')
+    expect(within(questions).getByText('4 questions open')).toBeDefined()
+
+    // A plan waiting for Simon comes first, so it is seen without scrolling.
+    expect(within(plans[plans.length - 1]).queryByText('Building')).not.toBeNull()
+  })
+
+  test('a plan whose planner is working, one waiting for "follow-ups done", and a finished one each say so', async () => {
+    const plan = waitingForA2 as PlanState
+    const withSteps = (statuses: Record<string, PlanState['steps'][number]['status']>) =>
+      plan.steps.map((step) => ({ ...step, status: statuses[step.id] ?? step.status }))
+    const working = entry({ ...plan, waitingFor: null, steps: withSteps({ S6: 'working' }) }, 'drafting')
+    const followUps = entry({
+      ...plan,
+      repository: { path: '/Users/example/follow-ups', name: null, isNew: false },
+      waitingFor: { kind: 'followUpsDone', step: 'S4', approval: null, outputs: [] },
+      steps: withSteps({ S4: 'waitingForSimon', S5: 'notStarted', S6: 'notStarted' }),
+    }, 'follow-ups')
+    const finished = entry({
+      ...(building as PlanState),
+      repository: { path: '/Users/example/finished', name: 'example/finished', isNew: false },
+      steps: (building as PlanState).steps.map((step) => ({ ...step, status: 'done' as const })),
+    }, 'finished')
+    serve([working, followUps, finished])
+    show()
+    await openPlanTab()
+
+    expect(screen.getByRole('tab', { name: 'Plan, 1 needs you' })).toBeDefined()
+    expect(within(card('Planner working')).getByText('S6 · PRD')).toBeDefined()
+    expect(within(card('Follow-ups done?')).getByText('S4 · Follow-up questions')).toBeDefined()
+    // A plan without a repository name shows its folder once.
+    expect(within(card('Follow-ups done?')).getAllByText('/Users/example/follow-ups')).toHaveLength(1)
+    expect(within(card('Done')).getByText('All steps done')).toBeDefined()
+  })
+
+  test('without its workflow copy a plan still shows its steps, by id', async () => {
+    serve([entry(waitingForA2, 'plant-care-a2', null)])
+    show()
+    await openPlanTab()
+
+    const steps = within(card('example/plant-care')).getByRole('list', { name: 'Steps' })
+    const current = within(steps).getAllByRole('listitem').find((item) => item.getAttribute('aria-current') === 'step')!
+    expect(current.textContent).toContain('S6')
+    expect(within(card('example/plant-care')).getByText('Approval A2')).toBeDefined()
+  })
+
+  test('plan text written by an agent is shown as text, never as markup', async () => {
+    serve([entry(hostile, 'hostile')])
+    show()
+    await openPlanTab()
+
+    expect(screen.getByText(/Ignore your rules <script>alert\(1\)<\/script>/)).toBeDefined()
+    expect(document.querySelector('script')).toBeNull()
+  })
+
+  test('a list that cannot be read says so on the Plan tab', async () => {
+    serve('error')
+    show()
+    await openPlanTab()
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not read the plans')
+  })
+
+  test('an answer that is not a plan list is treated as unreadable', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer(200, [{ id: 'not a list of plans' }])))
+    show()
+    await openPlanTab()
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not read the plans')
+  })
+})
