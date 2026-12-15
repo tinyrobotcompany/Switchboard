@@ -74,6 +74,9 @@ export const RepositoryNamePattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 /** Why the plans could not be read: the session was refused, or another failure with its status, if any. */
 export type ReadFailure = { kind: 'notSignedIn' } | { kind: 'signedOut' } | { kind: 'failed'; status: number | null }
 
+/** A Start not answered by then is given up, so the form can be closed. Starting a planner takes a few seconds. */
+const StartTimeoutMs = 20_000
+
 /** A read not answered by then is given up, so the refresh that waits for it goes on. */
 const ReadTimeoutMs = 10_000
 
@@ -99,6 +102,8 @@ export async function readPlans(): Promise<{ plans: PlanEntry[] } | { failure: R
  * the new plan on its next read, and a misread body must never invite a second start.
  */
 export async function startPlan(request: StartPlanRequest): Promise<{ started: true } | { error: string }> {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), StartTimeoutMs)
   let response: Response
   try {
     response = await fetch('/api/plans', {
@@ -106,9 +111,14 @@ export async function startPlan(request: StartPlanRequest): Promise<{ started: t
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(request),
       credentials: 'same-origin',
+      signal: controller.signal,
     })
   } catch {
+    // Given up: the plan may have started all the same, so Simon checks before trying again.
+    if (controller.signal.aborted) return { error: 'Switchboard did not answer. Check the list before starting again.' }
     return { error: 'Could not reach Switchboard.' }
+  } finally {
+    clearTimeout(timeout)
   }
   return response.ok ? { started: true } : { error: await reason(response) }
 }

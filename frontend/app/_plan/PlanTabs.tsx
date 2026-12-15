@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { OverviewSummary } from '../_overview/SessionOverview'
 import { readPlans, type PlanEntry, type ReadFailure } from './api'
+import { PlanBoundary } from './PlanBoundary'
 import { PlanList } from './PlanList'
 import { countNeedingYou, needsYouText } from './progress'
 
@@ -57,7 +58,9 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
       </div>
       {/* Kept mounted too, so a half-typed start form survives a look at Sessions. */}
       <div role="tabpanel" id="tabpanel-plan" aria-labelledby="tab-plan" hidden={tab !== 'plan'} className="relative min-h-0 flex-1 overflow-y-auto">
-        <PlanList plans={plans} failure={failure} recentProjects={summary.recentProjects} onChanged={refresh} />
+        <PlanBoundary resetKey={plans}>
+          <PlanList plans={plans} failure={failure} recentProjects={summary.recentProjects} onChanged={refresh} />
+        </PlanBoundary>
       </div>
     </div>
   )

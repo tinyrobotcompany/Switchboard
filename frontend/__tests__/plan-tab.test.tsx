@@ -368,4 +368,16 @@ describe('the Plan tab', () => {
       vi.useRealTimers()
     }
   })
+
+  test('a plan list the page cannot show never takes the Sessions tab down with it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {}) // React reports the caught error.
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer(200, { plans: [{ plan: { id: 'x' }, workflow: null }] })))
+    show()
+    await openPlanTab()
+
+    expect((await screen.findByRole('alert')).textContent).toContain('The plans could not be shown')
+    fireEvent.click(screen.getByRole('tab', { name: 'Sessions' }))
+    expect(screen.getByText('Session overview')).toBeDefined()
+    vi.restoreAllMocks()
+  })
 })
