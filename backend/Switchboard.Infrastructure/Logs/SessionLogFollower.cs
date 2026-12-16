@@ -169,7 +169,7 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
         {
             lock (checking)
             {
-                return files.Values.Count(f => f.DormantSince is not null);
+                return files.Values.Count(f => f.DormantSince is not null && f.File.Kind != SessionLogKind.CodexSubAgent);
             }
         }
     }
@@ -200,7 +200,7 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
         List<FollowedFile> page;
         lock (checking)
         {
-            page = [.. files.Values.Where(f => f.DormantSince is not null).OrderByDescending(f => f.DormantSince).Take(count)];
+            page = [.. files.Values.Where(f => f.DormantSince is not null && f.File.Kind != SessionLogKind.CodexSubAgent).OrderByDescending(f => f.DormantSince).Take(count)];
         }
 
         var loaded = 0;
@@ -238,11 +238,18 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
         WatchRoot(options.CodexSessionsRoot);
         var found = SessionLogLayout.ClaudeMainSessions(options.ClaudeProjectsRoot)
             .Concat(SessionLogLayout.CodexRollouts(options.CodexSessionsRoot));
-        var toRead = new List<(FollowedFile File, FileInfo Info)>();
+        var toRead = new List<(FollowedFile File, FileInfo Info, bool Wake)>();
         lock (checking)
         {
             var listed = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var (file, info) in IdentifyCodex(found))
+            var identified = IdentifyCodex(found).ToList();
+            // A Codex tree is loaded together: child activity needs its root's kind and launch metadata.
+            var activeRoots = identified.Where(item =>
+                    item.File.Kind is SessionLogKind.CodexRollout or SessionLogKind.CodexSubAgent
+                    && (item.Info.LastWriteTimeUtc >= oldestToRead
+                        || files.TryGetValue(item.File.Path, out var known) && known.DormantSince is null))
+                .Select(item => item.File.SessionId).ToHashSet(StringComparer.Ordinal);
+            foreach (var (file, info) in identified.OrderBy(item => item.File.Kind == SessionLogKind.CodexSubAgent ? 1 : 0))
             {
                 if (cancellationToken.IsCancellationRequested)
                 {
@@ -250,9 +257,10 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
                 }
 
                 listed.Add(file.Path);
-                if (Register(file, info, oldestToRead) is { } followed)
+                var wake = file.Kind is SessionLogKind.CodexRollout or SessionLogKind.CodexSubAgent && activeRoots.Contains(file.SessionId);
+                if (Register(file, info, wake ? DateTime.MinValue : oldestToRead) is { } followed)
                 {
-                    toRead.Add((followed, info));
+                    toRead.Add((followed, info, wake));
                 }
             }
 
@@ -264,14 +272,14 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
                 listed.Add(file.Path);
                 if (Register(file, info, DateTime.MinValue) is { } followed)
                 {
-                    toRead.Add((followed, info));
+                    toRead.Add((followed, info, false));
                 }
             }
 
             ForgetDeletedFiles(listed);
         }
 
-        foreach (var (followed, info) in toRead)
+        foreach (var (followed, info, wake) in toRead)
         {
             if (cancellationToken.IsCancellationRequested)
             {
@@ -286,6 +294,7 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
 
             try
             {
+                if (wake && followed.DormantSince is not null) followed.Wake();
                 ReadHeld(followed, info, cancellationToken);
             }
             finally
@@ -315,7 +324,9 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
         }
         foreach (var (file, info) in identified)
         {
-            var resolved = file.Kind == SessionLogKind.CodexSubAgent ? CodexLogIdentity.Resolve(file, identities) : file;
+            // Once resolved, a child's routing survives rotation/deletion of an ancestor's log.
+            var resolved = file.Kind == SessionLogKind.CodexSubAgent && !files.ContainsKey(file.Path) && !deleted.ContainsKey(file.Path)
+                ? CodexLogIdentity.Resolve(file, identities) : file;
             if (resolved is not null) yield return (resolved, info);
         }
     }

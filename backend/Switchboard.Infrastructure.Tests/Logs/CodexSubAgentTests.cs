@@ -134,4 +134,71 @@ public sealed class CodexSubAgentTests
         var root = new SessionLogFile("root", Parent, SessionLogKind.CodexRollout);
         Assert.Equal(Parent, CodexLogIdentity.Resolve(child, new Dictionary<string, SessionLogFile> { [Parent] = root })?.SessionId);
     }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Reading_either_recent_member_loads_the_root_and_child_together(bool oldRoot, bool oldChild)
+    {
+        using var tree = new LogTree();
+        var rootPath = tree.CodexFile(Parent);
+        var childPath = tree.CodexFile(Child);
+        LogTree.Write(rootPath, Line("session_meta", new { cwd = "/example", source = "cli" }));
+        LogTree.Write(childPath, Line("session_meta", new { cwd = "/example", source = new { subagent = "review" }, parent_thread_id = Parent }));
+        if (oldRoot) LogTree.MakeOld(rootPath);
+        if (oldChild) LogTree.MakeOld(childPath);
+        var catalog = new SessionCatalog();
+        await using var follower = new SessionLogFollower(new SessionLogFollowerOptions
+        { ClaudeProjectsRoot = tree.ClaudeRoot, CodexSessionsRoot = tree.CodexRoot }, catalog);
+        await follower.StartAsync();
+        var root = Assert.Single(catalog.Snapshot());
+        Assert.Equal(AgentKind.Codex, root.Kind);
+        Assert.NotNull(catalog.LaunchOf(Parent));
+        Assert.Single(root.Agents);
+        Assert.Equal(0, follower.Remaining);
+    }
+
+    [Fact]
+    public async Task A_child_keeps_reporting_after_its_root_log_disappears()
+    {
+        using var tree = new LogTree();
+        LogTree.Write(tree.CodexFile(Parent), Line("session_meta", new { cwd = "/example", source = "cli" }));
+        LogTree.Write(tree.CodexFile(Child), Line("session_meta", new { cwd = "/example", source = new { subagent = "review" }, parent_thread_id = Parent }));
+        var catalog = new SessionCatalog();
+        await using var follower = new SessionLogFollower(new SessionLogFollowerOptions
+        { ClaudeProjectsRoot = tree.ClaudeRoot, CodexSessionsRoot = tree.CodexRoot }, catalog);
+        await follower.StartAsync();
+        File.Delete(tree.CodexFile(Parent));
+        LogTree.Append(tree.CodexFile(Child), Line("event_msg", new { type = "task_complete" }, 4));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (!catalog.Snapshot().Single().Agents.Single().Finished)
+        {
+            var version = catalog.Version;
+            if (catalog.Snapshot().Single().Agents.Single().Finished) break;
+            await catalog.WaitForChangeAsync(version, timeout.Token);
+        }
+    }
+
+    [Fact]
+    public async Task History_counts_root_sessions_and_loads_their_children()
+    {
+        using var tree = new LogTree();
+        tree.WriteOld(tree.CodexFile(Parent), Line("session_meta", new { cwd = "/example", source = "cli" }));
+        tree.WriteOld(tree.CodexFile(Child), Line("session_meta", new { cwd = "/example", source = new { subagent = "review" }, parent_thread_id = Parent }));
+        var catalog = new SessionCatalog();
+        await using var follower = new SessionLogFollower(new SessionLogFollowerOptions
+        { ClaudeProjectsRoot = tree.ClaudeRoot, CodexSessionsRoot = tree.CodexRoot }, catalog);
+        await follower.StartAsync();
+        Assert.Equal(1, follower.Remaining);
+        await follower.LoadAsync(1, CancellationToken.None);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (catalog.Snapshot().Single().Agents.Count == 0)
+        {
+            var version = catalog.Version;
+            if (catalog.Snapshot().Single().Agents.Count > 0) break;
+            await catalog.WaitForChangeAsync(version, timeout.Token);
+        }
+        Assert.Equal(AgentKind.Codex, catalog.Snapshot().Single().Kind);
+        Assert.Equal(0, follower.Remaining);
+    }
 }
