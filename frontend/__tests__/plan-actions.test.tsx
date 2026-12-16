@@ -173,6 +173,35 @@ describe('Open its planner, on the real page (#197, B4)', () => {
     expect(within(list).queryByText('Its planner has ended.')).toBeNull()
   })
 
+  test('a planner clicked before its terminal is listed, while it is still starting, is not marked ended (B4g)', async () => {
+    let live = false
+    const list = await page(() => (live ? [gameTerminal] : []), [{ ...startingGame, startedAt: new Date().toISOString() }])
+    fireEvent.click(await within(list).findByRole('button', { name: 'Open its planner in Sessions' }))
+
+    expect(await within(list).findByText('Its planner is still starting. Try again in a moment.')).toBeDefined()
+    expect(within(list).queryByText('Its planner has ended.')).toBeNull()
+    live = true
+    fireEvent.click(within(list).getByRole('button', { name: 'Open its planner in Sessions' }))
+    await waitFor(() => expect(screen.getByTestId(`terminal ${startingGame.terminal}`).dataset.visible).toBe('true'))
+  })
+
+  test('a planner marked ended is offered again once it is listed (B4g)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let live = true
+    const list = await page(() => (live ? [gameTerminal] : []))
+    const open = await within(list).findByRole('button', { name: 'Open its planner in Sessions' })
+    live = false
+    fireEvent.click(open)
+    await within(list).findByText('Its planner has ended.')
+
+    live = true
+    await act(() => vi.advanceTimersByTimeAsync(TerminalRefreshMs))
+
+    expect(within(list).queryByText('Its planner has ended.')).toBeNull()
+    expect(within(list).getByRole('button', { name: 'Open its planner in Sessions' })).toBeDefined()
+    vi.useRealTimers()
+  })
+
   test('a planner that is gone is checked before opening: nothing opens, and its card says it ended (B4f)', async () => {
     let live = true
     const list = await page(() => (live ? [gameTerminal] : []))

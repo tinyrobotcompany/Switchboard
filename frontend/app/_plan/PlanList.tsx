@@ -11,7 +11,7 @@ import { StartPlan } from './StartPlan'
  * The Plan tab's list of plans (PUI-01, WF-07, mockup screen 1) and the start form (PIX-01).
  * `plans` is null until the first answer; `failure` says why the latest read did not work.
  */
-export function PlanList({ plans, starting: startingPlans = [], failure, recentProjects = [], onChanged, liveTerminals = null, liveReadAt = null, endedPlanners = new Set<string>(), uncheckedPlanner = null, onOpenPlanner = () => {} }: {
+export function PlanList({ plans, starting: startingPlans = [], failure, recentProjects = [], onChanged, liveTerminals = null, liveReadAt = null, endedPlanners = new Map<string, number>(), plannerNote = null, onOpenPlanner = () => {} }: {
   plans: PlanEntry[] | null
   /** Plans started whose planner has not written plan.json yet (#197), shown at once as starting. */
   starting?: StartingPlan[]
@@ -24,19 +24,19 @@ export function PlanList({ plans, starting: startingPlans = [], failure, recentP
   liveTerminals?: string[] | null
   /** When that list was read (ms since the epoch): a planner started after it is not known to have ended (#197, B4e). */
   liveReadAt?: number | null
-  /** Planners found gone when Simon tried to open them (#197, B4f). */
-  endedPlanners?: ReadonlySet<string>
-  /** A planner whose terminal could not be checked when Simon tried to open it. */
-  uncheckedPlanner?: string | null
-  /** Shows Sessions with this planner's terminal open (#197, B4). */
-  onOpenPlanner?: (terminal: string) => void
+  /** Planners found gone when Simon tried to open them, with when that check began (#197, B4f). */
+  endedPlanners?: ReadonlyMap<string, number>
+  /** What became of Simon's last try to open a planner, when it did not open: shown on its card. */
+  plannerNote?: { terminal: string; text: string } | null
+  /** Shows Sessions with this planner's terminal open (#197, B4); `startedAt` for a plan still starting. */
+  onOpenPlanner?: (terminal: string, startedAt?: string) => void
 }) {
   const [starting, setStarting] = useState(false)
   // A plan whose state has been read is shown from it, never twice.
   const listedIds = new Set((plans ?? []).map((entry) => entry.plan?.id))
   const fresh = startingPlans.filter((plan) => !listedIds.has(plan.id))
   const any = (plans !== null && plans.length > 0) || fresh.length > 0
-  const planner: PlannerLinks = { live: liveTerminals, readAt: liveReadAt, ended: endedPlanners, unchecked: uncheckedPlanner, open: onOpenPlanner }
+  const planner: PlannerLinks = { live: liveTerminals, readAt: liveReadAt, ended: endedPlanners, note: plannerNote, open: onOpenPlanner }
   // Folders of the plans already listed, so the start form can offer them. Read outside the cards' boundary, so read
   // with care: nothing here may stop New plan or the form from showing.
   const folders = [...new Set([...(plans ?? []).flatMap((entry) => (entry.plan?.repository?.path ? [entry.plan.repository.path] : [])), ...recentProjects])]
@@ -96,9 +96,9 @@ export function PlanList({ plans, starting: startingPlans = [], failure, recentP
 interface PlannerLinks {
   live: string[] | null
   readAt: number | null
-  ended: ReadonlySet<string>
-  unchecked: string | null
-  open: (terminal: string) => void
+  ended: ReadonlyMap<string, number>
+  note: { terminal: string; text: string } | null
+  open: (terminal: string, startedAt?: string) => void
 }
 
 function PlanCards({ plans, starting, planner }: { plans: PlanEntry[]; starting: StartingPlan[]; planner: PlannerLinks }) {
@@ -138,21 +138,25 @@ function PlannerLink({ terminal, planner, primary = false, startedAt }: { termin
   // Not listed in a read made after it started: ended. Listed, not read yet, or started since: the link is offered,
   // and checked again when used (B4d–B4f).
   const startedSinceRead = startedAt !== undefined && planner.readAt !== null && Date.parse(startedAt) >= planner.readAt - StartGraceMs
-  const gone = planner.ended.has(terminal) || (planner.live !== null && !planner.live.includes(terminal) && !startedSinceRead)
+  // A check that found it gone counts until a later read lists it again (B4g).
+  const listed = planner.live !== null && planner.live.includes(terminal)
+  const markedAt = planner.ended.get(terminal)
+  const listedSinceMark = listed && markedAt !== undefined && planner.readAt !== null && planner.readAt > markedAt
+  const gone = markedAt !== undefined ? !listedSinceMark : planner.live !== null && !listed && !startedSinceRead
   if (gone) return <span className="text-xs text-muted">Its planner has ended.</span>
   return (
     <>
-    <button type="button" onClick={() => planner.open(terminal)}
+    <button type="button" onClick={() => planner.open(terminal, startedAt)}
       className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] ${primary ? 'bg-accent font-semibold text-bg' : 'border border-line text-text'}`}>
       Open its planner in Sessions
     </button>
-    {planner.unchecked === terminal && <span role="status" className="text-xs text-attn">Could not check its planner. Try again.</span>}
+    {planner.note?.terminal === terminal && <span role="status" className="text-xs text-attn">{planner.note.text}</span>}
     </>
   )
 }
 
 /** start.json is written just before its planner's terminal starts: a read this soon before it may not list it yet. */
-const StartGraceMs = 30_000
+export const StartGraceMs = 30_000
 
 function failureText(failure: ReadFailure): string {
   if (failure.kind === 'notSignedIn') return 'Switchboard could not sign this page in: the Sessions tab says why.'

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { OverviewSummary } from '../_overview/SessionOverview'
 import { readTerminals } from '../_overview/terminals'
 import { readPlans, type PlanEntry, type ReadFailure, type StartingPlan } from './api'
-import { PlanList } from './PlanList'
+import { PlanList, StartGraceMs } from './PlanList'
 import { countNeedingYou, needsYouText } from './progress'
 import { onMac } from '../_terminal/appearance'
 import { modifiersHeld, shortcutKeys, tabShortcut, type TabKey } from './shortcuts'
@@ -40,19 +40,26 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
   const [signIn, setSignIn] = useState<'pending' | 'signed-in' | 'failed'>('pending')
   const { plans, starting, failure: readFailure, refresh } = usePlans(signIn === 'signed-in')
   const [opening, setOpening] = useState<{ terminal: string; seq: number } | null>(null)
-  const [ended, setEnded] = useState<ReadonlySet<string>>(new Set())
-  const [unchecked, setUnchecked] = useState<string | null>(null)
+  // Planners a fresh check found gone, with when that check began.
+  const [ended, setEnded] = useState<ReadonlyMap<string, number>>(new Map())
+  const [note, setNote] = useState<{ terminal: string; text: string } | null>(null)
   // "Open its planner in Sessions" (#197, B4f): checked against a fresh terminal list first. Sessions shows with that
   // planner's terminal selected only if it is listed; one not listed has ended, and nothing opens.
-  const openPlanner = useCallback(async (terminal: string) => {
+  // A planner not listed while still starting (B4g) is not marked ended: its terminal may be starting yet.
+  const openPlanner = useCallback(async (terminal: string, startedAt?: string) => {
+    const checkedAt = Date.now()
     const list = await readTerminals()
     if (list === null) {
-      setUnchecked(terminal)
+      setNote({ terminal, text: 'Could not check its planner. Try again.' })
       return
     }
-    setUnchecked(null)
+    setNote(null)
     if (!list.some((t) => t.id === terminal)) {
-      setEnded((current) => new Set([...current, terminal]))
+      if (startedAt !== undefined && Date.now() - Date.parse(startedAt) < StartGraceMs) {
+        setNote({ terminal, text: 'Its planner is still starting. Try again in a moment.' })
+      } else {
+        setEnded((current) => new Map([...current, [terminal, checkedAt]]))
+      }
       return
     }
     setOpening((current) => ({ terminal, seq: (current?.seq ?? 0) + 1 }))
@@ -91,7 +98,7 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
       <div role="tabpanel" id="tabpanel-plan" aria-labelledby="tab-plan" hidden={tab !== 'plan'} className="relative min-h-0 flex-1 overflow-y-auto">
         <PlanList plans={plans} starting={starting} failure={failure} recentProjects={summary.recentProjects} onChanged={refresh}
           liveTerminals={summary.terminals ?? null} liveReadAt={summary.terminalsReadAt ?? null} endedPlanners={ended}
-          uncheckedPlanner={unchecked} onOpenPlanner={openPlanner} />
+          plannerNote={note} onOpenPlanner={openPlanner} />
       </div>
     </div>
   )
