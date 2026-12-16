@@ -145,7 +145,18 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerm
         // Once tmux is asked, the start is finished rather than abandoned, so a cancelled request never leaves an
         // agent running that its caller believes did not start.
         cancellationToken.ThrowIfCancellationRequested();
-        var result = await RunAsync(arguments, CancellationToken.None);
+        TmuxResult result;
+        try
+        {
+            result = await RunAsync(arguments, CancellationToken.None);
+        }
+        catch (TerminalHostException)
+        {
+            // tmux may have made the session before it stopped answering: reported as failed, so the agent is ended.
+            await EndQuietlyAsync(id);
+            throw;
+        }
+
         // The terminal closes when its agent ends (Simon, issue #24), so an agent that could not run is already gone,
         // whether tmux finished the start or not. tmux then fails only because the session it was setting up is gone.
         OwnedTerminal? started;
@@ -156,7 +167,7 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerm
         catch (TerminalHostException)
         {
             // Reported as failed, so an agent it may have started is ended rather than left running unseen.
-            await RunAsync(["kill-session", "-t", $"={id}"], CancellationToken.None);
+            await EndQuietlyAsync(id);
             throw;
         }
 
@@ -169,7 +180,7 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerm
         if (result.ExitCode != 0)
         {
             // Any other error is a failed start, so an agent it may have left running is ended rather than kept.
-            await RunAsync(["kill-session", "-t", $"={id}"], CancellationToken.None);
+            await EndQuietlyAsync(id);
             throw Failure("new-session", result);
         }
 
@@ -387,6 +398,19 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerm
             // run without a token once asked (start, stop), so this only ends reads.
             process.Kill(entireProcessTree: true);
             throw;
+        }
+    }
+
+    /// <summary>Ends the session of a start reported as failed. Best effort: a kill that fails too never hides why the start failed.</summary>
+    private async Task EndQuietlyAsync(string id)
+    {
+        try
+        {
+            await RunAsync(["kill-session", "-t", $"={id}"], CancellationToken.None);
+        }
+        catch (TerminalHostException)
+        {
+            // The start's own failure is what the caller is told.
         }
     }
 

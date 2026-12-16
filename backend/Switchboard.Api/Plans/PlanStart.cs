@@ -173,6 +173,11 @@ public static partial class PlanStart
         if (!isNew)
         {
             var folder = path is null ? null : ProjectFolder.InsideHome(home, path);
+            if (folder is not null && folder.Length > PathMaxLength)
+            {
+                return (null, Error(StatusCodes.Status400BadRequest, TooLong)); // Linux allows longer paths than the plan state (Codex, #195).
+            }
+
             return folder is null
                 ? (null, Error(StatusCodes.Status400BadRequest, NotAFolder))
                 : (new StartRequest(idea, folder, null, false, agent.Value, Path.GetFileName(Path.TrimEndingDirectorySeparator(folder))), null);

@@ -134,6 +134,30 @@ public sealed class PlanStartTests : IDisposable
     }
 
     [Fact]
+    public async Task An_existing_folder_past_the_schema_s_1024_characters_is_refused_too()
+    {
+        // Codex review of #195: the limit is the plan state's, so it holds for an existing folder as for a new one.
+        // Linux allows such a folder (CI runs there); macOS's PATH_MAX does not, so there it is no folder at all.
+        var deep = factory.HomeDirectory;
+        while (deep.Length <= 1030)
+        {
+            deep = Path.Combine(deep, new string('d', 200));
+        }
+
+        var made = OperatingSystem.IsLinux();
+        if (made)
+        {
+            Directory.CreateDirectory(deep);
+        }
+
+        using var response = await StartAsync(Existing(deep));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(made ? "Choose a folder with a shorter path: at most 1,024 characters." : "Choose an existing folder inside your home folder.", await ErrorAsync(response));
+        Assert.Empty(terminals.Starts);
+    }
+
+    [Fact]
     public async Task A_planner_that_cannot_start_leaves_no_plan_and_no_new_folder()
     {
         terminals.Failure = new TerminalHostException("tmux is not installed");

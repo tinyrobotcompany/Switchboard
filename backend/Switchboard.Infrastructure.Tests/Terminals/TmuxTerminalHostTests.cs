@@ -289,6 +289,37 @@ public sealed class TmuxTerminalHostTests : IDisposable
     }
 
     [Fact]
+    public async Task A_start_that_times_out_after_tmux_made_the_session_leaves_no_agent_running()
+    {
+        // Codex review of #195: a stand-in tmux that makes the session, then does not answer. The start is reported as
+        // failed, so the agent it started must be ended rather than left running unseen.
+        var wrapper = Path.Combine(project, "tmux-start-hangs");
+        ExecutableScript.Write(wrapper, "#!/bin/sh\nfor a in \"$@\"; do\n  [ \"$a\" = new-session ] && { tmux \"$@\"; exec sleep 30; }\ndone\nexec tmux \"$@\"\n");
+        var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper, Timeout = TimeSpan.FromSeconds(2), Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.Codex] = ["sh"] } });
+
+        var error = await Assert.ThrowsAsync<TmuxException>(
+            () => host.StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None));
+
+        Assert.Equal("tmux did not answer within 2 s.", error.Message);
+        Assert.Empty(await Host().ListAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_failed_start_reports_its_own_failure_even_when_ending_the_agent_also_fails()
+    {
+        // The agent is ended on a best-effort basis: a kill-session that does not answer never hides why the start failed.
+        var wrapper = Path.Combine(project, "tmux-list-and-kill-fail");
+        var started = Path.Combine(project, "started-2");
+        ExecutableScript.Write(wrapper, $"#!/bin/sh\nfor a in \"$@\"; do\n  [ \"$a\" = new-session ] && touch '{started}'\n  [ \"$a\" = list-sessions ] && [ -e '{started}' ] && {{ echo 'list failed' >&2; exit 1; }}\n  [ \"$a\" = kill-session ] && exec sleep 30\ndone\nexec tmux \"$@\"\n");
+        var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper, Timeout = TimeSpan.FromSeconds(2), Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.Codex] = ["sh"] } });
+
+        var error = await Assert.ThrowsAsync<TmuxException>(
+            () => host.StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None));
+
+        Assert.Contains("list failed", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_tmux_that_cannot_be_run_is_a_terminal_host_failure_that_says_so()
     {
         // tmux missing from the machine is a failure Switchboard explains, never an unhandled error (#170 review).
