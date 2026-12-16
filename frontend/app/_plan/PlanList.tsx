@@ -2,7 +2,7 @@
 
 import { refusalText } from '../_overview/refusal'
 import { useState } from 'react'
-import type { PlanEntry, ReadFailure } from './api'
+import type { PlanEntry, ReadFailure, StartingPlan } from './api'
 import { describeStep, stepTitle, summariseAll, type PlanSummary, type StepMark } from './progress'
 import { PlanBoundary } from './PlanBoundary'
 import { StartPlan } from './StartPlan'
@@ -11,15 +11,26 @@ import { StartPlan } from './StartPlan'
  * The Plan tab's list of plans (PUI-01, WF-07, mockup screen 1) and the start form (PIX-01).
  * `plans` is null until the first answer; `failure` says why the latest read did not work.
  */
-export function PlanList({ plans, failure, recentProjects = [], onChanged }: {
+export function PlanList({ plans, starting: startingPlans = [], failure, recentProjects = [], onChanged, liveTerminals = null, onOpenPlanner = () => {} }: {
   plans: PlanEntry[] | null
+  /** Plans started whose planner has not written plan.json yet (#197), shown at once as starting. */
+  starting?: StartingPlan[]
   /** Why the latest read failed, or null when it worked. */
   failure: ReadFailure | null
   /** Folders Simon worked in recently, from the session overview. */
   recentProjects?: string[]
   onChanged: () => void
+  /** The terminals running now, or null until Sessions has read them: a planner not among them has ended (#197). */
+  liveTerminals?: string[] | null
+  /** Shows Sessions with this planner's terminal open (#197, B4). */
+  onOpenPlanner?: (terminal: string) => void
 }) {
   const [starting, setStarting] = useState(false)
+  // A plan whose state has been read is shown from it, never twice.
+  const listedIds = new Set((plans ?? []).map((entry) => entry.plan?.id))
+  const fresh = startingPlans.filter((plan) => !listedIds.has(plan.id))
+  const any = (plans !== null && plans.length > 0) || fresh.length > 0
+  const planner: PlannerLinks = { live: liveTerminals, open: onOpenPlanner }
   // Folders of the plans already listed, so the start form can offer them. Read outside the cards' boundary, so read
   // with care: nothing here may stop New plan or the form from showing.
   const folders = [...new Set([...(plans ?? []).flatMap((entry) => (entry.plan?.repository?.path ? [entry.plan.repository.path] : [])), ...recentProjects])]
@@ -36,7 +47,7 @@ export function PlanList({ plans, failure, recentProjects = [], onChanged }: {
           <p className="m-0 text-muted">Each plan follows the standard workflow: planning steps, then build.</p>
         </div>
         {/* Not signed in: nothing can be started either, as nothing can be read. */}
-        {!starting && failure?.kind !== 'notSignedIn' && ((plans !== null && plans.length > 0) || failure !== null) && (
+        {!starting && failure?.kind !== 'notSignedIn' && (any || failure !== null) && (
           <button type="button" onClick={() => setStarting(true)} className="rounded-lg bg-accent px-4 py-2.5 font-semibold text-bg">
             New plan
           </button>
@@ -53,7 +64,7 @@ export function PlanList({ plans, failure, recentProjects = [], onChanged }: {
 
       {plans === null && !failure && <p className="m-0 text-muted">Loading plans…</p>}
 
-      {plans !== null && plans.length === 0 && !starting && (
+      {plans !== null && !any && !starting && (
         <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed border-line px-6 py-8">
           <p className="m-0 text-lg font-semibold">No plans yet</p>
           <p className="m-0 text-muted">
@@ -66,20 +77,61 @@ export function PlanList({ plans, failure, recentProjects = [], onChanged }: {
       )}
 
       {/* Only the cards: the header, New plan, the failure banner and a half-typed form survive what a card cannot render. */}
-      {plans !== null && plans.length > 0 && (
+      {plans !== null && any && (
         <PlanBoundary resetKey={plans}>
-          <PlanCards plans={plans} />
+          <PlanCards plans={plans} starting={fresh} planner={planner} />
         </PlanBoundary>
       )}
     </main>
   )
 }
 
-function PlanCards({ plans }: { plans: PlanEntry[] }) {
+/** What a card needs to lead to its planner: the terminals running (null: not read yet) and how to open one. */
+interface PlannerLinks {
+  live: string[] | null
+  open: (terminal: string) => void
+}
+
+function PlanCards({ plans, starting, planner }: { plans: PlanEntry[]; starting: StartingPlan[]; planner: PlannerLinks }) {
   return (
     <ul aria-label="Plans" className="m-0 flex list-none flex-col gap-3 p-0">
-      {summariseAll(plans).map((plan) => <li key={plan.id}><PlanCard plan={plan} /></li>)}
+      {starting.map((plan) => <li key={plan.id}><StartingCard plan={plan} planner={planner} /></li>)}
+      {summariseAll(plans).map((plan) => <li key={plan.id}><PlanCard plan={plan} planner={planner} /></li>)}
     </ul>
+  )
+}
+
+/** A plan just started: shown at once, until its planner writes plan.json (#197, B2). */
+function StartingCard({ plan, planner }: { plan: StartingPlan; planner: PlannerLinks }) {
+  const folder = plan.repository.path.split('/').filter(Boolean).pop() ?? plan.repository.path
+  return (
+    <article className="grid grid-cols-1 items-center gap-4 rounded-xl border border-line bg-surface px-5 py-[18px] md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,1fr)] md:gap-5">
+      <div className="min-w-0">
+        <p className="m-0 line-clamp-2 break-words text-[15px] font-semibold">{plan.idea}</p>
+        <p className="m-0 mt-1 flex flex-wrap gap-x-2 font-mono text-xs text-muted [&>span+span]:before:mr-2 [&>span+span]:before:content-['·']">
+          <span>{plan.repository.name ?? folder}</span>
+          {plan.repository.isNew && <span>new project</span>}
+          <span className="truncate">{plan.repository.path}</span>
+        </p>
+      </div>
+      <p className="m-0 text-[13px] text-muted">Its planner is reading your idea.</p>
+      <div className="flex flex-col items-start gap-1 md:items-end md:text-right">
+        <span className="whitespace-nowrap rounded-full bg-working/15 px-3 py-1 text-[13px] font-semibold text-working">Starting</span>
+        <PlannerLink terminal={plan.terminal} planner={planner} />
+      </div>
+    </article>
+  )
+}
+
+/** "Open its planner in Sessions", or that it has ended: never a link to a terminal that is gone (#197, B4). */
+function PlannerLink({ terminal, planner, primary = false }: { terminal: string | null; planner: PlannerLinks; primary?: boolean }) {
+  if (terminal === null) return null
+  if (planner.live !== null && !planner.live.includes(terminal)) return <span className="text-xs text-muted">Its planner has ended.</span>
+  return (
+    <button type="button" onClick={() => planner.open(terminal)}
+      className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] ${primary ? 'bg-accent font-semibold text-bg' : 'border border-line text-text'}`}>
+      Open its planner in Sessions
+    </button>
   )
 }
 
@@ -89,7 +141,7 @@ function failureText(failure: ReadFailure): string {
   return failure.status === null ? 'Could not read the plans.' : refusalText(failure.status, 'read the plans')
 }
 
-function PlanCard({ plan }: { plan: PlanSummary }) {
+function PlanCard({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks }) {
   const waiting = plan.state.kind === 'waiting'
   return (
     <article className={`grid grid-cols-1 items-center gap-4 rounded-xl border bg-surface px-5 py-[18px] md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,1fr)] md:gap-5 ${waiting ? 'border-attn' : 'border-line'}`}>
@@ -98,7 +150,7 @@ function PlanCard({ plan }: { plan: PlanSummary }) {
         <p className="m-0 line-clamp-2 break-words text-[15px] font-semibold">{plan.idea}</p>
         <p className="m-0 mt-1 flex flex-wrap gap-x-2 font-mono text-xs text-muted [&>span+span]:before:mr-2 [&>span+span]:before:content-['·']">
           <span>{plan.repository.label}</span>
-          {plan.repository.isNew && <span>new repository</span>}
+          {plan.repository.isNew && <span>new project</span>}
           {plan.repository.path && <span className="truncate">{plan.repository.path}</span>}
         </p>
         {plan.unreadable && <p className="m-0 mt-1 text-[13px] text-attn">This plan&apos;s file could not be read</p>}
@@ -108,7 +160,7 @@ function PlanCard({ plan }: { plan: PlanSummary }) {
         <p className="m-0 mt-2 text-[13px] text-muted">{plan.current ? stepTitle(plan.current) : 'All steps done'}</p>
         {plan.nextApproval && <p className="m-0 mt-1 text-xs text-muted">Next approval {plan.nextApproval.id}: {plan.nextApproval.what}</p>}
       </div>
-      <PlanBadge plan={plan} />
+      <PlanBadge plan={plan} planner={planner} />
     </article>
   )
 }
@@ -134,20 +186,31 @@ function segmentColour(step: StepMark, waiting: boolean): string {
   return 'bg-line'
 }
 
-function PlanBadge({ plan }: { plan: PlanSummary }) {
+/** The plan's status, and what Simon does about it: every status has an action or says none is needed (#197, B3). */
+function PlanBadge({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks }) {
   const { state } = plan
+  const terminal = plan.planner ?? null
   if (state.kind === 'waiting') {
     return (
       <div className="flex flex-col items-start gap-1 md:items-end md:text-right">
         <span className="whitespace-nowrap rounded-full bg-attn-tint px-3 py-1 text-[13px] font-semibold text-attn">{state.label}</span>
         {state.detail && <span className="text-xs text-muted">{state.detail}</span>}
+        <span className="text-xs text-text">{state.where}</span>
+        <PlannerLink terminal={terminal} planner={planner} primary />
       </div>
     )
   }
-  if (state.kind === 'building') {
-    return <span className="justify-self-start whitespace-nowrap rounded-full bg-codex-tint px-3 py-1 text-[13px] font-semibold text-codex md:justify-self-end">Building</span>
-  }
   if (state.kind === 'unreadable') return <span className="text-[13px] font-semibold text-attn md:justify-self-end">Could not be read</span>
-  if (state.kind === 'done') return <span className="text-[13px] font-semibold text-ok md:justify-self-end">Done</span>
-  return <span className="text-[13px] text-muted md:justify-self-end">Planner working</span>
+  const status = state.kind === 'building'
+    ? <span className="whitespace-nowrap rounded-full bg-codex-tint px-3 py-1 text-[13px] font-semibold text-codex">Building</span>
+    : state.kind === 'done'
+      ? <span className="text-[13px] font-semibold text-ok">Done</span>
+      : <span className="text-[13px] text-muted">Planner working</span>
+  return (
+    <div className="flex flex-col items-start gap-1 md:items-end md:text-right">
+      {status}
+      <span className="text-xs text-muted">Nothing needed from you now.</span>
+      {state.kind !== 'done' && <PlannerLink terminal={terminal} planner={planner} />}
+    </div>
+  )
 }

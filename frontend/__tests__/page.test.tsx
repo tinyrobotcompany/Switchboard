@@ -334,16 +334,19 @@ describe('the overview page', () => {
     expect(screen.getByTestId('terminal t1').dataset.visible).toBe('true')
   })
 
-  test('the overview reports, for the tabs above it, the agents needing Simon as the window title counts them, and the folders worked in', async () => {
+  test('the overview reports, for the tabs above it, the agents needing Simon as the window title counts them, the folders worked in, and its terminals', async () => {
     const onSummary = vi.fn()
     // Voxa waits for Simon but runs elsewhere: the title and the sidebar count only Switchboard's own terminals.
     const { rerender } = render(<OverviewView overview={buildOverview(sessions, now)} now={now} sessions={sessions} status="live" onSummary={onSummary} />)
     // The folders are those New agent offers as recent projects: the sessions grouped by folder, then the terminals.
-    await waitFor(() => expect(onSummary).toHaveBeenLastCalledWith({ needsYou: 0, recentProjects: ['/p/Weather_Station'] }))
+    await waitFor(() => expect(onSummary).toHaveBeenLastCalledWith({ needsYou: 0, recentProjects: ['/p/Weather_Station'], terminals: [] }))
 
     const terminals = [{ id: 't2', agent: 'codex' as const, projectDirectory: '/p/Voxa', startedAt: '2026-12-04T11:00:00Z', sessionId: 'v' }]
     rerender(<OverviewView overview={buildOverview(sessions, now)} now={now} sessions={sessions} status="live" terminals={terminals} onSummary={onSummary} />)
-    await waitFor(() => expect(onSummary).toHaveBeenLastCalledWith({ needsYou: 1, recentProjects: ['/p/Weather_Station', '/p/Voxa'] }))
+    await waitFor(() => expect(onSummary).toHaveBeenLastCalledWith({ needsYou: 1, recentProjects: ['/p/Weather_Station', '/p/Voxa'], terminals: ['t2'] }))
+    // #197: before the terminals have been read once, the Plan tab is told nothing about them.
+    rerender(<OverviewView overview={buildOverview(sessions, now)} now={now} sessions={sessions} status="live" terminals={[]} terminalsRead={false} onSummary={onSummary} />)
+    await waitFor(() => expect(onSummary).toHaveBeenLastCalledWith({ needsYou: 0, recentProjects: ['/p/Weather_Station'], terminals: null }))
   })
 
   test('a reply that arrives while the overview is hidden behind another tab stays unread', () => {

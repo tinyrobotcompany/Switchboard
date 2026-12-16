@@ -12,7 +12,8 @@ export interface StepMark {
 
 /** What the plan list says a plan is doing. Only `waiting` needs Simon. */
 export type Standing =
-  | { kind: 'waiting'; label: string; detail: string | null }
+  // `where`: where Simon acts on it, until the Plan tab can (#173, #171): no status without an action (#197, B3).
+  | { kind: 'waiting'; label: string; detail: string | null; where: string }
   | { kind: 'building' }
   | { kind: 'working' }
   | { kind: 'done' }
@@ -29,6 +30,8 @@ export interface PlanSummary {
   unreadable: boolean
   /** The next approval the plan will wait for, when it is not waiting at one now (WF-07); null when none is left. */
   nextApproval: { id: string; what: string } | null
+  /** The terminal its planner runs in, or null when none is recorded (#197: the card leads there). */
+  planner: string | null
 }
 
 /** S11 and S12 are the Build view's steps (PRD §5.1, PUI-03). */
@@ -53,6 +56,7 @@ export function summarise({ plan, workflow, unreadable = false }: PlanEntry): Pl
     },
     unreadable,
     nextApproval: next ? { id: next.id, what: next.what } : null,
+    planner: plan.planner?.terminal ?? null,
     steps,
     current,
     // A plan whose file cannot be read takes no reply, so it does not wait for Simon whatever its last state said.
@@ -82,14 +86,14 @@ function stateOf({ plan, workflow }: PlanEntry, current: StepMark | null): Stand
   const waiting = plan.waitingFor
   if (waiting?.kind === 'approval') {
     const what = workflow?.approvals.find((approval) => approval.id === waiting.approval)?.what ?? null
-    return { kind: 'waiting', label: `Approval ${waiting.approval}`, detail: what }
+    return { kind: 'waiting', label: `Approval ${waiting.approval}`, detail: what, where: "Approve it in the planner's terminal." }
   }
   if (waiting?.kind === 'answers') {
     const open = plan.questions.filter((q) => q.step === waiting.step && (q.status === 'open' || q.status === 'later')).length
-    return { kind: 'waiting', label: 'Answer questions', detail: `${open} ${open === 1 ? 'question' : 'questions'} open` }
+    return { kind: 'waiting', label: 'Answer questions', detail: `${open} ${open === 1 ? 'question' : 'questions'} open`, where: "Answer them in the planner's terminal." }
   }
   if (waiting?.kind === 'followUpsDone') {
-    return { kind: 'waiting', label: 'Follow-ups done?', detail: 'Say whether the follow-up questions are done' }
+    return { kind: 'waiting', label: 'Follow-ups done?', detail: 'Say whether the follow-up questions are done', where: "Say it in the planner's terminal." }
   }
   if (current === null) return { kind: 'done' }
   return BuildSteps.has(current.id) ? { kind: 'building' } : { kind: 'working' }
