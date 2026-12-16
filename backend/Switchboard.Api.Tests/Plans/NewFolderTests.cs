@@ -27,6 +27,17 @@ public sealed class NewFolderTests : IDisposable
     }
 
     [Fact]
+    public void A_failure_that_is_not_something_already_there_reports_its_own_cause()
+    {
+        // R6 (#170 rules, review 7): "already exists" only when something is there; a name too long for the file
+        // system is another failure, and is reported as itself.
+        var folder = Path.Combine(parent, new string('n', 300));
+
+        Assert.ThrowsAny<IOException>(() => NewFolder.TryCreate(folder));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(parent)); // Nothing staged is left behind.
+    }
+
+    [Fact]
     public void A_folder_that_already_exists_even_empty_is_not_taken()
     {
         var folder = Directory.CreateDirectory(Path.Combine(parent, "plant-care")).FullName;

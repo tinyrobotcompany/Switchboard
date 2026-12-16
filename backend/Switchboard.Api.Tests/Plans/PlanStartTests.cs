@@ -113,6 +113,7 @@ public sealed class PlanStartTests : IDisposable
         { "an existing folder with a line break", """{"idea":"x","repository":{"path":"{home}/Line\nBreak","name":null,"isNew":false},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Choose a folder whose path has no line breaks or other control characters." },
         { "a new repository's folder with a line break", """{"idea":"x","repository":{"path":"{home}/Projects/plant\ncare","name":"example/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Choose a folder whose path has no line breaks or other control characters." },
         { "a new repository's parent with a tab", """{"idea":"x","repository":{"path":"{home}/Tab\tParent/plant-care","name":"example/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Choose a folder whose path has no line breaks or other control characters." },
+        { "a new repository's folder name past 255 bytes", """{"idea":"x","repository":{"path":"{home}/Projects/{longleaf}","name":"example/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Choose a shorter folder name: at most 255 bytes." },
         { "a new repository with no parent", """{"idea":"x","repository":{"path":"{home}/Nowhere/plant-care","name":"example/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Create the new repository in an existing folder inside your home folder." },
         { "a new repository outside home", """{"idea":"x","repository":{"path":"/tmp/plant-care","name":"example/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Create the new repository in an existing folder inside your home folder." },
         { "a new repository's folder that exists", """{"idea":"x","repository":{"path":"{home}/Voxa","name":"example/voxa","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.Conflict, "{home}/Voxa already exists. Choose another name, or start the plan in the existing folder." },
@@ -129,7 +130,7 @@ public sealed class PlanStartTests : IDisposable
         Folder("Tab\tParent");
         var home = factory.HomeDirectory;
 
-        using var response = await SendAsync(body.Replace("{home}", home, StringComparison.Ordinal).Replace("{long}", new string('x', 4001), StringComparison.Ordinal).Replace("{longname}", new string('n', 1030), StringComparison.Ordinal));
+        using var response = await SendAsync(body.Replace("{home}", home, StringComparison.Ordinal).Replace("{long}", new string('x', 4001), StringComparison.Ordinal).Replace("{longname}", new string('n', 1030), StringComparison.Ordinal).Replace("{longleaf}", new string('n', 256), StringComparison.Ordinal));
 
         Assert.Equal(status, response.StatusCode);
         Assert.Equal(error.Replace("{home}", ProjectRealPath(home), StringComparison.Ordinal), await ErrorAsync(response));
