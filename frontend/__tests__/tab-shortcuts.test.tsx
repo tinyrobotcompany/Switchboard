@@ -35,6 +35,17 @@ describe('the same rule for the terminal text size', () => {
     const reset = textSizeKey(key('Digit0', 'à', { metaKey: true }), true)
     expect(reset?.({ ...DefaultAppearance, fontSize: DefaultAppearance.fontSize + 4 }).fontSize).toBe(DefaultAppearance.fontSize)
   })
+
+  // Round-4 review (#170): with NumLock off the keypad 0 is Insert, and Ctrl+Insert copies on Linux, so the keypad
+  // resets the text size only when it types 0.
+  test('Ctrl+Insert on the keypad copies on Linux and leaves the text size alone', () => {
+    expect(textSizeKey(key('Numpad0', 'Insert', { ctrlKey: true }), false)).toBeNull()
+  })
+
+  test('Ctrl+0 on the keypad with NumLock on still resets the text size', () => {
+    const reset = textSizeKey(key('Numpad0', '0', { ctrlKey: true }), false)
+    expect(reset?.({ ...DefaultAppearance, fontSize: DefaultAppearance.fontSize + 4 }).fontSize).toBe(DefaultAppearance.fontSize)
+  })
 })
 
 describe('the tab shortcuts on the page', () => {

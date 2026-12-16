@@ -252,8 +252,9 @@ export function textSizeKey(event: KeyboardEvent, mac: boolean): ((now: Appearan
   if ((mac ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey) || event.altKey) return null
   if (event.key === '=' || event.key === '+') return biggerText
   if (event.key === '-' || event.key === '_') return smallerText
-  // By the key's place too: on AZERTY the 0 key types à unless Shift is held (#170).
-  if (event.key === '0' || event.code === 'Digit0' || event.code === 'Numpad0') return (now) => ({ ...now, fontSize: DefaultAppearance.fontSize })
+  // The main-row 0 by its place too: on AZERTY it types à unless Shift is held (#170). The keypad only when it types 0:
+  // with NumLock off it is Insert, and Ctrl+Insert copies on Linux.
+  if (event.key === '0' || event.code === 'Digit0') return (now) => ({ ...now, fontSize: DefaultAppearance.fontSize })
   return null
 }
 
