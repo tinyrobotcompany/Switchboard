@@ -6,9 +6,25 @@ namespace Switchboard.Api.Plans;
 /// One change to a plan at a time (rule R7): a send of answers, an archive, a restore or a delete of the same plan never
 /// run together, so a send never writes into a plan folder that is being moved or removed. Only valid plan ids get one.
 /// </summary>
-internal static class PlanLocks
+public static class PlanLocks
 {
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> Locks = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The full path of one plan's folder inside <paramref name="parent"/>: resolved, then checked to stay inside it, before
+    /// anything is read, moved or removed there (CodeQL cs/path-injection). Ids are checked against the id pattern first.
+    /// </summary>
+    public static string FolderIn(string parent, string planId)
+    {
+        var root = Path.GetFullPath(parent).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var full = Path.GetFullPath(Path.Combine(root, planId));
+        if (!full.StartsWith(root, StringComparison.Ordinal) || full.Length == root.Length)
+        {
+            throw new ArgumentException("not a plan folder name", nameof(planId));
+        }
+
+        return full;
+    }
 
     public static SemaphoreSlim For(string planId) => Locks.GetOrAdd(planId, _ => new SemaphoreSlim(1, 1));
 

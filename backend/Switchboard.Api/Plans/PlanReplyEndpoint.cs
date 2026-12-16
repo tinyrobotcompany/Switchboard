@@ -69,7 +69,7 @@ public static partial class PlanReplyEndpoint
                 return Error(StatusCodes.Status409Conflict, problem);
             }
 
-            var planFolder = Path.Combine(options.Value.StateDirectory, "plans", id);
+            var planFolder = PlanLocks.FolderIn(Path.Combine(options.Value.StateDirectory, "plans"), id);
             if (!Directory.Exists(planFolder) || new DirectoryInfo(planFolder).LinkTarget is not null)
             {
                 return Error(StatusCodes.Status404NotFound, NotThere); // Never made again by the send (R7).

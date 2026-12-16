@@ -28,7 +28,7 @@ public static class PlanKeepEndpoints
                     : Error(StatusCodes.Status409Conflict, "Switchboard could not archive the plan: its archive folder is not its own.")));
         app.MapPost("/api/plans/archived/{id}/restore", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
             OwnId(id) is not { } plan ? NotFound() : ChangeAsync(plan, Path.Combine(options.Value.StateDirectory, "archive", "plans"), terminals,
-                folder => Move(folder, Path.Combine(Listed(options), plan), "A plan with this name is in the list. Archive or delete it first."), stopPlanner: false));
+                folder => Move(folder, PlanLocks.FolderIn(Listed(options), plan), "A plan with this name is in the list. Archive or delete it first."), stopPlanner: false));
         app.MapDelete("/api/plans/{id}", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
             OwnId(id) is not { } plan ? NotFound() : ChangeAsync(plan, Listed(options), terminals, Delete));
         app.MapDelete("/api/plans/archived/{id}", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
@@ -74,7 +74,7 @@ public static class PlanKeepEndpoints
 
     private static string Listed(IOptions<LocalServerOptions> options) => Path.Combine(options.Value.StateDirectory, "plans");
 
-    private static string Archive(IOptions<LocalServerOptions> options, string id) => Path.Combine(options.Value.StateDirectory, "archive", "plans", id);
+    private static string Archive(IOptions<LocalServerOptions> options, string id) => PlanLocks.FolderIn(Path.Combine(options.Value.StateDirectory, "archive", "plans"), id);
 
     private static async Task<IResult> ChangeAsync(
         string id, string parent, ITerminalHost terminals, Func<string, IResult?> change, bool stopPlanner = true, Func<IResult?>? check = null)
@@ -94,7 +94,7 @@ public static class PlanKeepEndpoints
         await gate.WaitAsync();
         try
         {
-            var folder = Path.Combine(parent, id);
+            var folder = PlanLocks.FolderIn(parent, id);
             // Checked before any change: a real folder, not a link; and what would refuse the change (R10).
             var archived = Path.GetFileName(Path.GetDirectoryName(parent)) == "archive";
             if (!Directory.Exists(folder) || new DirectoryInfo(folder).LinkTarget is not null
