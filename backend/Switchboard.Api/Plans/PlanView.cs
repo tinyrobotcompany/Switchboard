@@ -14,7 +14,7 @@ internal sealed record PlanView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Unreadable,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Sent = null)
 {
-    private static readonly System.Text.RegularExpressions.Regex ReplyFile = new(@"^(?<target>(?:Q|F)-\d{2,3}|S\d{1,2})-r(?<revision>\d{1,9})\.json$");
+    private static readonly System.Text.RegularExpressions.Regex ReplyFile = new(@"^(?<target>(?:Q|F)-[0-9]{2,3}|S[0-9]{1,2})-r(?<revision>[0-9]{1,9})\.json$"); // ASCII digits only (R15).
 
     public static PlanView Of(PlanEntry entry) => new(entry.Plan, WorkflowView.Of(entry.Workflow), entry.Unreadable);
 
@@ -42,7 +42,9 @@ internal sealed record PlanView(
 
             return [.. folder.EnumerateFiles()
                 .Select(file => ReplyFile.Match(file.Name))
-                .Where(match => match.Success && long.Parse(match.Groups["revision"].Value, System.Globalization.CultureInfo.InvariantCulture) == current)
+                .Where(match => match.Success
+                    && long.TryParse(match.Groups["revision"].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var revisionOfFile)
+                    && revisionOfFile == current)
                 .Select(match => match.Groups["target"].Value)
                 .Order(StringComparer.Ordinal)];
         }
