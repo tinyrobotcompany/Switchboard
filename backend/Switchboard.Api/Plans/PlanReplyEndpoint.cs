@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -29,9 +28,6 @@ public static partial class PlanReplyEndpoint
     private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private static readonly JsonSerializerOptions FileJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    // One send per plan at a time, so two sends never pass the checks together.
-    private static readonly ConcurrentDictionary<string, SemaphoreSlim> Sending = new(StringComparer.Ordinal);
-
     public static void MapPlanReplies(this WebApplication app) => app.MapPost("/api/plans/{id}/replies", SendAsync);
 
     private static async Task<IResult> SendAsync(
@@ -53,7 +49,8 @@ public static partial class PlanReplyEndpoint
             return refusal!;
         }
 
-        var gate = Sending.GetOrAdd(id, _ => new SemaphoreSlim(1, 1));
+        // One change to this plan at a time (R7): two sends never pass the checks together, and no archive or delete runs meanwhile.
+        var gate = PlanLocks.For(id);
         await gate.WaitAsync(cancellationToken);
         string? planner;
         try
@@ -72,14 +69,19 @@ public static partial class PlanReplyEndpoint
                 return Error(StatusCodes.Status409Conflict, problem);
             }
 
-            var folder = Path.Combine(options.Value.StateDirectory, "plans", id, "replies");
-            var written = Write(folder, id, send);
+            var planFolder = Path.Combine(options.Value.StateDirectory, "plans", id);
+            if (!Directory.Exists(planFolder) || new DirectoryInfo(planFolder).LinkTarget is not null)
+            {
+                return Error(StatusCodes.Status404NotFound, NotThere); // Never made again by the send (R7).
+            }
+
+            var written = Write(Path.Combine(planFolder, "replies"), id, send);
             if (written is not null)
             {
                 return written;
             }
 
-            planner = good.Plan.GetProperty("planner").GetProperty("terminal").GetString();
+            planner = PlanLocks.PlannerTerminal(planFolder); // Only the terminal Switchboard started it in (R6).
         }
         finally
         {

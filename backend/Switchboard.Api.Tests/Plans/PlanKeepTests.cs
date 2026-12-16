@@ -31,6 +31,7 @@ public sealed class PlanKeepTests : IDisposable
         var plan = state.ReadPlan(id);
         plan["planner"]!["terminal"] = Planner;
         state.WritePlan(id, plan);
+        state.WriteStart(id, Planner); // Switchboard started it, in this terminal.
         terminals.Listed.Add(new OwnedTerminal(Planner, AgentKind.ClaudeCode, "/p/plant-care", DateTimeOffset.UnixEpoch));
     }
 
@@ -142,6 +143,48 @@ public sealed class PlanKeepTests : IDisposable
         Assert.True(File.Exists(Path.Combine(elsewhere, "plan.json")));
         Assert.True(Directory.Exists(Path.Combine(state.Plans, "_workflows")));
         Assert.Empty(terminals.Stops);
+    }
+
+    // Rules R6 and R10, added after the local review (rules-173-171.md).
+
+    [Theory]
+    [InlineData("POST", "archive")]
+    [InlineData("DELETE", "")]
+    public async Task Only_the_terminal_Switchboard_started_the_plan_in_is_ended_never_one_the_plan_file_names(string method, string action) // R6
+    {
+        const string other = "7a2d2c8f-3f5a-4d66-8e9b-4a2a2f1fab02";
+        terminals.Listed.Add(new OwnedTerminal(other, AgentKind.ClaudeCode, "/p/other", DateTimeOffset.UnixEpoch));
+        var plan = state.ReadPlan(id);
+        plan["planner"]!["terminal"] = other; // plan.json is written by the agent.
+        state.WritePlan(id, plan);
+
+        using var response = await SendAsync(new HttpMethod(method), action == "" ? $"/api/plans/{id}" : $"/api/plans/{id}/{action}");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal([Planner], terminals.Stops);
+    }
+
+    [Fact]
+    public async Task A_plan_Switchboard_did_not_start_ends_no_terminal() // R6
+    {
+        File.Delete(Path.Combine(Live, "start.json"));
+
+        using var response = await SendAsync(HttpMethod.Delete, $"/api/plans/{id}");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Empty(terminals.Stops);
+    }
+
+    [Fact]
+    public async Task An_archive_that_is_refused_leaves_the_planner_running() // R10
+    {
+        Directory.CreateDirectory(Archived);
+
+        using var response = await SendAsync(HttpMethod.Post, $"/api/plans/{id}/archive");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Empty(terminals.Stops);
+        Assert.True(Directory.Exists(Live));
     }
 
     [Fact]

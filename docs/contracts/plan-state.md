@@ -152,9 +152,13 @@ Texts are at most 4,000 characters, without control characters other than line b
 
 **Telling the planner.** After writing a reply that acts, Switchboard sends the planner's own
 Switchboard-owned session the fixed line `Simon replied in the Plan tab. Read the plan state file.`,
-only when it waits for input, and never anything else (ADR-0011). Its agent waits for input when its turn has
-finished or it asked Simon a question, with no tool running: never at a permission prompt. A planner that is not
-waiting gets the line once it waits, once however many sends arrived meanwhile, since it reads every reply.
+only when it waits for input, and never anything else (ADR-0011). The planner's session is the terminal Switchboard
+recorded in the plan's `start.json` when it started the plan; `planner.terminal` in plan.json, written by the
+agent, is never used to choose it. A plan with no such terminal gets nothing typed (`plannerEnded`). Its agent waits
+for input when its turn has finished, with no tool running: never at a permission prompt or in a question dialog,
+where Enter would pick an answer. A planner that is not waiting, or that could not be typed into, gets the line once
+it waits, one notice at a time, however many sends arrived meanwhile, since it reads every reply. Saved answers are
+always answered as saved (201 or 202), whatever happens to the notice.
 
 ## Archiving and deleting plans (Simon, 2026-12-16)
 
@@ -162,7 +166,8 @@ waiting gets the line once it waits, once however many sends arrived meanwhile, 
 `POST /api/plans/archived/{id}/restore` moves it back, refused with 409 when a plan with that id is listed.
 `DELETE /api/plans/{id}` and `DELETE /api/plans/archived/{id}` remove the plan folder (a plan still starting too):
 links inside it are removed as links, and the project folder is never touched. Archiving or deleting first ends the
-plan's planner terminal if it still runs. An id that is not a plan of Switchboard's own, or a folder that is a link,
+plan's planner terminal (the one in its `start.json`) if it still runs, after every check that could refuse the
+change. Sends, archives, restores and deletes of one plan run one at a time. An id that is not a plan of Switchboard's own, or a folder that is a link,
 is 404. `GET /api/plans` also answers `archived: [{ "id", "idea" }]`, the idea masked.
 
 ## Writing outside the repository

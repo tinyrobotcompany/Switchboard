@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Switchboard.Api.Tests.Security;
 using Switchboard.Api.Tests.Terminals;
+using Switchboard.Application.Plans;
 using Switchboard.Application.Terminals;
 using Switchboard.Domain.Sessions;
 
@@ -21,6 +22,8 @@ public sealed class PlanReplyTests : IDisposable
     private const string Notice = "Simon replied in the Plan tab. Read the plan state file.";
     private const string Planner = "6f1c1b7e-2f4f-4c55-9d8a-3f1f1e0f9a01";
     private const string PlannerSession = "0b0b0b0b-1111-4222-8333-444444444444";
+    private const string Other = "7a2d2c8f-3f5a-4d66-8e9b-4a2a2f1fab02";
+    private const string OtherSession = "0c0c0c0c-1111-4222-8333-555555555555";
     private readonly PlanStateFolder state = new();
     private readonly FakeTerminalHost terminals = new();
     private readonly SwitchboardFactory factory;
@@ -35,6 +38,7 @@ public sealed class PlanReplyTests : IDisposable
         var plan = state.ReadPlan(id);
         plan["planner"]!["terminal"] = Planner;
         state.WritePlan(id, plan);
+        state.WriteStart(id, Planner); // Switchboard started it, in this terminal.
         Directory.Delete(Path.Combine(state.Plans, id, "replies"), recursive: true); // The fixture's own pending reply; each test sets its own.
         terminals.Listed.Add(new OwnedTerminal(Planner, AgentKind.ClaudeCode, "/p/plant-care", DateTimeOffset.UnixEpoch, SessionId: PlannerSession));
         Waiting(AttentionKind.Finished); // The planner has asked its questions and waits.
@@ -173,6 +177,7 @@ public sealed class PlanReplyTests : IDisposable
     [Theory]
     [InlineData("busy")]
     [InlineData("at a permission prompt")]
+    [InlineData("in a question dialog")] // R8: AskUserQuestion is a selector: Enter would answer it.
     [InlineData("not matched to its session yet")]
     public async Task A_planner_that_is_not_waiting_gets_the_line_once_it_waits_and_only_once(string because)
     {
@@ -183,6 +188,9 @@ public sealed class PlanReplyTests : IDisposable
                 break;
             case "at a permission prompt":
                 Waiting(AttentionKind.PermissionPrompt);
+                break;
+            case "in a question dialog":
+                Waiting(AttentionKind.QuestionToSimon);
                 break;
             default:
                 terminals.Listed[0] = terminals.Listed[0] with { SessionId = null };
@@ -218,8 +226,119 @@ public sealed class PlanReplyTests : IDisposable
         Assert.Empty(terminals.Lines);
     }
 
-    private void Waiting(AttentionKind kind) =>
-        app.Sessions.Receive(new SessionEvent(PlannerSession, null, DateTimeOffset.UtcNow, "{}", new AttentionRaised(kind, null)));
+    // Rules R5–R9, added after the local review (rules-173-171.md).
+
+    [Fact]
+    public async Task Answers_saved_are_reported_as_saved_even_when_the_planner_cannot_be_typed_into_and_it_is_told_later() // R5
+    {
+        terminals.TypeFailure = _ => new TerminalHostException("send-keys failed");
+
+        using var response = await SendAsync(7, Answer("Q-07", "x"));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal("waiting", await NoticeOf(response));
+        Assert.Single(Directory.EnumerateFiles(Replies));
+        terminals.TypeFailure = null;
+        await Eventually(() => terminals.Lines.Count == 1);
+        Assert.Equal([(Planner, Notice)], terminals.Lines);
+    }
+
+    [Fact]
+    public async Task The_line_goes_only_to_the_terminal_Switchboard_started_the_plan_in_never_one_the_plan_file_names() // R6
+    {
+        terminals.Listed.Add(new OwnedTerminal(Other, AgentKind.ClaudeCode, "/p/other", DateTimeOffset.UnixEpoch, SessionId: OtherSession));
+        Waiting(AttentionKind.Finished, OtherSession);
+        var plan = state.ReadPlan(id);
+        plan["planner"]!["terminal"] = Other; // plan.json is written by the agent.
+        state.WritePlan(id, plan);
+
+        using var response = await SendAsync(7, Answer("Q-07", "x"));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal([(Planner, Notice)], terminals.Lines);
+    }
+
+    [Fact]
+    public async Task A_plan_Switchboard_did_not_start_has_its_answers_saved_and_nothing_typed() // R6
+    {
+        File.Delete(Path.Combine(state.Plans, id, "start.json"));
+
+        using var response = await SendAsync(7, Answer("Q-07", "x"));
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Single(Directory.EnumerateFiles(Replies));
+        await Task.Delay(300);
+        Assert.Empty(terminals.Lines);
+    }
+
+    [Fact]
+    public async Task A_send_during_an_archive_of_the_same_plan_waits_for_it_and_never_makes_the_plan_folder_again() // R7
+    {
+        terminals.ListHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var archive = RequestAsync(HttpMethod.Post, $"/api/plans/{id}/archive");
+        await terminals.ListWaiting.Task.WaitAsync(TimeSpan.FromSeconds(10)); // The archive holds the plan while it ends its planner.
+        var send = SendAsync(7, Answer("Q-07", "x"));
+        await Task.Delay(300);
+        terminals.ListHold.SetResult();
+
+        using var archived = await archive;
+        using var sent = await send;
+
+        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NotFound), (archived.StatusCode, sent.StatusCode));
+        Assert.False(Directory.Exists(Path.Combine(state.Plans, id)));
+    }
+
+    [Fact]
+    public async Task A_planner_being_told_is_never_told_twice_at_once() // R9
+    {
+        var notices = new PlannerNotices(terminals, app.Sessions);
+        Waiting(AttentionKind.PermissionPrompt);
+        await notices.RequestAsync(Planner, CancellationToken.None); // Pending.
+        Waiting(AttentionKind.Finished);
+        terminals.TypeHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var request = notices.RequestAsync(Planner, CancellationToken.None);
+        var flush = notices.FlushAsync(CancellationToken.None);
+        await Task.Delay(200);
+        terminals.TypeHold.SetResult();
+        await request;
+        await flush;
+
+        Assert.Equal([(Planner, Notice)], terminals.Lines);
+        Assert.Equal(1, terminals.MostTypingAtOnce);
+        Assert.Empty(notices.Pending);
+    }
+
+    [Fact]
+    public async Task A_planner_whose_notice_fails_stays_pending_and_never_stops_the_others_being_told() // R9
+    {
+        terminals.Listed.Add(new OwnedTerminal(Other, AgentKind.ClaudeCode, "/p/other", DateTimeOffset.UnixEpoch, SessionId: OtherSession));
+        var notices = new PlannerNotices(terminals, app.Sessions);
+        Waiting(AttentionKind.PermissionPrompt);
+        Waiting(AttentionKind.PermissionPrompt, OtherSession);
+        await notices.RequestAsync(Planner, CancellationToken.None);
+        await notices.RequestAsync(Other, CancellationToken.None);
+        terminals.TypeFailure = terminal => terminal == Planner ? new TerminalHostException("send-keys failed") : null;
+        Waiting(AttentionKind.Finished);
+        Waiting(AttentionKind.Finished, OtherSession);
+
+        await notices.FlushAsync(CancellationToken.None);
+
+        Assert.Equal([(Other, Notice)], terminals.Lines);
+        Assert.Equal([Planner], notices.Pending);
+    }
+
+    private void Waiting(AttentionKind kind, string session = PlannerSession) =>
+        app.Sessions.Receive(new SessionEvent(session, null, DateTimeOffset.UtcNow, "{}", new AttentionRaised(kind, null)));
+
+    private async Task<HttpResponseMessage> RequestAsync(HttpMethod method, string path)
+    {
+        using var client = app.CreateLocalClient();
+        var secret = await app.SignInAsync(client);
+        var request = new HttpRequestMessage(method, path);
+        request.Headers.Add("Origin", SwitchboardFactory.LocalOrigin);
+        return await client.SendAsync(SwitchboardFactory.WithCookie(request, secret));
+    }
 
     private static JsonObject Answer(string target, string text) => Reply("answer", target, text);
 
