@@ -1,0 +1,156 @@
+using System.Text.Json;
+using Microsoft.Extensions.Options;
+using Switchboard.Api.Security;
+using Switchboard.Application.Terminals;
+using Switchboard.Domain.Plans;
+using Switchboard.Domain.Sessions;
+
+namespace Switchboard.Api.Plans;
+
+/// <summary>
+/// Archive, restore and delete a plan from the Plan tab (Simon, 2026-12-16; rules K1–K4). Only the plan's own folder in
+/// Switchboard's state is moved or removed: <c>&lt;state&gt;/plans/&lt;id&gt;</c> or its archived copy in
+/// <c>&lt;state&gt;/archive/plans/&lt;id&gt;</c>. Never the project folder, and never anything a link points to. Its
+/// planner is ended first, so nothing keeps writing to a plan that is gone.
+/// </summary>
+public static class PlanKeepEndpoints
+{
+    private const string NotThere = "This plan is no longer there. Reload the page.";
+    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+
+    // One change to the plans at a time, so two clicks never act twice.
+    private static readonly SemaphoreSlim Changing = new(1, 1);
+
+    public static void MapPlanKeeping(this WebApplication app)
+    {
+        app.MapPost("/api/plans/{id}/archive", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
+            ChangeAsync(id, Listed(options), terminals, folder => Move(folder, Archive(options, id), "Switchboard could not archive the plan. Try again.")));
+        app.MapPost("/api/plans/archived/{id}/restore", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
+            ChangeAsync(id, Path.Combine(options.Value.StateDirectory, "archive", "plans"), terminals,
+                folder => Move(folder, Path.Combine(Listed(options), id), "A plan with this name is in the list. Archive or delete it first."), stopPlanner: false));
+        app.MapDelete("/api/plans/{id}", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
+            ChangeAsync(id, Listed(options), terminals, Delete));
+        app.MapDelete("/api/plans/archived/{id}", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
+            ChangeAsync(id, Path.Combine(options.Value.StateDirectory, "archive", "plans"), terminals, Delete));
+    }
+
+    /// <summary>The archived plans, for the Plan tab's "Archived" list: their id and idea, read from plan.json or start.json.</summary>
+    public static IReadOnlyList<object> ReadArchived(string stateDirectory)
+    {
+        var archive = Path.Combine(stateDirectory, "archive", "plans");
+        if (!Directory.Exists(archive))
+        {
+            return [];
+        }
+
+        var archived = new List<(string Id, string Idea)>();
+        foreach (var folder in Directory.EnumerateDirectories(archive))
+        {
+            var id = Path.GetFileName(folder);
+            if (PlanId.IsValid(id) && new DirectoryInfo(folder).LinkTarget is null && IdeaOf(folder) is { } idea)
+            {
+                archived.Add((id, SecretMask.Hide(idea)!));
+            }
+        }
+
+        return [.. archived.OrderBy(a => a.Id, StringComparer.Ordinal).Select(a => new { id = a.Id, idea = a.Idea })];
+    }
+
+    private static string Listed(IOptions<LocalServerOptions> options) => Path.Combine(options.Value.StateDirectory, "plans");
+
+    private static string Archive(IOptions<LocalServerOptions> options, string id) => Path.Combine(options.Value.StateDirectory, "archive", "plans", id);
+
+    private static async Task<IResult> ChangeAsync(string id, string parent, ITerminalHost terminals, Func<string, IResult?> change, bool stopPlanner = true)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return Error(StatusCodes.Status501NotImplemented, "Plans run on macOS and Linux only.");
+        }
+
+        await Changing.WaitAsync();
+        try
+        {
+            var folder = Path.Combine(parent, id);
+            // Checked before any change: a plan id of Switchboard's own naming, a real folder, not a link.
+            if (!PlanId.IsValid(id) || !Directory.Exists(folder) || new DirectoryInfo(folder).LinkTarget is not null)
+            {
+                return Error(StatusCodes.Status404NotFound, NotThere);
+            }
+
+            if (stopPlanner && PlannerOf(folder) is { } planner && (await terminals.ListAsync(CancellationToken.None)).Any(t => t.Id == planner))
+            {
+                await terminals.StopAsync(planner, CancellationToken.None);
+            }
+
+            return change(folder) ?? Results.NoContent();
+        }
+        finally
+        {
+            Changing.Release();
+        }
+    }
+
+    private static IResult? Move(string folder, string target, string taken)
+    {
+        if (Directory.Exists(target) || File.Exists(target) || new FileInfo(target).LinkTarget is not null)
+        {
+            return Error(StatusCodes.Status409Conflict, taken);
+        }
+
+        try
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!, OwnerOnly);
+            }
+
+            Directory.Move(folder, target);
+            return null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return Error(StatusCodes.Status500InternalServerError, "Switchboard could not move the plan. Try again.");
+        }
+    }
+
+    /// <summary>Removes the plan folder. Links inside it are removed as links: what they point to is never touched.</summary>
+    private static IResult? Delete(string folder)
+    {
+        try
+        {
+            Directory.Delete(folder, recursive: true);
+            return null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return Error(StatusCodes.Status500InternalServerError, "Switchboard could not delete all of the plan. Reload the page and try again.");
+        }
+    }
+
+    private static string? PlannerOf(string folder) => Read(folder, "plan.json", root => root.GetProperty("planner").GetProperty("terminal").GetString())
+        ?? Read(folder, "start.json", root => root.GetProperty("terminal").GetString());
+
+    private static string? IdeaOf(string folder) => Read(folder, "plan.json", root => root.GetProperty("idea").GetString())
+        ?? Read(folder, "start.json", root => root.GetProperty("idea").GetString());
+
+    private static string? Read(string folder, string name, Func<JsonElement, string?> value)
+    {
+        var file = new FileInfo(Path.Combine(folder, name));
+        if (!file.Exists || file.LinkTarget is not null || file.Length > 1024 * 1024)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllBytes(file.FullName));
+            return value(document.RootElement);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private static IResult Error(int status, string message) => TypedResults.Json(new { error = message }, statusCode: status);
+}

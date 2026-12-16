@@ -156,6 +156,15 @@ only when it waits for input, and never anything else (ADR-0011). Its agent wait
 finished or it asked Simon a question, with no tool running: never at a permission prompt. A planner that is not
 waiting gets the line once it waits, once however many sends arrived meanwhile, since it reads every reply.
 
+## Archiving and deleting plans (Simon, 2026-12-16)
+
+`POST /api/plans/{id}/archive` moves `<state>/plans/<id>` to `<state>/archive/plans/<id>`;
+`POST /api/plans/archived/{id}/restore` moves it back, refused with 409 when a plan with that id is listed.
+`DELETE /api/plans/{id}` and `DELETE /api/plans/archived/{id}` remove the plan folder (a plan still starting too):
+links inside it are removed as links, and the project folder is never touched. Archiving or deleting first ends the
+plan's planner terminal if it still runs. An id that is not a plan of Switchboard's own, or a folder that is a link,
+is 404. `GET /api/plans` also answers `archived: [{ "id", "idea" }]`, the idea masked.
+
 ## Writing outside the repository
 
 The planner writes in its plan folder, outside its repository. Switchboard starts it with that folder
