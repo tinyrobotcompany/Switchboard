@@ -19,8 +19,11 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
     private readonly ISessionEventSink sink;
     private readonly Action<SessionLogFault>? onFault;
     private readonly Dictionary<string, FollowedFile> files = new(StringComparer.Ordinal);
+    // Loaded identities outlive log rotation, like their sessions in the catalog; dormant headers are not cached here.
+    private readonly Dictionary<string, SessionLogFile> codexAncestors = new(StringComparer.Ordinal);
     private readonly HashSet<string> faulted = new(StringComparer.Ordinal);
-    private readonly HashSet<string> deleted = new(StringComparer.Ordinal); // Followed, then gone: cleared if they return.
+    private readonly Dictionary<string, SessionLogFile> deleted = new(StringComparer.Ordinal); // Followed, then gone: cleared if they return.
+    private readonly HashSet<string> clearedCodexPaths = new(StringComparer.Ordinal);
     private readonly Dictionary<string, FileSystemWatcher> watchers = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim changed = new(0, 1);
     private readonly CancellationTokenSource stopping = new();
@@ -169,7 +172,7 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
         {
             lock (checking)
             {
-                return files.Values.Count(f => f.DormantSince is not null);
+                return files.Values.Count(f => f.DormantSince is not null && f.File.Kind != SessionLogKind.CodexSubAgent);
             }
         }
     }
@@ -200,7 +203,7 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
         List<FollowedFile> page;
         lock (checking)
         {
-            page = [.. files.Values.Where(f => f.DormantSince is not null).OrderByDescending(f => f.DormantSince).Take(count)];
+            page = [.. files.Values.Where(f => f.DormantSince is not null && f.File.Kind != SessionLogKind.CodexSubAgent).OrderByDescending(f => f.DormantSince).Take(count)];
         }
 
         var loaded = 0;
@@ -238,11 +241,18 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
         WatchRoot(options.CodexSessionsRoot);
         var found = SessionLogLayout.ClaudeMainSessions(options.ClaudeProjectsRoot)
             .Concat(SessionLogLayout.CodexRollouts(options.CodexSessionsRoot));
-        var toRead = new List<(FollowedFile File, FileInfo Info)>();
+        var toRead = new List<(FollowedFile File, FileInfo Info, bool Wake)>();
         lock (checking)
         {
             var listed = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var (file, info) in found)
+            var identified = IdentifyCodex(found).ToList();
+            // A Codex tree is loaded together: child activity needs its root's kind and launch metadata.
+            var activeRoots = identified.Where(item =>
+                    item.File.Kind is SessionLogKind.CodexRollout or SessionLogKind.CodexSubAgent
+                    && (item.Info.LastWriteTimeUtc >= oldestToRead
+                        || files.TryGetValue(item.File.Path, out var known) && known.DormantSince is null))
+                .Select(item => item.File.SessionId).ToHashSet(StringComparer.Ordinal);
+            foreach (var (file, info) in identified.OrderBy(item => item.File.Kind == SessionLogKind.CodexSubAgent ? 1 : 0))
             {
                 if (cancellationToken.IsCancellationRequested)
                 {
@@ -250,9 +260,10 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
                 }
 
                 listed.Add(file.Path);
-                if (Register(file, info, oldestToRead) is { } followed)
+                var wake = file.Kind is SessionLogKind.CodexRollout or SessionLogKind.CodexSubAgent && activeRoots.Contains(file.SessionId);
+                if (Register(file, info, wake ? DateTime.MinValue : oldestToRead) is { } followed)
                 {
-                    toRead.Add((followed, info));
+                    toRead.Add((followed, info, wake));
                 }
             }
 
@@ -264,14 +275,14 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
                 listed.Add(file.Path);
                 if (Register(file, info, DateTime.MinValue) is { } followed)
                 {
-                    toRead.Add((followed, info));
+                    toRead.Add((followed, info, false));
                 }
             }
 
             ForgetDeletedFiles(listed);
         }
 
-        foreach (var (followed, info) in toRead)
+        foreach (var (followed, info, wake) in toRead)
         {
             if (cancellationToken.IsCancellationRequested)
             {
@@ -286,6 +297,7 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
 
             try
             {
+                if (wake && followed.DormantSince is not null) followed.Wake();
                 ReadHeld(followed, info, cancellationToken);
             }
             finally
@@ -296,6 +308,34 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
     }
 
     /// <summary>The followed file for a listed one, added when first seen; null for a file given up on.</summary>
+    private IEnumerable<(SessionLogFile File, FileInfo Info)> IdentifyCodex(IEnumerable<(SessionLogFile File, FileInfo Info)> found)
+    {
+        var identified = new List<(SessionLogFile File, FileInfo Info)>();
+        var identities = new Dictionary<string, SessionLogFile>(codexAncestors, StringComparer.Ordinal);
+        foreach (var (file, info) in found)
+        {
+            if (file.Kind != SessionLogKind.CodexRollout) { identified.Add((file, info)); continue; }
+            try
+            {
+                var identity = files.TryGetValue(file.Path, out var known) ? known.File : CodexLogIdentity.Identify(file);
+                // Clear the previous owner once, even if the replacement header is still empty or partial.
+                if (deleted.TryGetValue(file.Path, out var previous) && clearedCodexPaths.Add(file.Path))
+                    FollowedFile.Active(previous, options.MaxLineBytes).ClearSession(sink);
+                if (identity is null) continue;
+                identities[file.SessionId] = identity;
+                identified.Add((identity, info));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        foreach (var (file, info) in identified)
+        {
+            // Once resolved, a child's routing survives rotation/deletion of an ancestor's log.
+            var resolved = file.Kind == SessionLogKind.CodexSubAgent && !files.ContainsKey(file.Path)
+                ? CodexLogIdentity.Resolve(file, identities) : file;
+            if (resolved is not null) yield return (resolved, info);
+        }
+    }
+
     private FollowedFile? Register(SessionLogFile file, FileInfo info, DateTime oldestToRead)
     {
         if (faulted.Contains(file.Path))
@@ -316,12 +356,11 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
                 return null; // Removed meanwhile: the next check decides.
             }
 
-            if (deleted.Contains(file.Path))
+            if (deleted.Remove(file.Path))
             {
-                followed.ClearSession(sink); // Its old events go, even if it came back empty.
-                deleted.Remove(file.Path);
+                if (clearedCodexPaths.Remove(file.Path)) followed.MarkCleared();
+                else followed.ClearSession(sink);
             }
-
             files.Add(file.Path, followed);
         }
 
@@ -333,7 +372,15 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
     {
         try
         {
+            if (followed.File.Kind is SessionLogKind.CodexRollout or SessionLogKind.CodexSubAgent
+                && followed.NeedsIdentityRefresh(info.Length, info.LastWriteTimeUtc)
+                && !RefreshCodexIdentity(followed)) return false;
             followed.CatchUp(info.Length, info.LastWriteTimeUtc, sink, cancellationToken);
+            if (followed.DormantSince is null && followed.File.Kind is SessionLogKind.CodexRollout or SessionLogKind.CodexSubAgent)
+            {
+                lock (checking)
+                    codexAncestors[followed.File.SubAgent?.AgentId ?? followed.File.SessionId] = followed.File;
+            }
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -359,6 +406,28 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
         }
     }
 
+    /// <summary>Replacement is an identity boundary, whether or not a scan observed the path missing.</summary>
+    private bool RefreshCodexIdentity(FollowedFile followed)
+    {
+        var old = followed.File;
+        followed.BeginIdentityRefresh(sink);
+        var raw = new SessionLogFile(old.Path, old.SubAgent?.AgentId ?? old.SessionId, SessionLogKind.CodexRollout);
+        var identity = CodexLogIdentity.Identify(raw);
+        if (identity is null) return false;
+        lock (checking)
+        {
+            var identities = new Dictionary<string, SessionLogFile>(codexAncestors, StringComparer.Ordinal);
+            foreach (var other in files.Values.Select(f => f.File)
+                .Where(f => f.Kind is SessionLogKind.CodexRollout or SessionLogKind.CodexSubAgent))
+                identities[other.SubAgent?.AgentId ?? other.SessionId] = other;
+            identities[raw.SessionId] = identity;
+            var resolved = CodexLogIdentity.Resolve(identity, identities);
+            if (resolved is null) return false;
+            followed.SetIdentity(resolved);
+        }
+        return true;
+    }
+
     /// <summary>A failing fault callback must not stop the other files, so its own errors are dropped.</summary>
     private void Report(SessionLogFault fault)
     {
@@ -380,8 +449,8 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
     {
         foreach (var path in files.Keys.Where(path => !listed.Contains(path) && !File.Exists(path)).ToList())
         {
+            deleted[path] = files[path].File;
             files.Remove(path);
-            deleted.Add(path);
         }
     }
 

@@ -16,6 +16,7 @@ public sealed class SessionContractTests
         Ev(new ModelChanged("claude-opus-5-5"), 1),
         Ev(new MessageAdded(MessageRole.User, "Scaffold the backend."), 2),
         Ev(new SubAgentStarted("Write tests", "workflow-subagent", "claude-opus-5-5", null, "wf_1", "Build", "scaffold"), 3, "a1"),
+        Ev(new SubAgentResumed(), 3, "a1"),
         Ev(new LocationChanged("/Users/example/demo/.worktrees/tests", "test/backend"), 3, "a1"),
         Ev(new ToolCallStarted("c1", "Bash", "dotnet test"), 4, "a1"),
         Ev(new ToolCallFinished("c1", Failed: false), 5, "a1"),

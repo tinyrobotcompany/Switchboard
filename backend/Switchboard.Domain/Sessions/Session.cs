@@ -228,7 +228,7 @@ public sealed class Session : Activity
     private static void ApplyToAgent(SubAgent agent, SessionEvent e)
     {
         agent.Touch(e.Timestamp);
-        if (e.Payload is ToolCallStarted)
+        if (e.Payload is ToolCallStarted or SubAgentResumed)
         {
             agent.StartsTool(e.Timestamp);
         }
