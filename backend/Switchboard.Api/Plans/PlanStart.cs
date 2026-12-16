@@ -326,8 +326,7 @@ public static partial class PlanStart
     /// minutes and its planner has not yet written plan.json (option A, Simon, #170 review). A start file that cannot be
     /// read names no folder.
     /// </summary>
-    private static bool StillStarting(string plans, string folder) =>
-        StartingPlans.Read(plans).Any(plan => string.Equals(plan.Repository.Path, folder, ProjectFolder.PathComparison));
+    private static bool StillStarting(string plans, string folder) => StartingPlans.Names(plans, folder);
 
     /// <summary>Removes staged plan folders a failed start left: they are Switchboard's own, never a plan yet.</summary>
     private static void RemoveStaged(string staging)

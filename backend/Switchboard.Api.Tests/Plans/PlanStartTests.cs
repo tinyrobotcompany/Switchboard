@@ -236,6 +236,21 @@ public sealed class PlanStartTests : IDisposable
         Assert.Empty((await ListAsync())["starting"]!.AsArray());
     }
 
+    [Fact]
+    public async Task A_start_file_that_names_the_folder_blocks_a_second_planner_even_if_it_is_not_complete_enough_to_list()
+    {
+        // #197 review: the one-planner-per-folder guard reads only the folder; listing a plan as starting needs more.
+        var folder = Folder("Voxa");
+        var plan = Path.Combine(Plans, "voxa");
+        Directory.CreateDirectory(plan);
+        File.WriteAllText(Path.Combine(plan, "start.json"), $$"""{"repository":{"path":{{JsonSerializer.Serialize(folder)}}},"terminal":null}""");
+
+        using var again = await StartAsync(Existing(folder));
+
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Empty((await ListAsync())["starting"]!.AsArray());
+    }
+
     [Theory]
     [InlineData("its start.json is over ten minutes old")]
     [InlineData("its start.json is not JSON")]

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Switchboard.Api.Terminals;
 using Switchboard.Domain.Plans;
 
 namespace Switchboard.Api.Plans;
@@ -21,32 +22,59 @@ public static class StartingPlans
 
     private const int MaxBytes = 32 * 1024; // As the request start.json is written from.
 
+    /// <summary>The plans to list as starting: only complete start files in plan folders of Switchboard's own naming.</summary>
     public static IReadOnlyList<StartingPlan> Read(string plans)
     {
-        if (!Directory.Exists(plans))
-        {
-            return [];
-        }
-
         var starting = new List<StartingPlan>();
-        foreach (var folder in Directory.EnumerateDirectories(plans))
+        foreach (var start in RecentStartFiles(plans))
         {
-            var id = System.IO.Path.GetFileName(folder);
-            var start = new FileInfo(System.IO.Path.Combine(folder, "start.json"));
-            if (!PlanId.IsValid(id) || new DirectoryInfo(folder).LinkTarget is not null || start.LinkTarget is not null || !start.Exists
-                || start.Length > MaxBytes || File.Exists(System.IO.Path.Combine(folder, "plan.json"))
-                || DateTime.UtcNow - start.LastWriteTimeUtc > For)
-            {
-                continue;
-            }
-
-            if (Parse(id, start) is { } plan)
+            var folder = start.Directory!;
+            if (PlanId.IsValid(folder.Name) && folder.LinkTarget is null && Parse(folder.Name, start) is { } plan)
             {
                 starting.Add(plan);
             }
         }
 
         return [.. starting.OrderBy(plan => plan.Id, StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// Whether a start still in progress names this folder. It reads only the folder, so a start file too incomplete
+    /// to list still blocks a second planner there (#197 review): the guard is never weaker than listing.
+    /// </summary>
+    public static bool Names(string plans, string folder) =>
+        RecentStartFiles(plans).Any(start => PathOf(start) is { } path && string.Equals(path, folder, ProjectFolder.PathComparison));
+
+    /// <summary>Start files written in the last ten minutes whose planner has not written plan.json yet.</summary>
+    private static IEnumerable<FileInfo> RecentStartFiles(string plans)
+    {
+        if (!Directory.Exists(plans))
+        {
+            yield break;
+        }
+
+        foreach (var folder in Directory.EnumerateDirectories(plans))
+        {
+            var start = new FileInfo(System.IO.Path.Combine(folder, "start.json"));
+            if (start.LinkTarget is null && start.Exists && start.Length <= MaxBytes && !File.Exists(System.IO.Path.Combine(folder, "plan.json"))
+                && DateTime.UtcNow - start.LastWriteTimeUtc <= For)
+            {
+                yield return start;
+            }
+        }
+    }
+
+    private static string? PathOf(FileInfo start)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllBytes(start.FullName));
+            return document.RootElement.GetProperty("repository").GetProperty("path").GetString();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return null; // Unreadable: it names no folder.
+        }
     }
 
     private static StartingPlan? Parse(string id, FileInfo start)
