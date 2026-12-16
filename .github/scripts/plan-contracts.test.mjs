@@ -241,3 +241,16 @@ test('replies: "more follow-ups" answers the wait for the end of the follow-up q
   recorded.history.push({ at: '2026-12-15T10:00:00Z', kind: 'moreFollowUps', target: 'S4', text: 'What about offline reminders?', by: 'simon', source: 'tab' });
   assert.deepEqual(validate(schema.plan, recorded), []);
 });
+
+// #171: the reply rules as a shared table, read here and by the backend's Domain tests, so the two never drift.
+test('every shared reply case gets the problem it names, or none', () => {
+  const { cases } = JSON.parse(readFileSync(path.join(fixtures, 'reply-cases.json'), 'utf8'));
+  assert.ok(cases.length > 0);
+  for (const c of cases) {
+    const plan = structuredClone(loadPlan(c.plan));
+    if (c.patch?.waitingFor) plan.waitingFor = c.patch.waitingFor;
+    for (const [id, status] of Object.entries(c.patch?.questions ?? {})) plan.questions.find((q) => q.id === id).status = status;
+    const reply = { schemaVersion: 1, planId: plan.id, revision: plan.revision, at: '2026-12-16T12:00:00Z', source: 'tab', part: null, ...c.reply };
+    assert.equal(replyProblems(reply, plan)[0] ?? null, c.problem, c.name);
+  }
+});

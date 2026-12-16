@@ -184,7 +184,7 @@ public sealed class PlanEndpointTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
         var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsObject();
-        Assert.Equal(["plans", "starting"], body.Select(p => p.Key)); // #197: and the plans still starting.
+        Assert.Equal(["plans", "starting", "archived"], body.Select(p => p.Key)); // #197: and the plans still starting; and those archived.
         return [.. body["plans"]!.AsArray().Select(entry => entry!.AsObject())];
     }
 

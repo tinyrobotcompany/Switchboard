@@ -81,3 +81,10 @@ Switchboard, not the planner, now makes the plan folder when Simon starts a plan
 names only the plan folder, so the idea never reaches a command line or a terminal (Option A, agreed by Simon).
 For a new repository, Switchboard creates the empty folder Simon chose, inside his home folder. Details:
 docs/contracts/plan-state.md, "Starting a plan".
+
+## Addendum: answers from the Plan tab (2026-12-16, #171)
+
+Simon's answers are sent from the Plan tab, and the planner is told with the fixed line only when its turn has
+finished, only in the terminal Switchboard recorded in `start.json`, and again only after a session update newer than
+the last line. **Accepted risk (Simon, 2026-12-16):** text half-typed in the planner's terminal and not sent is sent
+together with the line. Simon no longer types in the planner's terminal, and clearing its input could lose his text.

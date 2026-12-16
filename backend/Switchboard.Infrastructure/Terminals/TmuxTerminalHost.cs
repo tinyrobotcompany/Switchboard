@@ -55,7 +55,7 @@ public sealed class TmuxException(string message) : TerminalHostException(messag
 /// itself is marked when Switchboard creates it (with <c>-f /dev/null</c>, so <c>~/.tmux.conf</c> does not apply);
 /// a server on the socket without the mark, for example one started by hand, is refused rather than used.
 /// </summary>
-public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerminalScreens
+public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerminalScreens, ITerminalTyping
 {
     private const string AgentOption = "@switchboard-agent";
     private const string SessionOption = "@switchboard-session";
@@ -236,6 +236,32 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerm
 
         var result = await RunAsync(["capture-pane", "-p", "-J", "-t", $"={id}:"], cancellationToken);
         return result.ExitCode == 0 ? result.Output : null;
+    }
+
+    /// <summary>
+    /// Types the line as literal keys (send-keys -l, after --, so tmux reads no option, key name or format in it), then
+    /// Enter (#171, ADR-0011). Only into a terminal on Switchboard's own tmux server; false when there is none with that id.
+    /// </summary>
+    public async Task<bool> TypeLineAsync(string id, string line, CancellationToken cancellationToken)
+    {
+        if (line.Length == 0 || line.Any(char.IsControl))
+        {
+            throw new ArgumentException("A line is typed without control characters.", nameof(line));
+        }
+
+        if (!Guid.TryParseExact(id, "D", out _) || !(await ListAsync(cancellationToken)).Any(terminal => terminal.Id == id))
+        {
+            return false;
+        }
+
+        var typed = await RunAsync(["send-keys", "-t", $"={id}:", "-l", "--", line], cancellationToken);
+        if (typed.ExitCode != 0)
+        {
+            return (await ListAsync(CancellationToken.None)).Any(terminal => terminal.Id == id) ? throw Failure("send-keys", typed) : false;
+        }
+
+        var entered = await RunAsync(["send-keys", "-t", $"={id}:", "Enter"], cancellationToken);
+        return entered.ExitCode == 0 || ((await ListAsync(CancellationToken.None)).Any(terminal => terminal.Id == id) ? throw Failure("send-keys", entered) : false);
     }
 
     public async Task<bool> RecordSessionAsync(string id, string sessionId, CancellationToken cancellationToken)

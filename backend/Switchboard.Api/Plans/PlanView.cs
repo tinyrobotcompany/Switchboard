@@ -11,9 +11,46 @@ namespace Switchboard.Api.Plans;
 internal sealed record PlanView(
     JsonElement Plan,
     WorkflowView? Workflow,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Unreadable)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Unreadable,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Sent = null)
 {
+    private static readonly System.Text.RegularExpressions.Regex ReplyFile = new(@"^(?<target>(?:Q|F)-[0-9]{2,3}|S[0-9]{1,2})-r(?<revision>[0-9]{1,9})\.json$"); // ASCII digits only (R15).
+
     public static PlanView Of(PlanEntry entry) => new(entry.Plan, WorkflowView.Of(entry.Workflow), entry.Unreadable);
+
+    /// <summary>
+    /// With <c>sent</c>: the questions with a reply file still in the replies folder, saved and not yet read (the planner
+    /// moves what it read to <c>replies/done/</c>), whatever their revision, so the Plan tab never offers them again (R23).
+    /// </summary>
+    public static PlanView Of(PlanEntry entry, string stateDirectory) => Of(entry) with { Sent = SentOf(entry.Plan, stateDirectory) };
+
+    private static IReadOnlyList<string> SentOf(JsonElement plan, string stateDirectory) =>
+        plan.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String && id.GetString() is { } planId && PlanId.IsValid(planId)
+            ? [.. Unread(Path.Combine(stateDirectory, "plans", planId, "replies")).Order(StringComparer.Ordinal)]
+            : [];
+
+    /// <summary>The targets with a reply file in this replies folder that the planner has not read yet. A link is never read.</summary>
+    internal static IReadOnlySet<string> Unread(string repliesFolder)
+    {
+        try
+        {
+            var folder = new DirectoryInfo(repliesFolder);
+            if (!folder.Exists || folder.LinkTarget is not null)
+            {
+                return new HashSet<string>();
+            }
+
+            return folder.EnumerateFiles()
+                .Select(file => ReplyFile.Match(file.Name))
+                .Where(match => match.Success)
+                .Select(match => match.Groups["target"].Value)
+                .ToHashSet(StringComparer.Ordinal);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return new HashSet<string>();
+        }
+    }
 }
 
 /// <summary>The steps and approvals of the workflow version a plan follows (<c>WorkflowSummary</c>).</summary>

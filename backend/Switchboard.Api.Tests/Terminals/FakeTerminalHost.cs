@@ -5,8 +5,75 @@ using Switchboard.Application.Terminals;
 namespace Switchboard.Api.Tests.Terminals;
 
 /// <summary>A terminal host with one attachable terminal, recording what the socket asks of it.</summary>
-public sealed class FakeTerminalHost : ITerminalHost
+public sealed class FakeTerminalHost : ITerminalHost, ITerminalTyping
 {
+    private readonly Lock linesGate = new();
+    private readonly List<(string Terminal, string Line)> lines = [];
+
+    /// <summary>Every line typed into a terminal, in order (#171: the planner's notice).</summary>
+    public IReadOnlyList<(string Terminal, string Line)> Lines
+    {
+        get
+        {
+            lock (linesGate)
+            {
+                return [.. lines];
+            }
+        }
+    }
+
+    /// <summary>When set, typing into a terminal fails with what it returns for that terminal, as a failing send-keys.</summary>
+    public Func<string, Exception?>? TypeFailure { get; set; }
+
+    /// <summary>When set, a line is typed only once this completes, as a slow send-keys.</summary>
+    public TaskCompletionSource? TypeHold { get; set; }
+
+    /// <summary>How many lines are being typed now, and the most ever typed at once into one terminal.</summary>
+    public int MostTypingAtOnce { get; private set; }
+
+    private readonly Dictionary<string, int> typing = [];
+
+    public async Task<bool> TypeLineAsync(string id, string line, CancellationToken cancellationToken)
+    {
+        if (!Listed.Any(t => t.Id == id))
+        {
+            return false;
+        }
+
+        if (TypeFailure?.Invoke(id) is { } failure)
+        {
+            throw failure;
+        }
+
+        lock (linesGate)
+        {
+            typing[id] = typing.GetValueOrDefault(id) + 1;
+            MostTypingAtOnce = Math.Max(MostTypingAtOnce, typing[id]);
+        }
+
+        try
+        {
+            if (TypeHold is { } hold)
+            {
+                await hold.Task;
+            }
+
+            lock (linesGate)
+            {
+                lines.Add((id, line));
+            }
+
+            return true;
+        }
+        finally
+        {
+            lock (linesGate)
+            {
+                typing[id]--;
+            }
+        }
+    }
+
     public const string KnownId = "6f1c1b7e-2f4f-4c55-9d8a-3f1f1e0f9a01";
 
     public FakeTerminal Terminal { get; } = new();
@@ -61,10 +128,22 @@ public sealed class FakeTerminalHost : ITerminalHost
 
     public int ListRequests { get; private set; }
 
-    public Task<IReadOnlyList<OwnedTerminal>> ListAsync(CancellationToken cancellationToken)
+    /// <summary>When set, listing answers only once this completes, as a slow tmux.</summary>
+    public TaskCompletionSource? ListHold { get; set; }
+
+    /// <summary>Completes when a listing starts waiting on <see cref="ListHold"/>.</summary>
+    public TaskCompletionSource ListWaiting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public async Task<IReadOnlyList<OwnedTerminal>> ListAsync(CancellationToken cancellationToken)
     {
         ListRequests++;
-        return Task.FromResult<IReadOnlyList<OwnedTerminal>>([.. Listed]);
+        if (ListHold is { } hold)
+        {
+            ListWaiting.TrySetResult();
+            await hold.Task;
+        }
+
+        return [.. Listed];
     }
 
     /// <summary>When set, keeping a session for a terminal fails with it; listing still answers.</summary>
