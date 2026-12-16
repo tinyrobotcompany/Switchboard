@@ -57,7 +57,7 @@ IDs are referenced by backlog issues and tests.
 | ID | Requirement |
 |---|---|
 | OBS-01 | Discover Claude Code sessions from `~/.claude/projects/<project>/<session>.jsonl` and follow new lines as they are written. |
-| OBS-02 | Discover Claude sub-agents from `<session>/subagents/agent-*.jsonl` and their `.meta.json` (description, model, finished), and attach each to its parent session. |
+| OBS-02 | Discover Codex child rollouts from their explicit subagent source and parent-thread metadata, attach their task, model and activity to the parent, and track completion/resumption. Discover Claude sub-agents from `<session>/subagents/agent-*.jsonl` and their `.meta.json` (description, model, finished), and attach each to its parent session. |
 | OBS-03 | Discover Codex sessions from `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`. |
 | OBS-04 | Derive per session: agent kind, project directory, Git branch, worktree path, model, start and last-activity time, token use and current tool. |
 | OBS-05 | Recognise return-format reports in agent output and extract their fields. |
