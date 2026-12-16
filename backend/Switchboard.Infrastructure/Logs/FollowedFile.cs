@@ -123,6 +123,9 @@ internal sealed class FollowedFile
     /// <summary>Replaces the session with an empty one now, for a file that returned after being deleted.</summary>
     public void ClearSession(ISessionEventSink sink) => Clear(sink);
 
+    /// <summary>The previous identity was already cleared while waiting for this file's new complete header.</summary>
+    public void MarkCleared() => cleared = true;
+
     private void Clear(ISessionEventSink sink)
     {
         // A sub-agent's file holds that sub-agent only: its session and the other sub-agents stay.

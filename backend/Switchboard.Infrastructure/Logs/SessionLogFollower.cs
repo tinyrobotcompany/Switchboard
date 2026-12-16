@@ -23,6 +23,7 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
     private readonly Dictionary<string, SessionLogFile> codexAncestors = new(StringComparer.Ordinal);
     private readonly HashSet<string> faulted = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SessionLogFile> deleted = new(StringComparer.Ordinal); // Followed, then gone: cleared if they return.
+    private readonly HashSet<string> clearedCodexPaths = new(StringComparer.Ordinal);
     private readonly Dictionary<string, FileSystemWatcher> watchers = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim changed = new(0, 1);
     private readonly CancellationTokenSource stopping = new();
@@ -316,8 +317,10 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
             if (file.Kind != SessionLogKind.CodexRollout) { identified.Add((file, info)); continue; }
             try
             {
-                var identity = files.TryGetValue(file.Path, out var known) ? known.File
-                    : deleted.TryGetValue(file.Path, out var previous) ? previous : CodexLogIdentity.Identify(file);
+                var identity = files.TryGetValue(file.Path, out var known) ? known.File : CodexLogIdentity.Identify(file);
+                // Clear the previous owner once, even if the replacement header is still empty or partial.
+                if (deleted.TryGetValue(file.Path, out var previous) && clearedCodexPaths.Add(file.Path))
+                    FollowedFile.Active(previous, options.MaxLineBytes).ClearSession(sink);
                 if (identity is null) continue;
                 identities[file.SessionId] = identity;
                 identified.Add((identity, info));
@@ -327,7 +330,7 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
         foreach (var (file, info) in identified)
         {
             // Once resolved, a child's routing survives rotation/deletion of an ancestor's log.
-            var resolved = file.Kind == SessionLogKind.CodexSubAgent && !files.ContainsKey(file.Path) && !deleted.ContainsKey(file.Path)
+            var resolved = file.Kind == SessionLogKind.CodexSubAgent && !files.ContainsKey(file.Path)
                 ? CodexLogIdentity.Resolve(file, identities) : file;
             if (resolved is not null) yield return (resolved, info);
         }
@@ -353,7 +356,11 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
                 return null; // Removed meanwhile: the next check decides.
             }
 
-            if (deleted.Remove(file.Path)) followed.ClearSession(sink);
+            if (deleted.Remove(file.Path))
+            {
+                if (clearedCodexPaths.Remove(file.Path)) followed.MarkCleared();
+                else followed.ClearSession(sink);
+            }
             files.Add(file.Path, followed);
         }
 

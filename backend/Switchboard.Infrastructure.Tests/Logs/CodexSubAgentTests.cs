@@ -224,4 +224,44 @@ public sealed class CodexSubAgentTests
         }
         Assert.Equal(Child, catalog.Snapshot().Single().Agents.Single(a => a.Id == grandchild).ParentAgentId);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Recreated_child_paths_use_the_new_header_instead_of_the_deleted_identity(bool emptyFirst)
+    {
+        using var tree = new LogTree();
+        var childPath = tree.CodexFile(Child);
+        LogTree.Write(tree.CodexFile(Parent), Line("session_meta", new { cwd = "/example", source = "cli" }));
+        LogTree.Write(childPath, Line("session_meta", new { cwd = "/example", source = new { subagent = "review" }, parent_thread_id = Parent }));
+        var catalog = new SessionCatalog();
+        await using var follower = new SessionLogFollower(new SessionLogFollowerOptions
+        { ClaudeProjectsRoot = tree.ClaudeRoot, CodexSessionsRoot = tree.CodexRoot }, catalog);
+        await follower.StartAsync();
+        File.Delete(childPath);
+        await Task.Delay(TimeSpan.FromSeconds(1.5)); // Existing follower integration convention: three polls see deletion.
+        if (emptyFirst)
+        {
+            LogTree.Write(childPath, "");
+            await Until(() => catalog.Snapshot().Single(s => s.Id == Parent).Agents.Count == 0, catalog);
+            LogTree.Append(childPath, Line("session_meta", new { cwd = "/replacement", source = "cli" }).TrimEnd());
+            Assert.Null(catalog.LaunchOf(Child));
+            LogTree.Append(childPath, "\n");
+        }
+        else LogTree.Write(childPath, Line("session_meta", new { cwd = "/replacement", source = "cli" }));
+        await Until(() => catalog.LaunchOf(Child) is not null, catalog);
+        Assert.Empty(catalog.Snapshot().Single(s => s.Id == Parent).Agents);
+        Assert.Equal(AgentKind.Codex, catalog.Snapshot().Single(s => s.Id == Child).Kind);
+    }
+
+    private static async Task Until(Func<bool> condition, SessionCatalog catalog)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (!condition())
+        {
+            var version = catalog.Version;
+            if (condition()) break;
+            await catalog.WaitForChangeAsync(version, timeout.Token);
+        }
+    }
 }
