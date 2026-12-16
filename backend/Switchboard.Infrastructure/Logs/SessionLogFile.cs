@@ -9,6 +9,7 @@ internal enum SessionLogKind
     ClaudeMainSession,
     ClaudeSubAgent,
     CodexRollout,
+    CodexSubAgent,
 }
 
 /// <summary>
@@ -21,7 +22,7 @@ internal sealed record LogReader(Func<string, IReadOnlyList<SessionEvent>> Read,
 /// A session log file found under one of the roots, with the session it belongs to; for a Claude sub-agent's log,
 /// also which sub-agent it is (issue #30).
 /// </summary>
-internal sealed record SessionLogFile(string Path, string SessionId, SessionLogKind Kind, SubAgentLog? SubAgent = null)
+internal sealed record SessionLogFile(string Path, string SessionId, SessionLogKind Kind, SubAgentLog? SubAgent = null, string? ParentAgentId = null)
 {
     /// <summary>A fresh reader, which starts from the first line of the file.</summary>
     public LogReader NewReader()
@@ -33,6 +34,8 @@ internal sealed record SessionLogFile(string Path, string SessionId, SessionLogK
             case SessionLogKind.ClaudeSubAgent:
                 var agent = new ClaudeSubAgentReader(SessionId, SubAgent!, ReadMeta);
                 return new LogReader(agent.Read, agent.Refresh);
+            case SessionLogKind.CodexSubAgent:
+                return new LogReader(new CodexSubAgentReader(SessionId, SubAgent!.AgentId, ParentAgentId).Read);
             case SessionLogKind.CodexRollout:
                 return new LogReader(new CodexRolloutReader(SessionId).Read);
             default:

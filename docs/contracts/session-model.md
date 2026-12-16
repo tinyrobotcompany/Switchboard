@@ -27,6 +27,7 @@ A `SessionEvent` is an envelope around one payload:
 | `toolCallFinished` (`toolCallId`, `failed`) | Ends that call. Clears attention. |
 | `tokensUsed` (`usage`) | Adds an increment, never a running total. |
 | `subAgentStarted` (`description`, `agentType`, `model`, `parentAgentId`, `workflowRunId`, `workflowPhase`, `workflowName`) | Describes a sub-agent. Needs `agentId`. May arrive after its first activity. `workflowName` is the name in the workflow script's `meta`, when known. |
+| `subAgentResumed` | Starts a new child turn. Needs `agentId`. Clears its finished state only when newer than the recorded finish; older replayed events cannot revive it. The snapshot shape is unchanged. |
 | `subAgentFinished` | Marks the sub-agent finished; clears its tool and attention. Needs `agentId`. |
 | `attentionRaised` (`kind`, `detail`) | Sets attention (PRD OBS-06). `finished` and `error` end the turn, so they also end every running tool call: a command Simon interrupts never logs its output. Simon interrupting a turn (Claude `[Request interrupted by user…]`, Codex `turn_aborted`) is `finished`, not `error`: it waits for his next message. |
 | `reportReceived` (`fields`) | Keeps a return-format report word for word, with its agent (PRD OBS-05). Counts as that sub-agent's activity. |
