@@ -13,7 +13,9 @@ export interface StepMark {
 /** What the plan list says a plan is doing. Only `waiting` needs Simon. */
 export type Standing =
   // `where`: where Simon acts on it, until the Plan tab can (#173, #171): no status without an action (#197, B3).
-  | { kind: 'waiting'; label: string; detail: string | null; where: string }
+  // `here`: Simon acts on it in the Plan tab (answers, the end of the follow-ups: #173, #171); approvals stay in the
+  // planner's terminal for now (ADR-0005).
+  | { kind: 'waiting'; label: string; detail: string | null; where: string; here: boolean }
   | { kind: 'building' }
   | { kind: 'working' }
   | { kind: 'done' }
@@ -86,14 +88,14 @@ function stateOf({ plan, workflow }: PlanEntry, current: StepMark | null): Stand
   const waiting = plan.waitingFor
   if (waiting?.kind === 'approval') {
     const what = workflow?.approvals.find((approval) => approval.id === waiting.approval)?.what ?? null
-    return { kind: 'waiting', label: `Approval ${waiting.approval}`, detail: what, where: "Approve it in the planner's terminal." }
+    return { kind: 'waiting', label: `Approval ${waiting.approval}`, detail: what, where: "Approve it in the planner's terminal.", here: false }
   }
   if (waiting?.kind === 'answers') {
     const open = plan.questions.filter((q) => q.step === waiting.step && (q.status === 'open' || q.status === 'later')).length
-    return { kind: 'waiting', label: 'Answer questions', detail: `${open} ${open === 1 ? 'question' : 'questions'} open`, where: "Answer them in the planner's terminal." }
+    return { kind: 'waiting', label: 'Answer questions', detail: `${open} ${open === 1 ? 'question' : 'questions'} open`, where: 'Answer them here, one at a time.', here: true }
   }
   if (waiting?.kind === 'followUpsDone') {
-    return { kind: 'waiting', label: 'Follow-ups done?', detail: 'Say whether the follow-up questions are done', where: "Say it in the planner's terminal." }
+    return { kind: 'waiting', label: 'Follow-ups done?', detail: 'Say whether the follow-up questions are done', where: 'Say it here.', here: true }
   }
   if (current === null) return { kind: 'done' }
   return BuildSteps.has(current.id) ? { kind: 'building' } : { kind: 'working' }

@@ -16,6 +16,8 @@ export interface PlanQuestion {
   step: 'S3' | 'S4'
   text: string
   status: 'open' | 'answered' | 'later' | 'notApplicable'
+  /** At most 6 likely answers the planner offers (plan-state.md); read with care, the form only shows them. */
+  options?: string[]
 }
 
 /** The parts of plan.json the Plan tab reads; the file holds more (questions in full, outputs). */
@@ -69,6 +71,14 @@ export interface StartingPlan {
 export interface PlansResponse {
   plans: PlanEntry[]
   starting?: StartingPlan[]
+  /** Plans Simon archived (2026-12-16); a Switchboard before then sends none. */
+  archived?: ArchivedPlan[]
+}
+
+/** An archived plan, as the Archived list shows it. */
+export interface ArchivedPlan {
+  id: string
+  idea: string
 }
 
 /**
@@ -97,7 +107,7 @@ const StartTimeoutMs = 20_000
 const ReadTimeoutMs = 10_000
 
 /** The plans, or why they could not be read: an empty list then says nothing about which exist. */
-export async function readPlans(): Promise<{ plans: PlanEntry[]; starting: StartingPlan[] } | { failure: ReadFailure }> {
+export async function readPlans(): Promise<{ plans: PlanEntry[]; starting: StartingPlan[]; archived: ArchivedPlan[] } | { failure: ReadFailure }> {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), ReadTimeoutMs)
   try {
@@ -107,8 +117,10 @@ export async function readPlans(): Promise<{ plans: PlanEntry[]; starting: Start
     const body = (await response.json()) as Partial<PlansResponse> | null
     // Untrusted until checked: one entry of another shape makes the whole list unreadable, never half shown.
     const starting = body?.starting ?? []
+    const archived = body?.archived ?? []
     return Array.isArray(body?.plans) && body.plans.every(isPlanEntry) && Array.isArray(starting) && starting.every(isStartingPlan)
-      ? { plans: body.plans, starting }
+      && listOf(archived, ['id', 'idea'])
+      ? { plans: body.plans, starting, archived }
       : { failure: { kind: 'failed', status: null } }
   } catch {
     return { failure: { kind: 'failed', status: null } } // Not reachable, too slow, or not JSON.
@@ -197,4 +209,49 @@ function isStartingPlan(value: unknown): value is StartingPlan {
   return isString(value.id) && isString(value.idea) && isString(value.terminal) && isString(value.startedAt)
     && (value.agent === 'claudeCode' || value.agent === 'codex')
     && isString(repository.path) && isStringOrNull(repository.name) && typeof repository.isNew === 'boolean'
+}
+
+/** One reply from the Plan tab (contract "Replies"); approvals stay in the planner's terminal (ADR-0005). */
+export interface PlanReplyItem {
+  kind: 'answer' | 'later' | 'notApplicable' | 'followUpsDone' | 'moreFollowUps'
+  target: string
+  text: string | null
+}
+
+/** What became of a send: told the planner now, once it waits, or saved for a planner that has ended. */
+export type SendResult = { notice: 'sent' | 'waiting' } | { notice: 'plannerEnded'; message: string } | { error: string }
+
+/** POST /api/plans/{id}/replies (#171): every reply at once, for the revision Simon saw. */
+export async function sendReplies(planId: string, revision: number, replies: PlanReplyItem[]): Promise<SendResult> {
+  try {
+    const response = await fetch(`/api/plans/${encodeURIComponent(planId)}/replies`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision, replies }),
+      credentials: 'same-origin',
+    })
+    if (!response.ok) return { error: await reasonFor(response, 'send the answers') }
+    const body = (await response.json().catch(() => null)) as { notice?: unknown; message?: unknown } | null
+    if (body?.notice === 'plannerEnded') {
+      return { notice: 'plannerEnded', message: typeof body.message === 'string' ? body.message : 'Saved. Its planner has ended: start it again to read them.' }
+    }
+    return { notice: body?.notice === 'waiting' ? 'waiting' : 'sent' }
+  } catch {
+    return { error: 'Could not reach Switchboard. Your answers are kept: try again.' }
+  }
+}
+
+/** Archive, restore or delete a plan (Simon, 2026-12-16): done, or why not. */
+export async function changePlan(url: string, method: 'POST' | 'DELETE', what: string): Promise<{ done: true } | { error: string }> {
+  try {
+    const response = await fetch(url, { method, credentials: 'same-origin' })
+    return response.ok ? { done: true } : { error: await reasonFor(response, what) }
+  } catch {
+    return { error: 'Could not reach Switchboard.' }
+  }
+}
+
+async function reasonFor(response: Response, what: string): Promise<string> {
+  const body = (await response.json().catch(() => null)) as { error?: unknown } | null
+  return typeof body?.error === 'string' ? body.error : refusalText(response.status, what)
 }

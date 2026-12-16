@@ -1,0 +1,195 @@
+'use client'
+
+import { useState } from 'react'
+import { sendReplies, type PlanReplyItem, type PlanState, type SendResult } from './api'
+import { clearDraft, loadDraft, problemOf, progressOf, questionsToAnswer, repliesOf, saveDraft, type Draft, type DraftAnswer } from './answers'
+
+const field = 'w-full rounded-lg border border-line bg-bg px-3 py-2 text-[14px] text-text'
+const secondary = 'rounded-lg border border-line px-3 py-1.5 text-[13px] text-text disabled:opacity-50'
+const primary = 'rounded-lg bg-accent px-4 py-2 text-[14px] font-semibold text-bg disabled:opacity-50'
+
+/**
+ * Simon answers the planner's questions here, one at a time, never in its terminal (#173, #171, Simon 2026-12-16).
+ * The answers are kept as a draft on this computer until he sends them all at once; the planner then reads them.
+ */
+export function AnswerForm({ plan, onClose, onSent }: { plan: PlanState; onClose: () => void; onSent: () => void }) {
+  return plan.waitingFor?.kind === 'followUpsDone'
+    ? <FollowUpsDone plan={plan} onClose={onClose} onSent={onSent} />
+    : <Questions plan={plan} onClose={onClose} onSent={onSent} />
+}
+
+function Questions({ plan, onClose, onSent }: { plan: PlanState; onClose: () => void; onSent: () => void }) {
+  const questions = questionsToAnswer(plan)
+  const [draft, setDraft] = useState<Draft>(() => loadDraft(plan.id, questions))
+  // The question shown, by id: one answered meanwhile leaves, and the form stays on the question Simon was on.
+  const [shownId, setShownId] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [sending, setSending] = useState(false)
+  const [result, setResult] = useState<SendResult | null>(null)
+  // A question answered meanwhile (in the terminal) leaves the form, and its draft with it (A8).
+  const asked = new Set(questions.map((q) => q.id))
+  const current = Object.fromEntries(Object.entries(draft).filter(([id]) => asked.has(id)))
+  const found = questions.findIndex((q) => q.id === shownId)
+  const at = found >= 0 ? found : 0
+  const question = questions[at]
+
+  if (result && !('error' in result)) return <Done result={result} onClose={onClose} />
+  if (!question) {
+    return (
+      <section aria-label="Answer the planner's questions" className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-6">
+        <p className="m-0">No questions are waiting for you.</p>
+        <button type="button" className={secondary} onClick={onClose}>Back to plans</button>
+      </section>
+    )
+  }
+
+  const given: DraftAnswer | undefined = current[question.id]
+  const notApplicable = given?.kind === 'notApplicable'
+  const text = given && given.kind !== 'later' ? given.text : ''
+  const replies = repliesOf(questions, current)
+
+  const update = (next: Draft) => {
+    setDraft(next)
+    saveDraft(plan.id, next)
+  }
+  const setText = (value: string) => update({ ...current, [question.id]: { kind: notApplicable ? 'notApplicable' : 'answer', text: value } })
+  /** Moves on only when what is given here can be sent (or nothing is given). */
+  const go = (step: number) => {
+    const problem = given ? problemOf(question.id, given) : null
+    if (problem && step > 0) {
+      setError(problem)
+      return
+    }
+    setError(null)
+    setShownId(questions[Math.min(Math.max(at + step, 0), questions.length - 1)].id)
+  }
+  const send = async (items: PlanReplyItem[]) => {
+    setSending(true)
+    setError(null)
+    const sent = await sendReplies(plan.id, plan.revision, items)
+    setSending(false)
+    if ('error' in sent) {
+      setError(sent.error) // Every answer is kept (A9).
+      return
+    }
+    clearDraft(plan.id)
+    setResult(sent)
+    onSent()
+  }
+  const problems = questions.map((q) => (current[q.id] ? problemOf(q.id, current[q.id]) : null)).find((p) => p !== null) ?? null
+
+  return (
+    <form aria-label="Answer the planner's questions" onSubmit={(e) => e.preventDefault()}
+      className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="m-0 text-[13px] text-muted">{plan.idea}</p>
+        <button type="button" className={secondary} onClick={onClose}>Back to plans</button>
+      </div>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="m-0 text-[15px] font-semibold">Question {at + 1} of {questions.length}</h3>
+        <span className="text-xs text-muted">{progressOf(questions, current)}</span>
+      </div>
+      <div aria-hidden className="h-1.5 w-full overflow-hidden rounded-full bg-line">
+        <div className="h-full bg-accent" style={{ width: `${(replies.length / questions.length) * 100}%` }} />
+      </div>
+      <p className="m-0 text-[17px]">{question.text}</p>
+      {!notApplicable && (question.options ?? []).length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {(question.options ?? []).slice(0, 6).map((option) => (
+            <button key={option} type="button" aria-pressed={text === option} onClick={() => setText(option)}
+              className={`rounded-full border px-3 py-1.5 text-left text-[13px] ${text === option ? 'border-accent text-accent' : 'border-line text-text'}`}>
+              {option}
+            </button>
+          ))}
+        </div>
+      )}
+      <label htmlFor="plan-answer" className="text-[13px] text-muted">{notApplicable ? 'Why does it not apply?' : 'Your answer'}</label>
+      <textarea id="plan-answer" rows={4} value={text} onChange={(e) => setText(e.target.value)}
+        aria-invalid={error ? true : undefined} aria-describedby={error ? 'plan-answer-error' : undefined} className={field} />
+      {given?.kind === 'later' && <p className="m-0 text-xs text-muted">Left for later.</p>}
+      {error && <p id="plan-answer-error" role="alert" className="m-0 text-[13px] text-attn">{error}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={secondary} onClick={() => go(-1)} disabled={at === 0}>Back</button>
+        <button type="button" className={secondary} onClick={() => go(1)} disabled={at === questions.length - 1}>Next</button>
+        <button type="button" className={secondary} onClick={() => {
+          update({ ...current, [question.id]: { kind: 'later' } })
+          setError(null)
+          setShownId(questions[Math.min(at + 1, questions.length - 1)].id)
+        }}>Later</button>
+        <button type="button" className={secondary} onClick={() => update({ ...current, [question.id]: { kind: notApplicable ? 'answer' : 'notApplicable', text } })}>
+          {notApplicable ? 'It applies' : 'Not applicable'}
+        </button>
+        <span className="flex-1" />
+        <button type="button" className={primary} disabled={sending || replies.length === 0 || problems !== null} onClick={() => send(replies)}>
+          {sending ? 'Sending…' : `Send ${replies.length} ${replies.length === 1 ? 'answer' : 'answers'} to the planner`}
+        </button>
+      </div>
+      {problems && problems !== error && replies.length > 0 && <p className="m-0 text-xs text-attn">{problems}</p>}
+    </form>
+  )
+}
+
+/** S4's end: Simon says the follow-up questions are done, or asks one more (A7). */
+function FollowUpsDone({ plan, onClose, onSent }: { plan: PlanState; onClose: () => void; onSent: () => void }) {
+  const [asking, setAsking] = useState(false)
+  const [question, setQuestion] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [sending, setSending] = useState(false)
+  const [result, setResult] = useState<SendResult | null>(null)
+  if (result && !('error' in result)) return <Done result={result} onClose={onClose} />
+
+  const send = async (item: PlanReplyItem) => {
+    setSending(true)
+    setError(null)
+    const sent = await sendReplies(plan.id, plan.revision, [item])
+    setSending(false)
+    if ('error' in sent) setError(sent.error)
+    else {
+      setResult(sent)
+      onSent()
+    }
+  }
+
+  return (
+    <form aria-label="Are the follow-up questions done?" onSubmit={(e) => e.preventDefault()}
+      className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="m-0 text-[13px] text-muted">{plan.idea}</p>
+        <button type="button" className={secondary} onClick={onClose}>Back to plans</button>
+      </div>
+      <h3 className="m-0 text-[17px] font-semibold">Are the follow-up questions done?</h3>
+      {!asking ? (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={primary} disabled={sending} onClick={() => send({ kind: 'followUpsDone', target: plan.waitingFor!.step, text: null })}>
+            Yes, they are done
+          </button>
+          <button type="button" className={secondary} onClick={() => setAsking(true)}>Ask one more question</button>
+        </div>
+      ) : (
+        <>
+          <label htmlFor="plan-more" className="text-[13px] text-muted">The question you want asked</label>
+          <textarea id="plan-more" rows={3} value={question} onChange={(e) => setQuestion(e.target.value)} className={field} />
+          <button type="button" className={primary} disabled={sending || question.trim() === ''} onClick={() => {
+            const problem = problemOf('the question', { kind: 'answer', text: question })
+            if (problem) setError(problem)
+            else send({ kind: 'moreFollowUps', target: plan.waitingFor!.step, text: question })
+          }}>
+            Send the question to the planner
+          </button>
+        </>
+      )}
+      {error && <p role="alert" className="m-0 text-[13px] text-attn">{error}</p>}
+    </form>
+  )
+}
+
+function Done({ result, onClose }: { result: Exclude<SendResult, { error: string }>; onClose: () => void }) {
+  return (
+    <section aria-label="Answers sent" className="flex flex-col items-start gap-3 rounded-xl border border-line bg-surface p-6">
+      <p role="status" className="m-0 text-[15px]">
+        {result.notice === 'plannerEnded' ? result.message : 'Sent. The planner is reading your answers.'}
+      </p>
+      <button type="button" className={secondary} onClick={onClose}>Back to plans</button>
+    </section>
+  )
+}

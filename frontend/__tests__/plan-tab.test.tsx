@@ -161,7 +161,7 @@ describe('the Plan tab', () => {
     expect(within(prd).getByText('new project')).toBeDefined() // #197: a new project need not be on GitHub.
 
     const plans = screen.getAllByRole('article')
-    const questions = plans.find((article) => within(article).queryByText('Answer questions') !== null)!
+    const questions = plans.find((article) => within(article).queryByText('4 questions open') !== null)!
     const marked = within(within(questions).getByRole('list', { name: 'Steps' })).getAllByRole('listitem')
       .find((item) => item.getAttribute('aria-current') === 'step')!
     expect(marked.textContent).toContain('S3 Base questions')
