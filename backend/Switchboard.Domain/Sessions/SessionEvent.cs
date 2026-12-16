@@ -16,7 +16,7 @@ public sealed record SessionEvent
             ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
         }
 
-        if (agentId is null && payload is SubAgentStarted or SubAgentFinished)
+        if (agentId is null && payload is SubAgentStarted or SubAgentFinished or SubAgentResumed)
         {
             throw new ArgumentException($"{payload.GetType().Name} needs the sub-agent id.", nameof(agentId));
         }
@@ -164,3 +164,6 @@ public sealed record ScreenRead(string? Question, string? Activity, AttentionKin
 public sealed record BackgroundShellStarted(string Id, string Command) : EventPayload;
 public sealed record BackgroundShellFinished(string Id) : EventPayload;
 public sealed record BackgroundShell(string Id, string Command);
+
+/// <summary>A child begins another turn after completing an earlier task.</summary>
+public sealed record SubAgentResumed : EventPayload;

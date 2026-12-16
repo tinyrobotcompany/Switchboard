@@ -9,6 +9,7 @@ internal enum SessionLogKind
     ClaudeMainSession,
     ClaudeSubAgent,
     CodexRollout,
+    CodexSubAgent,
 }
 
 /// <summary>
@@ -33,6 +34,8 @@ internal sealed record SessionLogFile(string Path, string SessionId, SessionLogK
             case SessionLogKind.ClaudeSubAgent:
                 var agent = new ClaudeSubAgentReader(SessionId, SubAgent!, ReadMeta);
                 return new LogReader(agent.Read, agent.Refresh);
+            case SessionLogKind.CodexSubAgent:
+                return new LogReader(new CodexSubAgentReader(SessionId, SubAgent!.AgentId).Read);
             case SessionLogKind.CodexRollout:
                 return new LogReader(new CodexRolloutReader(SessionId).Read);
             default:

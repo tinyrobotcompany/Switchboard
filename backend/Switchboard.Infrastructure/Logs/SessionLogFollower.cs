@@ -20,7 +20,7 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
     private readonly Action<SessionLogFault>? onFault;
     private readonly Dictionary<string, FollowedFile> files = new(StringComparer.Ordinal);
     private readonly HashSet<string> faulted = new(StringComparer.Ordinal);
-    private readonly HashSet<string> deleted = new(StringComparer.Ordinal); // Followed, then gone: cleared if they return.
+    private readonly Dictionary<string, SessionLogFile> deleted = new(StringComparer.Ordinal); // Followed, then gone: cleared if they return.
     private readonly Dictionary<string, FileSystemWatcher> watchers = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim changed = new(0, 1);
     private readonly CancellationTokenSource stopping = new();
@@ -307,6 +307,14 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
         {
             try
             {
+                if (deleted.TryGetValue(file.Path, out var previous))
+                    file = previous;
+                else if (file.Kind == SessionLogKind.CodexRollout)
+                {
+                    var identified = CodexLogIdentity.Identify(file);
+                    if (identified is null) return null;
+                    file = identified;
+                }
                 followed = info.LastWriteTimeUtc < oldestToRead
                     ? FollowedFile.Dormant(file, options.MaxLineBytes, info.Length, info.LastWriteTimeUtc)
                     : FollowedFile.Active(file, options.MaxLineBytes);
@@ -316,12 +324,7 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
                 return null; // Removed meanwhile: the next check decides.
             }
 
-            if (deleted.Contains(file.Path))
-            {
-                followed.ClearSession(sink); // Its old events go, even if it came back empty.
-                deleted.Remove(file.Path);
-            }
-
+            if (deleted.Remove(file.Path)) followed.ClearSession(sink);
             files.Add(file.Path, followed);
         }
 
@@ -380,8 +383,8 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
     {
         foreach (var path in files.Keys.Where(path => !listed.Contains(path) && !File.Exists(path)).ToList())
         {
+            deleted[path] = files[path].File;
             files.Remove(path);
-            deleted.Add(path);
         }
     }
 
