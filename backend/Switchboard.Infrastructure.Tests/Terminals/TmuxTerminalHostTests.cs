@@ -62,6 +62,29 @@ public sealed class TmuxTerminalHostTests : IDisposable
         Assert.Contains(question, screen); // Wrapped by the 40-column terminal, joined again.
     }
 
+    // #171 (ADR-0011): the planner's notice line is typed exactly as it is, then Enter; tmux reads none of it.
+    [Theory]
+    [InlineData("Simon replied in the Plan tab. Read the plan state file.")]
+    [InlineData("-l #{session_name} $(id) ; Enter")]
+    public async Task Types_a_line_exactly_as_it_is_then_Enter(string line)
+    {
+        var started = await Host("sh", "-c", "IFS= read -r line; printf 'GOT[%s]\\n' \"$line\"; sleep 60")
+            .StartAsync(new TerminalStart(AgentKind.ClaudeCode, project, 120, 20), CancellationToken.None);
+
+        Assert.True(await Host().TypeLineAsync(started.Id, line, CancellationToken.None));
+
+        await Eventually(() => Host().ScreenAsync(started.Id, CancellationToken.None), text => text?.Contains($"GOT[{line}]") == true);
+    }
+
+    [Fact]
+    public async Task A_line_is_typed_only_into_a_terminal_Switchboard_runs_and_never_with_control_characters()
+    {
+        Assert.False(await Host().TypeLineAsync(Guid.NewGuid().ToString("D"), "x", CancellationToken.None));
+        Assert.False(await Host().TypeLineAsync("not-an-id", "x", CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => Host().TypeLineAsync(Guid.NewGuid().ToString("D"), "a\nb", CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => Host().TypeLineAsync(Guid.NewGuid().ToString("D"), "", CancellationToken.None));
+    }
+
     [Fact]
     public async Task A_terminal_Switchboard_does_not_run_has_no_screen_to_read()
     {

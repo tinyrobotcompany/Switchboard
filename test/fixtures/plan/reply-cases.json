@@ -1,0 +1,19 @@
+{
+  "about": "Reply rules (contract 'Replies', replyProblems): read by .github/scripts/plan-contracts.test.mjs and the backend's Domain tests, so both apply the same rules. Each case: a good plan fixture, an optional patch to it, a reply (fields not given come from the plan) and the one problem expected, or null.",
+  "cases": [
+    { "name": "an answer to an open question", "plan": "plant-care-s3", "reply": { "kind": "answer", "target": "Q-07", "text": "iPhone only" }, "problem": null },
+    { "name": "left for later", "plan": "plant-care-s3", "reply": { "kind": "later", "target": "Q-07", "text": null }, "problem": null },
+    { "name": "not applicable, with a reason", "plan": "plant-care-s3", "reply": { "kind": "notApplicable", "target": "Q-08", "text": "No backend" }, "problem": null },
+    { "name": "an answer to a question left for later", "plan": "plant-care-s3", "patch": { "questions": { "Q-07": "later" } }, "reply": { "kind": "answer", "target": "Q-07", "text": "Web" }, "problem": null },
+    { "name": "an answered question", "plan": "plant-care-s3", "reply": { "kind": "answer", "target": "Q-01", "text": "x" }, "problem": "Q-01 is already answered" },
+    { "name": "a question already not applicable", "plan": "plant-care-s3", "patch": { "questions": { "Q-07": "notApplicable" } }, "reply": { "kind": "later", "target": "Q-07", "text": null }, "problem": "Q-07 is already answered" },
+    { "name": "later twice", "plan": "plant-care-s3", "patch": { "questions": { "Q-07": "later" } }, "reply": { "kind": "later", "target": "Q-07", "text": null }, "problem": "Q-07 is already left for later" },
+    { "name": "an old revision", "plan": "plant-care-s3", "reply": { "kind": "answer", "target": "Q-07", "text": "x", "revision": 6 }, "problem": "the plan has moved on: reload it" },
+    { "name": "another plan", "plan": "plant-care-s3", "reply": { "kind": "answer", "target": "Q-07", "text": "x", "planId": "other" }, "problem": "the reply is for another plan" },
+    { "name": "no such question", "plan": "plant-care-s3", "reply": { "kind": "answer", "target": "Q-99", "text": "x" }, "problem": "there is no question Q-99" },
+    { "name": "a question of a step the plan is not waiting for", "plan": "plant-care-s3", "patch": { "waitingFor": { "kind": "followUpsDone", "step": "S4", "approval": null, "outputs": [] } }, "reply": { "kind": "answer", "target": "Q-07", "text": "x" }, "problem": "the plan is not waiting for an answer to Q-07" },
+    { "name": "follow-ups done while answers are awaited", "plan": "plant-care-s3", "reply": { "kind": "followUpsDone", "target": "S4", "text": null }, "problem": "the plan is not waiting for the follow-up questions to end" },
+    { "name": "follow-ups done when asked", "plan": "plant-care-s3", "patch": { "waitingFor": { "kind": "followUpsDone", "step": "S4", "approval": null, "outputs": [] } }, "reply": { "kind": "followUpsDone", "target": "S4", "text": null }, "problem": null },
+    { "name": "one more follow-up question when asked", "plan": "plant-care-s3", "patch": { "waitingFor": { "kind": "followUpsDone", "step": "S4", "approval": null, "outputs": [] } }, "reply": { "kind": "moreFollowUps", "target": "S4", "text": "What about offline play?" }, "problem": null }
+  ]
+}

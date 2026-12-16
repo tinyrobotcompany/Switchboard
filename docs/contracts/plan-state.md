@@ -141,9 +141,20 @@ with `moreFollowUps` and the question he wants asked. It shares the file name `S
 with `followUpsDone`, so only one of the two is given for a revision. The planner records it
 (`moreFollowUps` in `history`), ends the wait, so S4 is `working` again, and asks the question.
 
+**Sending from the Plan tab (#171).** `POST /api/plans/{id}/replies` takes
+`{ "revision", "replies": [{ "kind", "target", "text" }] }`: at most 64 replies, answers, "later", "not applicable",
+"follow-ups done" and "more follow-ups" (approvals stay in the terminal, ADR-0005). Every reply is checked against
+`plan.json` as read in the same request before any file is written, with the same rules and sentences as
+`replyProblems` (shared cases in `test/fixtures/plan/reply-cases.json`), so a send is written whole or not at all.
+Texts are at most 4,000 characters, without control characters other than line breaks and tabs. A refusal is
+`{ "error" }` (400, 404 or 409). The answer is `201 { "sent", "notice": "sent" | "waiting" }`, or
+`202 { "sent", "notice": "plannerEnded", "message" }` when the planner's terminal has ended (the replies stay).
+
 **Telling the planner.** After writing a reply that acts, Switchboard sends the planner's own
 Switchboard-owned session the fixed line `Simon replied in the Plan tab. Read the plan state file.`,
-only when it waits for input, and never anything else (ADR-0011).
+only when it waits for input, and never anything else (ADR-0011). Its agent waits for input when its turn has
+finished or it asked Simon a question, with no tool running: never at a permission prompt. A planner that is not
+waiting gets the line once it waits, once however many sends arrived meanwhile, since it reads every reply.
 
 ## Writing outside the repository
 

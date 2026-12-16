@@ -50,6 +50,8 @@ public static class SwitchboardServer
 
         builder.Services.AddSingleton<TerminalInputGate>();
         builder.Services.AddSingleton<BackgroundShellControl>();
+        builder.Services.AddSingleton<PlannerNotices>();
+        builder.Services.AddHostedService<PlannerNoticeService>(); // A planner not waiting gets its notice once it waits (#171).
         builder.Services.AddHostedService<ScreenApprovalService>(); // Approvals read from the agents' screens (ADR-0008).
 
         var app = builder.Build();
@@ -69,6 +71,7 @@ public static class SwitchboardServer
         app.MapUpdates();
         app.MapPlans();
         app.MapPlanStart();
+        app.MapPlanReplies();
         return app;
     }
 

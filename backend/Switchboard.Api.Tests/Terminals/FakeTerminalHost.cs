@@ -5,8 +5,38 @@ using Switchboard.Application.Terminals;
 namespace Switchboard.Api.Tests.Terminals;
 
 /// <summary>A terminal host with one attachable terminal, recording what the socket asks of it.</summary>
-public sealed class FakeTerminalHost : ITerminalHost
+public sealed class FakeTerminalHost : ITerminalHost, ITerminalTyping
 {
+    private readonly Lock linesGate = new();
+    private readonly List<(string Terminal, string Line)> lines = [];
+
+    /// <summary>Every line typed into a terminal, in order (#171: the planner's notice).</summary>
+    public IReadOnlyList<(string Terminal, string Line)> Lines
+    {
+        get
+        {
+            lock (linesGate)
+            {
+                return [.. lines];
+            }
+        }
+    }
+
+    public Task<bool> TypeLineAsync(string id, string line, CancellationToken cancellationToken)
+    {
+        if (!Listed.Any(t => t.Id == id))
+        {
+            return Task.FromResult(false);
+        }
+
+        lock (linesGate)
+        {
+            lines.Add((id, line));
+        }
+
+        return Task.FromResult(true);
+    }
+
     public const string KnownId = "6f1c1b7e-2f4f-4c55-9d8a-3f1f1e0f9a01";
 
     public FakeTerminal Terminal { get; } = new();
