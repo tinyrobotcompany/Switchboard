@@ -13,7 +13,7 @@ import { NewAgent } from './NewAgent'
 import { loadOlderPage, olderRemaining as readOlderRemaining } from './older'
 import { BackgroundShells } from './BackgroundShells'
 import { SessionDetails } from './SessionDetails'
-import { SubAgents } from './SubAgents'
+import { AgentGraph } from './AgentGraph'
 import { useSeen } from './seen'
 import { SessionSidebar } from './SessionSidebar'
 import { readTerminals, type OwnedTerminal } from './terminals'
@@ -273,8 +273,8 @@ export function OverviewView({
   const shownCard = details === null ? undefined : allCards.find((c) => c.id === details)
   // A terminal whose session is known can also show that session's details, while staying connected (Simon's test of
   // 2026-12-08: "once in the terminal screen, I don't see how to come back to this screen").
-  // The tab shown in one terminal's pane other than its terminal: its details, or its sub-agents (issue #30).
-  const [paneTab, setPaneTab] = useState<{ terminal: string; tab: 'details' | 'agents' | 'shells' } | null>(null)
+  // The tab shown in one terminal's pane other than its terminal: its details or background shells.
+  const [paneTab, setPaneTab] = useState<{ terminal: string; tab: 'details' | 'shells' } | null>(null)
   const sessionOf = (terminalId: string) => {
     const sessionId = terminals.find((t) => t.id === terminalId)?.sessionId
     const session = sessionId ? sessions.find((s) => s.id === sessionId) : undefined
@@ -419,7 +419,6 @@ export function OverviewView({
           const known = sessionOf(id)
           const shownTab = known !== null && paneTab?.terminal === id ? paneTab.tab : null
           const onDetailsTab = shownTab !== null
-          const hasSubAgents = known?.session.kind === 'claudeCode'
           const tab = (label: string, active: boolean, choose: () => void) => (
             <button type="button" role="tab" aria-selected={active} onClick={choose}
               className={`border-b-2 px-3 py-2 text-[13px] font-semibold ${active ? 'border-accent text-text' : 'border-transparent text-muted hover:text-text'}`}>
@@ -441,17 +440,17 @@ export function OverviewView({
               className={`flex min-w-0 flex-1 flex-col ${isBeside ? 'order-2 border-l-2 border-line' : 'order-1'}`}>
               {known && (
                 <div className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
-                  <div role="tablist" aria-label="Terminal, details or sub-agents" className="flex flex-1 gap-1">
+                  <div role="tablist" aria-label="Terminal, details or shells" className="flex flex-1 gap-1">
                     {tab('Terminal', shownTab === null, () => setPaneTab(null))}
                     {tab('Details', shownTab === 'details', () => setPaneTab({ terminal: id, tab: 'details' }))}
                     {(known.session.backgroundShells?.length ?? 0) > 0 && tab(`Shells (${known.session.backgroundShells!.length})`, shownTab === 'shells', () => setPaneTab({ terminal: id, tab: 'shells' }))}
-                    {hasSubAgents && tab(`Sub-agents (${known.session.agents.length})`, shownTab === 'agents',
-                      () => setPaneTab({ terminal: id, tab: 'agents' }))}
                   </div>
                   {closeSplit}
                 </div>
               )}
-              <div className="min-h-0 flex-1" hidden={onDetailsTab}>
+              <div className="flex min-h-0 flex-1 flex-col" hidden={onDetailsTab}>
+                {known && <AgentGraph key={known.session.id} agents={known.session.agents} reports={known.session.reports} parentLabel={agentName[known.session.kind]} now={now} />}
+                <div className="min-h-0 flex-1">
                 <TerminalView id={id} title={title} directory={terminals.find((t) => t.id === id)?.projectDirectory}
                   agent={terminals.find((t) => t.id === id)?.agent} needsYou={waiting.has(id)}
                   visible={(id === selected || isBeside) && !onDetailsTab && !hidden}
@@ -461,20 +460,16 @@ export function OverviewView({
                       <EndAgent terminalId={id} onEnded={onTerminalsChanged} />
                     </>
                   )} />
+                </div>
               </div>
               {shownTab === 'details' && known && (
                 <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-6">
-                  <SessionDetails key={known.session.id} session={known.session} card={known.card} runningHere terminalId={id} now={now} onOpenTerminal={() => setPaneTab(null)} />
+                  <SessionDetails key={known.session.id} session={known.session} card={known.card} runningHere terminalId={id} now={now} />
                 </div>
               )}
               {shownTab === 'shells' && known && (
                 <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-6">
                   <BackgroundShells shells={known.session.backgroundShells ?? []} terminalId={id} />
-                </div>
-              )}
-              {shownTab === 'agents' && known && (
-                <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-6">
-                  <SubAgents key={known.session.id} agents={known.session.agents} reports={known.session.reports} now={now} onOpenTerminal={() => setPaneTab(null)} />
                 </div>
               )}
             </div>
