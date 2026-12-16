@@ -363,6 +363,16 @@ public sealed class PlanReplyTests : IDisposable
         Assert.Empty(notices.Pending);
     }
 
+    [Fact]
+    public async Task A_reply_file_whose_revision_is_not_plain_digits_is_never_read_and_never_fails_the_list() // R15
+    {
+        Directory.CreateDirectory(Replies);
+        File.WriteAllText(Path.Combine(Replies, "Q-08-r\u0667.json"), "{}"); // Arabic-Indic seven.
+        File.WriteAllText(Path.Combine(Replies, "Q-09-r7.json"), "{}");
+
+        Assert.Equal(["Q-09"], await SentAsync());
+    }
+
     private async Task<List<string>> SentAsync()
     {
         using var client = app.CreateLocalClient();

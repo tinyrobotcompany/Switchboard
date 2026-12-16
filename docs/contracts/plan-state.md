@@ -168,9 +168,11 @@ offers again.
 `POST /api/plans/{id}/archive` moves `<state>/plans/<id>` to `<state>/archive/plans/<id>`;
 `POST /api/plans/archived/{id}/restore` moves it back, refused with 409 when a plan with that id is listed.
 `DELETE /api/plans/{id}` and `DELETE /api/plans/archived/{id}` remove the plan folder (a plan still starting too):
-links inside it are removed as links, and the project folder is never touched. Archiving or deleting first ends the
+links inside it are removed as links, and the project folder is never touched. Deleting first ends the
 plan's planner terminal (the one in its `start.json`) if it still runs, after every check that could refuse the
-change. Sends, archives, restores and deletes of one plan run one at a time. An id that is not a plan of Switchboard's own, or a folder that is a link,
+change; archiving leaves it running. Both are refused with 409 while the plan is still starting (a start.json under a
+minute old, no plan.json, its terminal not listed yet). A new plan never takes an archived plan's id, and an archive
+folder that is a link is never used. Sends, archives, restores and deletes of one plan run one at a time. An id that is not a plan of Switchboard's own, or a folder that is a link,
 is 404. `GET /api/plans` also answers `archived: [{ "id", "idea" }]`, the idea masked.
 
 ## Writing outside the repository

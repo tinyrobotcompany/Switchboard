@@ -47,14 +47,14 @@ public sealed class PlanKeepTests : IDisposable
     }
 
     [Fact]
-    public async Task Archiving_moves_the_plan_out_of_the_list_ends_its_planner_and_lists_it_as_archived()
+    public async Task Archiving_moves_the_plan_out_of_the_list_leaves_its_planner_running_and_lists_it_as_archived()
     {
         using var response = await SendAsync(HttpMethod.Post, $"/api/plans/{id}/archive");
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.False(Directory.Exists(Live));
         Assert.True(File.Exists(Path.Combine(Archived, "plan.json")));
-        Assert.Equal([Planner], terminals.Stops);
+        Assert.Empty(terminals.Stops); // R19: only Delete ends the planner, after Simon confirms.
         await Eventually(async () => (await ListAsync())["plans"]!.AsArray().Count == 0);
         var list = await ListAsync();
         var archived = Assert.Single(list["archived"]!.AsArray())!;
@@ -148,7 +148,6 @@ public sealed class PlanKeepTests : IDisposable
     // Rules R6 and R10, added after the local review (rules-173-171.md).
 
     [Theory]
-    [InlineData("POST", "archive")]
     [InlineData("DELETE", "")]
     public async Task Only_the_terminal_Switchboard_started_the_plan_in_is_ended_never_one_the_plan_file_names(string method, string action) // R6
     {
@@ -185,6 +184,52 @@ public sealed class PlanKeepTests : IDisposable
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Empty(terminals.Stops);
         Assert.True(Directory.Exists(Live));
+    }
+
+    // Rules R21 and R22, added after the third review (rules-173-171.md).
+
+    [Theory]
+    [InlineData("POST", "/archive")]
+    [InlineData("DELETE", "")]
+    public async Task A_plan_still_starting_is_neither_archived_nor_deleted_until_its_planner_runs(string method, string suffix) // R21
+    {
+        const string starting = "new-game";
+        const string notYet = "8b3e3d9f-4a6b-4e77-9fac-5b3b3a2abc03";
+        var folder = Path.Combine(state.Plans, starting);
+        Directory.CreateDirectory(folder);
+        state.WriteStart(starting, notYet);
+
+        using var refused = await SendAsync(new HttpMethod(method), $"/api/plans/{starting}{suffix}");
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal("This plan is still starting. Try again in a moment.", await ErrorOf(refused));
+        Assert.True(Directory.Exists(folder));
+
+        File.SetLastWriteTimeUtc(Path.Combine(folder, "start.json"), DateTime.UtcNow.AddMinutes(-2)); // A start that never ran.
+        using var done = await SendAsync(new HttpMethod(method), $"/api/plans/{starting}{suffix}");
+        Assert.Equal(HttpStatusCode.NoContent, done.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("archive")]
+    [InlineData("archive/plans")]
+    public async Task An_archive_folder_that_is_a_link_is_never_used(string linked) // R22
+    {
+        var outside = Path.Combine(state.Root, "outside");
+        Directory.CreateDirectory(outside);
+        var link = Path.Combine(state.Root, linked);
+        Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+        Directory.CreateSymbolicLink(link, outside);
+        Directory.CreateDirectory(Path.Combine(outside, linked == "archive" ? "plans/old" : "old"));
+        File.WriteAllText(Path.Combine(outside, linked == "archive" ? "plans/old/start.json" : "old/start.json"), """{"idea":"outside"}""");
+
+        using var archive = await SendAsync(HttpMethod.Post, $"/api/plans/{id}/archive");
+        using var delete = await SendAsync(HttpMethod.Delete, "/api/plans/archived/old");
+
+        Assert.Equal((HttpStatusCode.Conflict, HttpStatusCode.NotFound), (archive.StatusCode, delete.StatusCode));
+        Assert.True(Directory.Exists(Live));
+        Assert.True(Directory.Exists(Path.Combine(outside, linked == "archive" ? "plans/old" : "old")));
+        Assert.Empty((await ListAsync())["archived"]!.AsArray());
     }
 
     [Fact]

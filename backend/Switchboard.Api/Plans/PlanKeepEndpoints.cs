@@ -11,7 +11,7 @@ namespace Switchboard.Api.Plans;
 /// Archive, restore and delete a plan from the Plan tab (Simon, 2026-12-16; rules K1–K4). Only the plan's own folder in
 /// Switchboard's state is moved or removed: <c>&lt;state&gt;/plans/&lt;id&gt;</c> or its archived copy in
 /// <c>&lt;state&gt;/archive/plans/&lt;id&gt;</c>. Never the project folder, and never anything a link points to. Its
-/// planner is ended first, so nothing keeps writing to a plan that is gone.
+/// planner is ended first when the plan is deleted, so nothing keeps writing to a plan that is gone; archiving leaves it running (R19).
 /// </summary>
 public static class PlanKeepEndpoints
 {
@@ -22,7 +22,10 @@ public static class PlanKeepEndpoints
     {
         app.MapPost("/api/plans/{id}/archive", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
             ChangeAsync(id, Listed(options), terminals, folder => Move(folder, Archive(options, id), "Switchboard could not archive the plan. Try again."),
-                check: () => Taken(Archive(options, id), "Switchboard could not archive the plan. Try again.")));
+                stopPlanner: false, // R19: the planner keeps running; only Delete ends it, after Simon confirms.
+                check: () => ArchiveIsOwn(options.Value.StateDirectory)
+                    ? Taken(Archive(options, id), "Switchboard could not archive the plan. Try again.")
+                    : Error(StatusCodes.Status409Conflict, "Switchboard could not archive the plan: its archive folder is not its own.")));
         app.MapPost("/api/plans/archived/{id}/restore", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
             ChangeAsync(id, Path.Combine(options.Value.StateDirectory, "archive", "plans"), terminals,
                 folder => Move(folder, Path.Combine(Listed(options), id), "A plan with this name is in the list. Archive or delete it first."), stopPlanner: false));
@@ -36,7 +39,7 @@ public static class PlanKeepEndpoints
     public static IReadOnlyList<object> ReadArchived(string stateDirectory)
     {
         var archive = Path.Combine(stateDirectory, "archive", "plans");
-        if (!Directory.Exists(archive))
+        if (!Directory.Exists(archive) || !ArchiveIsOwn(stateDirectory))
         {
             return [];
         }
@@ -78,7 +81,9 @@ public static class PlanKeepEndpoints
         {
             var folder = Path.Combine(parent, id);
             // Checked before any change: a real folder, not a link; and what would refuse the change (R10).
-            if (!Directory.Exists(folder) || new DirectoryInfo(folder).LinkTarget is not null)
+            var archived = Path.GetFileName(Path.GetDirectoryName(parent)) == "archive";
+            if (!Directory.Exists(folder) || new DirectoryInfo(folder).LinkTarget is not null
+                || archived && !ArchiveIsOwn(Path.GetDirectoryName(Path.GetDirectoryName(parent))!))
             {
                 return Error(StatusCodes.Status404NotFound, NotThere);
             }
@@ -88,9 +93,16 @@ public static class PlanKeepEndpoints
                 return refused;
             }
 
-            if (stopPlanner && PlanLocks.PlannerTerminal(folder) is { } planner && (await terminals.ListAsync(CancellationToken.None)).Any(t => t.Id == planner))
+            var planner = PlanLocks.PlannerTerminal(folder);
+            var running = planner is not null && (await terminals.ListAsync(CancellationToken.None)).Any(t => t.Id == planner);
+            if (!archived && !running && StillStarting(folder))
             {
-                await terminals.StopAsync(planner, CancellationToken.None);
+                return Error(StatusCodes.Status409Conflict, "This plan is still starting. Try again in a moment."); // R21
+            }
+
+            if (stopPlanner && running)
+            {
+                await terminals.StopAsync(planner!, CancellationToken.None);
             }
 
             return change(folder) ?? Results.NoContent();
@@ -99,6 +111,23 @@ public static class PlanKeepEndpoints
         {
             gate.Release();
         }
+    }
+
+    /// <summary>A plan whose start.json is fresh and whose planner has not written plan.json or shown its terminal yet (R21).</summary>
+    private static bool StillStarting(string folder)
+    {
+        var start = new FileInfo(Path.Combine(folder, "start.json"));
+        return start.Exists && !File.Exists(Path.Combine(folder, "plan.json")) && start.LastWriteTimeUtc > DateTime.UtcNow - StartWindow;
+    }
+
+    private static readonly TimeSpan StartWindow = TimeSpan.FromMinutes(1);
+
+    /// <summary>The archive folders are Switchboard's own, never links to somewhere else (R22).</summary>
+    private static bool ArchiveIsOwn(string stateDirectory)
+    {
+        var archive = new DirectoryInfo(Path.Combine(stateDirectory, "archive"));
+        var plans = new DirectoryInfo(Path.Combine(stateDirectory, "archive", "plans"));
+        return archive.LinkTarget is null && plans.LinkTarget is null && !File.Exists(archive.FullName) && !File.Exists(plans.FullName);
     }
 
     private static IResult? Taken(string target, string taken) =>

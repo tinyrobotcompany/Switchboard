@@ -452,6 +452,17 @@ public sealed class PlanStartTests : IDisposable
 
     private Task<HttpResponseMessage> StartAsync(object request) => SendAsync(JsonSerializer.Serialize(request));
 
+    [Fact]
+    public async Task A_new_plan_never_takes_the_id_of_an_archived_plan() // R20 (third review)
+    {
+        Directory.CreateDirectory(Path.Combine(factory.StateDirectory, "archive", "plans", "voxa"));
+
+        using var response = await StartAsync(Existing(Folder("Voxa")));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal("voxa-2", (string)JsonNode.Parse(await response.Content.ReadAsStringAsync())!["id"]!);
+    }
+
     private async Task<HttpResponseMessage> SendAsync(string body, bool signIn = true, string? origin = null, CancellationToken cancellation = default)
     {
         using var client = app.CreateLocalClient();

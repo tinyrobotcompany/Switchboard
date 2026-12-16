@@ -254,9 +254,9 @@ public static partial class PlanStart
         {
             var id = next == 1 ? slug : $"{slug}-{next}";
             var target = Path.Combine(plans, id);
-            if (Exists(target))
+            if (Exists(target) || Exists(Path.Combine(Path.GetDirectoryName(plans)!, "archive", "plans", id)))
             {
-                continue;
+                continue; // Taken, or an archived plan's: a new plan never takes its id (R20).
             }
 
             try
