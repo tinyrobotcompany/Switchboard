@@ -18,11 +18,11 @@ public static class PlanEndpoints
         // With the plans whose planner has not written plan.json yet, so Start shows the plan at once (#197, B2).
         app.MapGet("/api/plans", (PlanCatalog plans, IOptions<LocalServerOptions> options) =>
             Results.Json(
-                new { plans = plans.All().Select(PlanView.Of), starting = StartingPlans.Read(Path.Combine(options.Value.StateDirectory, "plans")), archived = PlanKeepEndpoints.ReadArchived(options.Value.StateDirectory) },
+                new { plans = plans.All().Select(entry => PlanView.Of(entry, options.Value.StateDirectory)), starting = StartingPlans.Read(Path.Combine(options.Value.StateDirectory, "plans")), archived = PlanKeepEndpoints.ReadArchived(options.Value.StateDirectory) },
                 SessionContract.JsonOptions));
-        app.MapGet("/api/plans/{id}", (string id, PlanCatalog plans) =>
+        app.MapGet("/api/plans/{id}", (string id, PlanCatalog plans, IOptions<LocalServerOptions> options) =>
             PlanId.IsValid(id) && plans.Find(id) is { } entry
-                ? Results.Json(PlanView.Of(entry), SessionContract.JsonOptions)
+                ? Results.Json(PlanView.Of(entry, options.Value.StateDirectory), SessionContract.JsonOptions)
                 : Results.NotFound());
     }
 }

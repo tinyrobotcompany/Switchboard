@@ -36,6 +36,10 @@ public sealed class PlannerNotices(ITerminalHost terminals, SessionCatalog sessi
     // The terminals being told now: one notice at a time per planner (R9).
     private readonly HashSet<string> telling = [];
 
+    // When the line was last typed into each terminal: its session must have an update newer than that before the
+    // line is typed again, never evidence older than Switchboard's own line (R14).
+    private readonly Dictionary<string, DateTimeOffset> typedAt = [];
+
     /// <summary>The planner terminals still to be told.</summary>
     public IReadOnlyCollection<string> Pending
     {
@@ -112,19 +116,37 @@ public sealed class PlannerNotices(ITerminalHost terminals, SessionCatalog sessi
             return NoticeState.PlannerEnded;
         }
 
-        if (!WaitsForInput(owned.SessionId) || terminals is not ITerminalTyping typing)
+        DateTimeOffset? lastTyped;
+        lock (gate)
+        {
+            lastTyped = typedAt.TryGetValue(terminal, out var at) ? at : null;
+        }
+
+        if (!WaitsForInput(owned.SessionId, lastTyped) || terminals is not ITerminalTyping typing)
         {
             return NoticeState.Waiting;
         }
 
-        return await typing.TypeLineAsync(terminal, Line, cancellationToken) ? NoticeState.Sent : NoticeState.PlannerEnded;
+        var typingAt = DateTimeOffset.UtcNow;
+        if (!await typing.TypeLineAsync(terminal, Line, cancellationToken))
+        {
+            return NoticeState.PlannerEnded;
+        }
+
+        lock (gate)
+        {
+            typedAt[terminal] = typingAt;
+        }
+
+        return NoticeState.Sent;
     }
 
     /// <summary>
     /// Its turn has finished: never while a tool runs, at a permission prompt, or in a question dialog (R8), where the
     /// line and Enter would pick an answer for Simon.
     /// </summary>
-    private bool WaitsForInput(string? sessionId) =>
+    private bool WaitsForInput(string? sessionId, DateTimeOffset? lastTyped) =>
         sessionId is not null
-        && sessions.Snapshot().FirstOrDefault(s => s.Id == sessionId) is { CurrentTool: null, Attention.Kind: AttentionKind.Finished };
+        && sessions.Snapshot().FirstOrDefault(s => s.Id == sessionId) is { CurrentTool: null, Attention.Kind: AttentionKind.Finished } session
+        && (lastTyped is null || session.LastActivityAt > lastTyped);
 }

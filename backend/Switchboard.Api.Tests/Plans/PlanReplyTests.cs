@@ -328,6 +328,50 @@ public sealed class PlanReplyTests : IDisposable
         Assert.Equal([Planner], notices.Pending);
     }
 
+    // Rules R13 and R14, added after the second review (rules-173-171.md).
+
+    [Fact]
+    public async Task The_plan_list_names_the_answers_saved_for_the_current_revision_so_they_are_never_offered_again() // R13
+    {
+        Directory.CreateDirectory(Replies);
+        File.WriteAllText(Path.Combine(Replies, "Q-10-r6.json"), "{}"); // An older revision's: read already.
+        using var response = await SendAsync(7, Answer("Q-07", "x"), Reply("later", "Q-08", null));
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+
+        Assert.Equal(["Q-07", "Q-08"], await SentAsync());
+        var plan = state.ReadPlan(id);
+        plan["revision"] = 8; // The planner read them.
+        state.WritePlan(id, plan);
+        await Eventually(() => SentAsync().Result.Count == 0);
+    }
+
+    [Fact]
+    public async Task After_typing_the_line_it_is_typed_again_only_after_the_planner_has_moved_on() // R14
+    {
+        var notices = new PlannerNotices(terminals, app.Sessions);
+        Assert.Equal(NoticeState.Sent, await notices.RequestAsync(Planner, CancellationToken.None));
+
+        // Its session still says "finished": that is older than the line just typed.
+        Assert.Equal(NoticeState.Waiting, await notices.RequestAsync(Planner, CancellationToken.None));
+        await notices.FlushAsync(CancellationToken.None);
+        Assert.Single(terminals.Lines);
+
+        await Task.Delay(20);
+        Waiting(AttentionKind.Finished); // A newer update: its turn on the line has finished.
+        await notices.FlushAsync(CancellationToken.None);
+        Assert.Equal(2, terminals.Lines.Count);
+        Assert.Empty(notices.Pending);
+    }
+
+    private async Task<List<string>> SentAsync()
+    {
+        using var client = app.CreateLocalClient();
+        var secret = await app.SignInAsync(client);
+        using var response = await client.SendAsync(SwitchboardFactory.WithCookie(new HttpRequestMessage(HttpMethod.Get, "/api/plans"), secret));
+        var entry = JsonNode.Parse(await response.Content.ReadAsStringAsync())!["plans"]!.AsArray().Single(p => (string)p!["plan"]!["id"]! == id)!;
+        return entry["sent"]?.AsArray().Select(t => (string)t!).Order().ToList() ?? ["(no sent key)"];
+    }
+
     private void Waiting(AttentionKind kind, string session = PlannerSession) =>
         app.Sessions.Receive(new SessionEvent(session, null, DateTimeOffset.UtcNow, "{}", new AttentionRaised(kind, null)));
 
