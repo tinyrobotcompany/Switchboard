@@ -66,16 +66,18 @@ An `entry` is `{ "plan": <plan.json, masked>, "workflow": { name, version, steps
 what}] } | null, "unreadable"?: true }`; `workflow` is `null` when the copy cannot be read. Changes reach the event
 stream as `plan` and `planRemoved` events (session-model.md).
 
-## Starting a plan (#170)
+## Starting a plan (#170, #197)
 
 `POST /api/plans` starts a plan. Like every state-changing request it needs the session cookie, Switchboard's Host and
 its own Origin (ADR-0004). The body is `{ "idea", "repository": { "path", "name", "isNew" }, "agent" }`:
 
 - an existing folder: `path` is a folder inside the home folder, `name` is `null`, `isNew` is `false`;
-- a new repository: `path` is the folder to create, whose parent is an existing folder inside the home folder and which
-  must not exist yet; `name` is `owner/name`; `isNew` is `true`. Switchboard creates the empty folder.
+- a new project (#197): `path` is the folder to create, whose parent is an existing folder inside the home folder and which
+  must not exist yet; `isNew` is `true`. Switchboard creates the empty folder. `name`, its GitHub repository as
+  `owner/name`, is optional (`null` by default): nothing in planning creates a GitHub repository, so the name is only
+  recorded for later steps.
 
-Switchboard makes `<state>/plans/<id>/` (0700), with an id taken from the folder or repository name and made unique,
+Switchboard makes `<state>/plans/<id>/` (0700), with an id taken from the GitHub name, otherwise the folder name, and made unique,
 and writes `start.json` there (0600, never replaced):
 
 ```json
@@ -89,10 +91,17 @@ terminal. The answer is `201 { "id", "terminal" }`.
 
 Every refusal is `{ "error": "<a sentence the Plan tab shows as it is>" }`: `400` for an empty or too long idea,
 an unknown agent, a folder outside the home folder or missing, a folder path with a control character or (existing or new) over the schema's
-1,024 characters, a new folder name over 255 bytes, or a name not `owner/name`; `409` when the new
+1,024 characters, a new folder name over 255 bytes or starting with `-`, or a GitHub name not `owner/name` or with a part
+starting with `-`; `409` when the new
 repository's folder already exists, or while a plan for the same folder is still starting (its `start.json` is
 under ten minutes old and its planner has not written `plan.json` yet), so two planners never start in one repository; `500` when the plan could not be written or the planner could not be started.
-A refused or failed start leaves no plan folder and no new repository folder behind.
+A refused or failed start leaves no plan folder and no new project folder behind. Starts run one at a time, and a
+request the page gave up on while it waited its turn makes nothing (#197).
+
+`GET /api/plans` answers `{ "plans": [...], "starting": [...] }` (#197). `starting` lists each plan whose planner has
+not written `plan.json` yet: `{ "id", "idea", "repository": { "path", "name", "isNew" }, "agent", "terminal",
+"startedAt" }`, from a `start.json` under ten minutes old. An older, unreadable or oversized `start.json`, or a link in
+place of the plan folder or the file, is a failed or foreign start and is left out, never an error for the list.
 
 ## Replies (ADR-0013)
 
