@@ -160,17 +160,17 @@ where Enter would pick an answer. A planner that is not waiting, or that could n
 it waits, one notice at a time, however many sends arrived meanwhile, since it reads every reply. Saved answers are
 always answered as saved (201 or 202), whatever happens to the notice. After typing the line, Switchboard types it into that
 planner again only after a session update newer than the line. `GET /api/plans` gives each plan `sent`: the
-questions (or `S4`) with a reply file for its current revision, saved and not yet read, which the Plan tab never
-offers again.
+questions (or `S4`) with a reply file still in `replies/`, saved and not yet read, whatever its revision; the Plan
+tab never offers them again, and a send for one is refused (409).
 
 ## Archiving and deleting plans (Simon, 2026-12-16)
 
 `POST /api/plans/{id}/archive` moves `<state>/plans/<id>` to `<state>/archive/plans/<id>`;
 `POST /api/plans/archived/{id}/restore` moves it back, refused with 409 when a plan with that id is listed.
 `DELETE /api/plans/{id}` and `DELETE /api/plans/archived/{id}` remove the plan folder (a plan still starting too):
-links inside it are removed as links, and the project folder is never touched. Deleting first ends the
+links inside it are removed as links, and the project folder is never touched. Archiving or deleting first ends the
 plan's planner terminal (the one in its `start.json`) if it still runs, after every check that could refuse the
-change; archiving leaves it running. Both are refused with 409 while the plan is still starting (a start.json under a
+change, so nothing writes to the plan afterwards. Both are refused with 409 while the plan is still starting (a start.json under a
 minute old, no plan.json, its terminal not listed yet). A new plan never takes an archived plan's id, and an archive
 folder that is a link is never used. Sends, archives, restores and deletes of one plan run one at a time. An id that is not a plan of Switchboard's own, or a folder that is a link,
 is 404. `GET /api/plans` also answers `archived: [{ "id", "idea" }]`, the idea masked.
