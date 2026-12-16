@@ -49,8 +49,12 @@ public sealed class FakeTerminalHost : ITerminalHost
             return Task.FromException<OwnedTerminal>(late); // Failed after the agent may have started.
         }
 
-        return Task.FromResult(new OwnedTerminal(start.Id ?? KnownId, start.Agent, start.ProjectDirectory, new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero)));
+        var started = new OwnedTerminal(start.Id ?? KnownId, start.Agent, start.ProjectDirectory, new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero));
+        return Hold is { } hold ? hold.Task.ContinueWith(_ => started, TaskScheduler.Default) : Task.FromResult(started);
     }
+
+    /// <summary>When set, a start is recorded at once but finishes only when this completes, as a slow tmux.</summary>
+    public TaskCompletionSource? Hold { get; set; }
 
     /// <summary>What <see cref="ListAsync"/> answers.</summary>
     public List<OwnedTerminal> Listed { get; } = [];

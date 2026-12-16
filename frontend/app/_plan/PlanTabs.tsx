@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { OverviewSummary } from '../_overview/SessionOverview'
-import { readPlans, type PlanEntry, type ReadFailure } from './api'
-import { PlanList } from './PlanList'
+import { readTerminals } from '../_overview/terminals'
+import { readPlans, type PlanEntry, type ReadFailure, type StartingPlan } from './api'
+import { PlanList, StartGraceMs } from './PlanList'
 import { countNeedingYou, needsYouText } from './progress'
 import { onMac } from '../_terminal/appearance'
 import { modifiersHeld, shortcutKeys, tabShortcut, type TabKey } from './shortcuts'
@@ -25,6 +26,8 @@ export interface SessionsView {
   onSignedIn: (result: 'signed-in' | 'failed') => void
   /** The terminals the plans run their planners in, so Sessions can mark them (#170). */
   planners: ReadonlySet<string>
+  /** A planner the Plan tab asked to open (#197): a new request each time, even for the same terminal. */
+  opening: { terminal: string; seq: number } | null
 }
 
 /**
@@ -33,9 +36,35 @@ export interface SessionsView {
  */
 export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => ReactNode }) {
   const [tab, setTab] = useState<Tab>('sessions')
-  const [summary, setSummary] = useState<OverviewSummary>({ needsYou: 0, recentProjects: [] })
+  const [summary, setSummary] = useState<OverviewSummary>({ needsYou: 0, recentProjects: [], terminals: null })
   const [signIn, setSignIn] = useState<'pending' | 'signed-in' | 'failed'>('pending')
-  const { plans, failure: readFailure, refresh } = usePlans(signIn === 'signed-in')
+  const { plans, starting, failure: readFailure, refresh } = usePlans(signIn === 'signed-in')
+  const [opening, setOpening] = useState<{ terminal: string; seq: number } | null>(null)
+  // Planners a fresh check found gone, with when that check began.
+  const [ended, setEnded] = useState<ReadonlyMap<string, number>>(new Map())
+  const [note, setNote] = useState<{ terminal: string; text: string } | null>(null)
+  // "Open its planner in Sessions" (#197, B4f): checked against a fresh terminal list first. Sessions shows with that
+  // planner's terminal selected only if it is listed; one not listed has ended, and nothing opens.
+  // A planner not listed while still starting (B4g) is not marked ended: its terminal may be starting yet.
+  const openPlanner = useCallback(async (terminal: string, startedAt?: string) => {
+    const checkedAt = Date.now()
+    const list = await readTerminals()
+    if (list === null) {
+      setNote({ terminal, text: 'Could not check its planner. Try again.' })
+      return
+    }
+    setNote(null)
+    if (!list.some((t) => t.id === terminal)) {
+      if (startedAt !== undefined && Date.now() - Date.parse(startedAt) < StartGraceMs) {
+        setNote({ terminal, text: 'Its planner is still starting. Try again in a moment.' })
+      } else {
+        setEnded((current) => new Map([...current, [terminal, checkedAt]]))
+      }
+      return
+    }
+    setOpening((current) => ({ terminal, seq: (current?.seq ?? 0) + 1 }))
+    setTab('sessions')
+  }, [])
   const failure: ReadFailure | null = signIn === 'failed' ? { kind: 'notSignedIn' } : readFailure
   const waiting = plans === null ? 0 : countNeedingYou(plans)
   const choose = useCallback((next: Tab) => {
@@ -45,13 +74,13 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
   const { mac, armed } = useTabShortcuts(choose)
   const hidden = tab !== 'sessions'
   // Keyed by the ids, so a read that changes no planner does not redraw Sessions.
-  const plannerKey = (plans ?? []).flatMap((entry) => entry.plan.planner.terminal ?? []).sort().join('\n')
+  const plannerKey = [...(plans ?? []).flatMap((entry) => entry.plan.planner.terminal ?? []), ...starting.map((plan) => plan.terminal)].sort().join('\n')
   const view = useMemo<SessionsView>(
     () => ({
       hidden, onSummary: setSummary, onShow: () => setTab('sessions'), onSignedIn: setSignIn,
-      planners: new Set(plannerKey === '' ? [] : plannerKey.split('\n')),
+      planners: new Set(plannerKey === '' ? [] : plannerKey.split('\n')), opening,
     }),
-    [hidden, plannerKey],
+    [hidden, plannerKey, opening],
   )
 
   return (
@@ -67,7 +96,9 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
       </div>
       {/* Kept mounted too, so a half-typed start form survives a look at Sessions. */}
       <div role="tabpanel" id="tabpanel-plan" aria-labelledby="tab-plan" hidden={tab !== 'plan'} className="relative min-h-0 flex-1 overflow-y-auto">
-        <PlanList plans={plans} failure={failure} recentProjects={summary.recentProjects} onChanged={refresh} />
+        <PlanList plans={plans} starting={starting} failure={failure} recentProjects={summary.recentProjects} onChanged={refresh}
+          liveTerminals={summary.terminals ?? null} liveReadAt={summary.terminalsReadAt ?? null} endedPlanners={ended}
+          plannerNote={note} onOpenPlanner={openPlanner} />
       </div>
     </div>
   )
@@ -148,6 +179,7 @@ const noChanges = () => () => {}
  */
 function usePlans(signedIn: boolean) {
   const [plans, setPlans] = useState<PlanEntry[] | null>(null)
+  const [starting, setStarting] = useState<StartingPlan[]>([])
   const [failure, setFailure] = useState<ReadFailure | null>(null)
   const mounted = useRef(true)
   const inFlight = useRef<Promise<void> | null>(null)
@@ -169,6 +201,7 @@ function usePlans(signedIn: boolean) {
         else {
           setFailure(null)
           setPlans(result.plans)
+          setStarting(result.starting)
         }
       } while (again.current)
     })().finally(() => {
@@ -199,5 +232,5 @@ function usePlans(signedIn: boolean) {
     }
   }, [signedIn, refresh])
 
-  return { plans, failure, refresh }
+  return { plans, starting, failure, refresh }
 }

@@ -158,7 +158,7 @@ describe('the Plan tab', () => {
     expect(within(steps).getAllByRole('listitem')[0].textContent).toContain('done')
     expect(within(prd).getByText('Approval A2')).toBeDefined()
     expect(within(prd).getByText('Simon approves the PRD')).toBeDefined()
-    expect(within(prd).getByText('new repository')).toBeDefined()
+    expect(within(prd).getByText('new project')).toBeDefined() // #197: a new project need not be on GitHub.
 
     const plans = screen.getAllByRole('article')
     const questions = plans.find((article) => within(article).queryByText('Answer questions') !== null)!

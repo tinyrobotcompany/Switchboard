@@ -33,9 +33,8 @@ public static partial class PlanStart
     private const string Unreadable = "Switchboard could not read the request. Reload the page and try again.";
     private const string NotAFolder = "Choose an existing folder inside your home folder.";
     private const int MaxIdTries = 1000;
-    private static readonly TimeSpan StartingFor = TimeSpan.FromMinutes(10);
     private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-    private const string NoParent = "Create the new repository in an existing folder inside your home folder.";
+    private const string NoParent = "Create the new project in an existing folder inside your home folder.";
 
     // One start at a time, so two starts never take the same plan id.
     private static readonly SemaphoreSlim Starting = new(1, 1);
@@ -58,11 +57,14 @@ public static partial class PlanStart
 
         var plans = Path.Combine(options.Value.StateDirectory, "plans");
         var staging = Path.Combine(options.Value.StateDirectory, "plans-starting");
-        await Starting.WaitAsync(CancellationToken.None);
+        // A request the page gave up on while it waited its turn makes nothing (#197, B5). Once the first side effect
+        // is made, the start finishes or is undone, whatever the page does.
+        await Starting.WaitAsync(cancellationToken);
         string? planFolder = null;
         var madeFolder = false;
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (request.IsNew && Exists(request.Folder))
             {
                 return Error(StatusCodes.Status409Conflict, AlreadyExists(request.Folder));
@@ -190,13 +192,19 @@ public static partial class PlanStart
                 : (new StartRequest(idea, folder, null, false, agent.Value, Path.GetFileName(Path.TrimEndingDirectorySeparator(folder))), null);
         }
 
-        // Each part names a folder too, so neither may be . or .. (#170 review).
-        if (name is null || name.Length > NameMaxLength || !RepositoryName().IsMatch(name) || name.Split('/').Any(part => part is "." or ".."))
+        // A new project needs no GitHub repository (Simon, #197); a name given is only recorded for later steps. Neither
+        // part may be . or .. (#170 review) or start with "-", where a command would read it as an option (#197, B6).
+        if (name is not null && (name.Length > NameMaxLength || !RepositoryName().IsMatch(name)
+            || name.Split('/').Any(part => part is "." or ".." || part.StartsWith('-'))))
         {
-            return (null, Error(StatusCodes.Status400BadRequest, "Name the new repository as owner/name, for example tinyrobotcompany/plant-care."));
+            return (null, Error(StatusCodes.Status400BadRequest, "Name the GitHub repository as owner/name, for example tinyrobotcompany/plant-care, or leave it empty."));
         }
 
         var leaf = path is null ? "" : Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+        if (leaf.StartsWith('-'))
+        {
+            return (null, Error(StatusCodes.Status400BadRequest, "Choose a folder name that does not start with -."));
+        }
         var parent = path is null || !Path.IsPathFullyQualified(path) || leaf is "" or "." or ".."
             ? null
             : ProjectFolder.InsideHome(home, Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path))!);
@@ -212,7 +220,7 @@ public static partial class PlanStart
 
         return parent is null
             ? (null, Error(StatusCodes.Status400BadRequest, NoParent))
-            : (new StartRequest(idea, Path.Combine(parent, leaf), name, true, agent.Value, name[(name.IndexOf('/', StringComparison.Ordinal) + 1)..]), null);
+            : (new StartRequest(idea, Path.Combine(parent, leaf), name, true, agent.Value, name is null ? leaf : name[(name.IndexOf('/', StringComparison.Ordinal) + 1)..]), null);
     }
 
     private static async Task<byte[]?> ReadBodyAsync(HttpRequest request, CancellationToken cancellationToken)
@@ -318,38 +326,7 @@ public static partial class PlanStart
     /// minutes and its planner has not yet written plan.json (option A, Simon, #170 review). A start file that cannot be
     /// read names no folder.
     /// </summary>
-    private static bool StillStarting(string plans, string folder)
-    {
-        if (!Directory.Exists(plans))
-        {
-            return false;
-        }
-
-        foreach (var plan in Directory.EnumerateDirectories(plans))
-        {
-            var start = new FileInfo(Path.Combine(plan, "start.json"));
-            if (start.LinkTarget is not null || !start.Exists || start.Length > MaxBodyBytes || File.Exists(Path.Combine(plan, "plan.json"))
-                || DateTime.UtcNow - start.LastWriteTimeUtc > StartingFor)
-            {
-                continue;
-            }
-
-            try
-            {
-                using var document = JsonDocument.Parse(File.ReadAllBytes(start.FullName));
-                if (document.RootElement.GetProperty("repository").GetProperty("path").GetString() is { } path && string.Equals(path, folder, ProjectFolder.PathComparison))
-                {
-                    return true;
-                }
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException)
-            {
-                // Unreadable: it names no folder.
-            }
-        }
-
-        return false;
-    }
+    private static bool StillStarting(string plans, string folder) => StartingPlans.Names(plans, folder);
 
     /// <summary>Removes staged plan folders a failed start left: they are Switchboard's own, never a plan yet.</summary>
     private static void RemoveStaged(string staging)
