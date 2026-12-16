@@ -184,6 +184,24 @@ public sealed class PlanStartTests : IDisposable
         Assert.Single(terminals.Starts);
     }
 
+    [Fact]
+    public async Task A_folder_typed_in_another_case_is_the_same_folder_where_the_file_system_ignores_case()
+    {
+        // Round-4 review (#170): macOS and Windows ignore case in paths, so ~/voxa there is the folder whose plan is still
+        // starting and a second planner must be refused. Linux keeps case, so there ~/voxa is another folder.
+        var folder = Folder("Voxa");
+        using (var first = await StartAsync(Existing(folder)))
+        {
+            Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        }
+
+        var otherCase = Path.Combine(Path.GetDirectoryName(folder)!, "voxa");
+        Directory.CreateDirectory(otherCase);
+        using var again = await StartAsync(Existing(otherCase));
+
+        Assert.Equal(OperatingSystem.IsLinux() ? HttpStatusCode.Created : HttpStatusCode.Conflict, again.StatusCode);
+    }
+
     [Theory]
     [InlineData("its planner wrote plan.json")]
     [InlineData("it started over ten minutes ago")]

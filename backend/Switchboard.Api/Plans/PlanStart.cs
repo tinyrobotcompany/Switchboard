@@ -320,7 +320,7 @@ public static partial class PlanStart
             try
             {
                 using var document = JsonDocument.Parse(File.ReadAllBytes(start.FullName));
-                if (document.RootElement.GetProperty("repository").GetProperty("path").GetString() == folder)
+                if (document.RootElement.GetProperty("repository").GetProperty("path").GetString() is { } path && string.Equals(path, folder, ProjectFolder.PathComparison))
                 {
                     return true;
                 }
