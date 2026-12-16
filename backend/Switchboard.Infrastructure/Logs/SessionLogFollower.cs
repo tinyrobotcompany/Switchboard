@@ -242,7 +242,7 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
         lock (checking)
         {
             var listed = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var (file, info) in found)
+            foreach (var (file, info) in IdentifyCodex(found))
             {
                 if (cancellationToken.IsCancellationRequested)
                 {
@@ -296,6 +296,30 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
     }
 
     /// <summary>The followed file for a listed one, added when first seen; null for a file given up on.</summary>
+    private IEnumerable<(SessionLogFile File, FileInfo Info)> IdentifyCodex(IEnumerable<(SessionLogFile File, FileInfo Info)> found)
+    {
+        var identified = new List<(SessionLogFile File, FileInfo Info)>();
+        var identities = new Dictionary<string, SessionLogFile>(StringComparer.Ordinal);
+        foreach (var (file, info) in found)
+        {
+            if (file.Kind != SessionLogKind.CodexRollout) { identified.Add((file, info)); continue; }
+            try
+            {
+                var identity = files.TryGetValue(file.Path, out var known) ? known.File
+                    : deleted.TryGetValue(file.Path, out var previous) ? previous : CodexLogIdentity.Identify(file);
+                if (identity is null) continue;
+                identities[file.SessionId] = identity;
+                identified.Add((identity, info));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        foreach (var (file, info) in identified)
+        {
+            var resolved = file.Kind == SessionLogKind.CodexSubAgent ? CodexLogIdentity.Resolve(file, identities) : file;
+            if (resolved is not null) yield return (resolved, info);
+        }
+    }
+
     private FollowedFile? Register(SessionLogFile file, FileInfo info, DateTime oldestToRead)
     {
         if (faulted.Contains(file.Path))
@@ -307,14 +331,6 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
         {
             try
             {
-                if (deleted.TryGetValue(file.Path, out var previous))
-                    file = previous;
-                else if (file.Kind == SessionLogKind.CodexRollout)
-                {
-                    var identified = CodexLogIdentity.Identify(file);
-                    if (identified is null) return null;
-                    file = identified;
-                }
                 followed = info.LastWriteTimeUtc < oldestToRead
                     ? FollowedFile.Dormant(file, options.MaxLineBytes, info.Length, info.LastWriteTimeUtc)
                     : FollowedFile.Active(file, options.MaxLineBytes);

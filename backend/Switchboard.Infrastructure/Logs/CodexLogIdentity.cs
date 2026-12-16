@@ -22,6 +22,22 @@ internal static class CodexLogIdentity
         return file; // Oversized/unsupported metadata remains an ordinary rollout; normal line limits still apply.
     }
 
+    /// <summary>Resolves descendants independently of file enumeration order; missing ancestors and cycles wait.</summary>
+    public static SessionLogFile? Resolve(SessionLogFile file, IReadOnlyDictionary<string, SessionLogFile> identities)
+    {
+        if (file.SubAgent is null) return file;
+        var immediate = file.ParentAgentId ?? file.SessionId;
+        var parent = immediate;
+        var seen = new HashSet<string>(StringComparer.Ordinal) { file.SubAgent.AgentId };
+        while (seen.Add(parent) && identities.TryGetValue(parent, out var ancestor))
+        {
+            if (ancestor.SubAgent is null)
+                return file with { SessionId = parent, ParentAgentId = immediate == parent ? null : immediate };
+            parent = ancestor.ParentAgentId ?? ancestor.SessionId;
+        }
+        return null;
+    }
+
     private static SessionLogFile FromHeader(SessionLogFile file, string line)
     {
         try
@@ -37,7 +53,7 @@ internal static class CodexLogIdentity
             return file with { SessionId = parent, Kind = SessionLogKind.CodexSubAgent,
                 SubAgent = new SubAgentLog(file.SessionId, null, null) };
         }
-        catch (JsonException) { return file; }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return file; }
     }
 
     private static bool Object(JsonElement root, string name, out JsonElement value)

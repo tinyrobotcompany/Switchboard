@@ -94,4 +94,44 @@ public sealed class CodexSubAgentTests
         Assert.Equal(Parent, identified.SessionId);
         Assert.Equal(Child, identified.SubAgent?.AgentId);
     }
+
+    [Fact]
+    public void Invalid_unicode_in_metadata_is_contained()
+    {
+        using var tree = new LogTree();
+        var path = tree.CodexFile(Child);
+        LogTree.Write(path, "{\"type\":\"\\ud800\",\"payload\":{}}\n");
+        var file = new SessionLogFile(path, Child, SessionLogKind.CodexRollout);
+        Assert.Equal(file, CodexLogIdentity.Identify(file));
+    }
+
+    [Fact]
+    public async Task Nested_children_belong_to_the_root_even_when_listed_before_their_parent()
+    {
+        using var tree = new LogTree();
+        const string grandchild = "33333333-3333-3333-3333-333333333333";
+        LogTree.Write(tree.CodexFile(grandchild), Line("session_meta", new { cwd = "/example", source = new { subagent = "review" }, parent_thread_id = Child }));
+        LogTree.Write(tree.CodexFile(Child), Line("session_meta", new { cwd = "/example", source = new { subagent = "review" }, parent_thread_id = Parent }));
+        LogTree.Write(tree.CodexFile(Parent), Line("session_meta", new { cwd = "/example", source = "cli" }));
+        var catalog = new SessionCatalog();
+        await using var follower = new SessionLogFollower(new SessionLogFollowerOptions
+        { ClaudeProjectsRoot = tree.ClaudeRoot, CodexSessionsRoot = tree.CodexRoot }, catalog);
+        await follower.StartAsync();
+        var root = Assert.Single(catalog.Snapshot());
+        Assert.Equal(2, root.Agents.Count);
+        Assert.Equal(Child, root.Agents.Single(a => a.Id == grandchild).ParentAgentId);
+    }
+
+    [Fact]
+    public void Missing_ancestors_and_cycles_do_not_create_false_root_sessions()
+    {
+        var child = new SessionLogFile("child", Parent, SessionLogKind.CodexSubAgent,
+            new Switchboard.Infrastructure.Claude.SubAgentLog(Child, null, null));
+        Assert.Null(CodexLogIdentity.Resolve(child, new Dictionary<string, SessionLogFile>()));
+        var parent = new SessionLogFile("parent", Child, SessionLogKind.CodexSubAgent,
+            new Switchboard.Infrastructure.Claude.SubAgentLog(Parent, null, null));
+        Assert.Null(CodexLogIdentity.Resolve(child, new Dictionary<string, SessionLogFile> { [Parent] = parent, [Child] = child }));
+        var root = new SessionLogFile("root", Parent, SessionLogKind.CodexRollout);
+        Assert.Equal(Parent, CodexLogIdentity.Resolve(child, new Dictionary<string, SessionLogFile> { [Parent] = root })?.SessionId);
+    }
 }
