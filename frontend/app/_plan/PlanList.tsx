@@ -90,7 +90,10 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
 
       {/* Only the cards: the header, New plan, the failure banner and a half-typed form survive what a card cannot render. */}
       {answering !== null && answeringPlan && (
-        <AnswerForm plan={answeringPlan} onClose={() => setAnswering(null)} onSent={onChanged} />
+        // Inside the boundary too: a plan of unexpected shape breaks only the form, never the tab (R11).
+        <PlanBoundary resetKey={answeringPlan}>
+          <AnswerForm plan={answeringPlan} onClose={() => setAnswering(null)} onSent={onChanged} />
+        </PlanBoundary>
       )}
 
       {plans !== null && any && answeringPlan === null && (

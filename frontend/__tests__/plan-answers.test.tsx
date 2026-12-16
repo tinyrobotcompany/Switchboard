@@ -209,6 +209,42 @@ describe('answering the planner in the Plan tab, one question at a time (#173, #
   })
 })
 
+describe('a question of unexpected shape never breaks the Plan tab (R11, local review 2026-12-16)', () => {
+  beforeEach(() => localStorage.clear())
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    localStorage.clear()
+  })
+
+  test('options that are not text are left out, and the question is still asked', async () => {
+    const odd = plan()
+    ;(odd.questions[6] as unknown as { options: unknown }).options = ['iPhone only', { label: 'x' }, 7]
+    serve(() => ({ plans: [entry(odd)], starting: [] }))
+    const form = await openForm()
+
+    expect(within(form).getByText(odd.questions[6].text)).toBeDefined()
+    expect(within(form).getByRole('button', { name: 'iPhone only' })).toBeDefined()
+    expect(within(form).queryAllByRole('button', { pressed: false }).map((b) => b.textContent)).toEqual(['iPhone only'])
+  })
+
+  test.each([
+    ['options given as one text', 'iOS'],
+    ['a question text that is not text', null],
+  ])('%s: the tab and its header stay', async (_, odd) => {
+    const bad = plan()
+    if (odd === null) (bad.questions[6] as unknown as { text: unknown }).text = { html: '<b>x</b>' }
+    else (bad.questions[6] as unknown as { options: unknown }).options = odd
+    serve(() => ({ plans: [entry(bad)], starting: [] }))
+    render(<PlanTabs sessions={(view) => <Overview view={view} />} />)
+    fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
+    fireEvent.click(within(await screen.findByRole('list', { name: 'Plans' })).getByRole('button', { name: 'Answer questions' }))
+
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Plan/ })).toBeDefined())
+    expect(screen.getByRole('button', { name: 'New plan' })).toBeDefined()
+  })
+})
+
 describe('keeping or deleting old plans (K1–K4)', () => {
   afterEach(() => {
     cleanup()
