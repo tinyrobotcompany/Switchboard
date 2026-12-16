@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Switchboard.Api.Terminals;
 using Switchboard.Domain.Plans;
+using Switchboard.Domain.Sessions;
 
 namespace Switchboard.Api.Plans;
 
@@ -88,7 +89,8 @@ public static class StartingPlans
                 && repository.GetProperty("path").GetString() is { } path
                 && root.GetProperty("agent").GetString() is { } agent
                 && root.GetProperty("terminal").GetString() is { } terminal
-                ? new StartingPlan(id, idea, new StartingRepository(path, repository.GetProperty("name").GetString(), repository.GetProperty("isNew").GetBoolean()),
+                // Every text is masked as a plan's is (PSEC-04, #197 review): a key in the idea is never shown.
+                ? new StartingPlan(id, SecretMask.Hide(idea)!, new StartingRepository(SecretMask.Hide(path)!, SecretMask.Hide(repository.GetProperty("name").GetString()), repository.GetProperty("isNew").GetBoolean()),
                     agent, terminal, new DateTimeOffset(start.LastWriteTimeUtc, TimeSpan.Zero))
                 : null;
         }

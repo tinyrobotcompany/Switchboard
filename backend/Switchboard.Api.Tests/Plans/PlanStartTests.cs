@@ -236,6 +236,36 @@ public sealed class PlanStartTests : IDisposable
         Assert.Empty((await ListAsync())["starting"]!.AsArray());
     }
 
+    [Theory]
+    [InlineData("idea")]
+    [InlineData("path")]
+    [InlineData("name")]
+    public async Task Every_text_of_a_starting_plan_is_masked_as_a_plan_s_text_is(string field)
+    {
+        // #197 review (PSEC-04): a starting plan reaches the Plan tab as a plan does, so a key in any of its texts is hidden.
+        var key = "sk" + "-proj-" + string.Concat(Enumerable.Repeat("aB3xK9qZ7m", 5));
+        var plan = Path.Combine(Plans, "voxa");
+        Directory.CreateDirectory(plan);
+        var start = new JsonObject
+        {
+            ["idea"] = field == "idea" ? $"Call it with {key}" : "An idea",
+            ["repository"] = new JsonObject
+            {
+                ["path"] = field == "path" ? $"/Users/simon/{key}" : "/Users/simon/voxa",
+                ["name"] = field == "name" ? $"acme/{key}" : null,
+                ["isNew"] = true,
+            },
+            ["agent"] = "claudeCode",
+            ["terminal"] = "0c9a2d1e-5b7f-4e3a-9c1d-2f4e6a8b0c1d",
+        };
+        File.WriteAllText(Path.Combine(plan, "start.json"), start.ToJsonString());
+
+        var body = (await ListAsync()).ToJsonString();
+
+        Assert.DoesNotContain(key, body, StringComparison.Ordinal);
+        Assert.Contains("[hidden]", body, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_start_file_that_names_the_folder_blocks_a_second_planner_even_if_it_is_not_complete_enough_to_list()
     {
