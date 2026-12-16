@@ -170,9 +170,20 @@ public static partial class PlanStart
             return (null, Error(StatusCodes.Status400BadRequest, "Choose Claude Code or Codex for the planner."));
         }
 
+        // tmux refuses a folder with a control character, so it is refused here, before any folder or file is made.
+        if (path is not null && path.Any(char.IsControl))
+        {
+            return (null, Error(StatusCodes.Status400BadRequest, "Choose a folder whose path has no line breaks or other control characters."));
+        }
+
         if (!isNew)
         {
             var folder = path is null ? null : ProjectFolder.InsideHome(home, path);
+            if (folder is not null && folder.Length > PathMaxLength)
+            {
+                return (null, Error(StatusCodes.Status400BadRequest, TooLong)); // Linux allows longer paths than the plan state (Codex, #195).
+            }
+
             return folder is null
                 ? (null, Error(StatusCodes.Status400BadRequest, NotAFolder))
                 : (new StartRequest(idea, folder, null, false, agent.Value, Path.GetFileName(Path.TrimEndingDirectorySeparator(folder))), null);

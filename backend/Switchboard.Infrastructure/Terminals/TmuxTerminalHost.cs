@@ -89,9 +89,10 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerm
             throw new ArgumentException("A terminal is named by an id.", nameof(start));
         }
 
-        if (start.FirstMessage is { } first && (first.Length == 0 || first.Any(char.IsControl)))
+        // A first message that starts with "-" would reach the agent as an option, never as its prompt.
+        if (start.FirstMessage is { } first && (first.Length == 0 || first.Any(char.IsControl) || first.StartsWith('-')))
         {
-            throw new ArgumentException("A first message is one line of text.", nameof(start));
+            throw new ArgumentException("A first message is one line of text that does not start with -.", nameof(start));
         }
 
         ArgumentOutOfRangeException.ThrowIfLessThan(start.Columns, 1, nameof(start));
@@ -123,10 +124,16 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerm
 
         if (start.FirstMessage is { } message)
         {
-            command = [.. command, message]; // Last, as the agent's prompt; tmux runs a longer command without a shell.
+            // Last, as the agent's prompt; tmux runs a longer command without a shell, and reads a final ";" as a separator.
+            command = [.. command, Literal(message)];
         }
 
         await ServerRunsAsync(cancellationToken); // Refuses a server Switchboard did not create.
+        // A chosen id already in use is refused before tmux is asked, so a failed start never ends the terminal holding it.
+        if (start.Id is { } taken && (await ListAsync(cancellationToken)).Any(terminal => terminal.Id == taken))
+        {
+            throw new TmuxException("A terminal with this id is already running.");
+        }
         var id = start.Id ?? Guid.NewGuid().ToString("D");
         var target = $"={id}:";
         // One tmux call, so the session records its agent before an agent that ends at once could close it. The ";" arguments separate the tmux commands.
@@ -145,7 +152,24 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerm
         // Once tmux is asked, the start is finished rather than abandoned, so a cancelled request never leaves an
         // agent running that its caller believes did not start.
         cancellationToken.ThrowIfCancellationRequested();
-        var result = await RunAsync(arguments, CancellationToken.None);
+        TmuxResult result;
+        try
+        {
+            result = await RunAsync(arguments, CancellationToken.None);
+        }
+        catch (TerminalHostException)
+        {
+            // tmux may have made the session before it stopped answering: reported as failed, so the agent is ended.
+            await EndQuietlyAsync(id);
+            throw;
+        }
+
+        // The id was taken after the check: the session under it is another start's, so it is never ended here.
+        if (result.ExitCode != 0 && result.Error.Contains("duplicate session", StringComparison.Ordinal))
+        {
+            throw Failure("new-session", result);
+        }
+
         // The terminal closes when its agent ends (Simon, issue #24), so an agent that could not run is already gone,
         // whether tmux finished the start or not. tmux then fails only because the session it was setting up is gone.
         OwnedTerminal? started;
@@ -156,7 +180,7 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerm
         catch (TerminalHostException)
         {
             // Reported as failed, so an agent it may have started is ended rather than left running unseen.
-            await RunAsync(["kill-session", "-t", $"={id}"], CancellationToken.None);
+            await EndQuietlyAsync(id);
             throw;
         }
 
@@ -169,7 +193,7 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerm
         if (result.ExitCode != 0)
         {
             // Any other error is a failed start, so an agent it may have left running is ended rather than kept.
-            await RunAsync(["kill-session", "-t", $"={id}"], CancellationToken.None);
+            await EndQuietlyAsync(id);
             throw Failure("new-session", result);
         }
 
@@ -387,6 +411,19 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerm
             // run without a token once asked (start, stop), so this only ends reads.
             process.Kill(entireProcessTree: true);
             throw;
+        }
+    }
+
+    /// <summary>Ends the session of a start reported as failed. Best effort: a kill that fails too never hides why the start failed.</summary>
+    private async Task EndQuietlyAsync(string id)
+    {
+        try
+        {
+            await RunAsync(["kill-session", "-t", $"={id}"], CancellationToken.None);
+        }
+        catch (TerminalHostException)
+        {
+            // The start's own failure is what the caller is told.
         }
     }
 
