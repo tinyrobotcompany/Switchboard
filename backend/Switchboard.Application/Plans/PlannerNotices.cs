@@ -28,7 +28,13 @@ public sealed class PlannerNotices(ITerminalHost terminals, SessionCatalog sessi
     public const string Line = "Simon replied in the Plan tab. Read the plan state file.";
 
     private readonly Lock gate = new();
-    private readonly HashSet<string> pending = [];
+
+    // Each terminal still to be told, with how many sends asked since: a send that arrives while one is being told
+    // keeps it pending, so the planner is told again after the files that send wrote.
+    private readonly Dictionary<string, int> pending = [];
+
+    // The terminals being told now: one notice at a time per planner (R9).
+    private readonly HashSet<string> telling = [];
 
     /// <summary>The planner terminals still to be told.</summary>
     public IReadOnlyCollection<string> Pending
@@ -37,38 +43,65 @@ public sealed class PlannerNotices(ITerminalHost terminals, SessionCatalog sessi
         {
             lock (gate)
             {
-                return [.. pending];
+                return [.. pending.Keys];
             }
         }
     }
 
     public async Task<NoticeState> RequestAsync(string terminal, CancellationToken cancellationToken)
     {
-        var state = await TryAsync(terminal, cancellationToken);
-        if (state == NoticeState.Waiting)
+        lock (gate)
         {
-            lock (gate)
-            {
-                pending.Add(terminal);
-            }
+            pending[terminal] = pending.GetValueOrDefault(terminal) + 1;
         }
 
-        return state;
+        return await TellAsync(terminal, cancellationToken);
     }
 
-    /// <summary>Tells every pending planner that now waits; forgets those whose terminal ended.</summary>
+    /// <summary>Tells every pending planner that now waits; forgets those whose terminal ended. One failure never stops the rest.</summary>
     public async Task FlushAsync(CancellationToken cancellationToken)
     {
         foreach (var terminal in Pending)
         {
-            if (await TryAsync(terminal, cancellationToken) != NoticeState.Waiting)
+            await TellAsync(terminal, cancellationToken);
+        }
+    }
+
+    private async Task<NoticeState> TellAsync(string terminal, CancellationToken cancellationToken)
+    {
+        int asked;
+        lock (gate)
+        {
+            if (!telling.Add(terminal))
             {
-                lock (gate)
+                return NoticeState.Waiting; // Being told now; still pending if this send came after (R9).
+            }
+
+            asked = pending.GetValueOrDefault(terminal);
+        }
+
+        var state = NoticeState.Waiting;
+        try
+        {
+            state = await TryAsync(terminal, cancellationToken);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            state = NoticeState.Waiting; // The answers are saved; it is tried again (R5, R9).
+        }
+        finally
+        {
+            lock (gate)
+            {
+                telling.Remove(terminal);
+                if (state != NoticeState.Waiting && pending.TryGetValue(terminal, out var now) && now == asked)
                 {
                     pending.Remove(terminal);
                 }
             }
         }
+
+        return state;
     }
 
     private async Task<NoticeState> TryAsync(string terminal, CancellationToken cancellationToken)
@@ -87,8 +120,11 @@ public sealed class PlannerNotices(ITerminalHost terminals, SessionCatalog sessi
         return await typing.TypeLineAsync(terminal, Line, cancellationToken) ? NoticeState.Sent : NoticeState.PlannerEnded;
     }
 
-    /// <summary>Its turn has finished, or it asked Simon a question: never at a prompt or while a tool runs.</summary>
+    /// <summary>
+    /// Its turn has finished: never while a tool runs, at a permission prompt, or in a question dialog (R8), where the
+    /// line and Enter would pick an answer for Simon.
+    /// </summary>
     private bool WaitsForInput(string? sessionId) =>
         sessionId is not null
-        && sessions.Snapshot().FirstOrDefault(s => s.Id == sessionId) is { CurrentTool: null, Attention.Kind: AttentionKind.Finished or AttentionKind.QuestionToSimon };
+        && sessions.Snapshot().FirstOrDefault(s => s.Id == sessionId) is { CurrentTool: null, Attention.Kind: AttentionKind.Finished };
 }

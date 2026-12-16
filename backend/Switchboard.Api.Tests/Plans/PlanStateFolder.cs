@@ -51,6 +51,10 @@ public sealed class PlanStateFolder : IDisposable
 
     public void WritePlan(string id, JsonObject plan) => WritePlan(id, plan.ToJsonString());
 
+    /// <summary>Writes the plan's start.json as Switchboard does when it starts the plan, naming its planner's terminal.</summary>
+    public void WriteStart(string id, string terminal) => File.WriteAllText(Path.Combine(Plans, id, "start.json"),
+        $$"""{"idea":"x","repository":{"path":"/p","name":null,"isNew":true},"agent":"claudeCode","terminal":"{{terminal}}"}""");
+
     public void Dispose()
     {
         if (Directory.Exists(Root))

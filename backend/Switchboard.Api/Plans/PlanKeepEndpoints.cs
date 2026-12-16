@@ -18,13 +18,11 @@ public static class PlanKeepEndpoints
     private const string NotThere = "This plan is no longer there. Reload the page.";
     private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
-    // One change to the plans at a time, so two clicks never act twice.
-    private static readonly SemaphoreSlim Changing = new(1, 1);
-
     public static void MapPlanKeeping(this WebApplication app)
     {
         app.MapPost("/api/plans/{id}/archive", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
-            ChangeAsync(id, Listed(options), terminals, folder => Move(folder, Archive(options, id), "Switchboard could not archive the plan. Try again.")));
+            ChangeAsync(id, Listed(options), terminals, folder => Move(folder, Archive(options, id), "Switchboard could not archive the plan. Try again."),
+                check: () => Taken(Archive(options, id), "Switchboard could not archive the plan. Try again.")));
         app.MapPost("/api/plans/archived/{id}/restore", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
             ChangeAsync(id, Path.Combine(options.Value.StateDirectory, "archive", "plans"), terminals,
                 folder => Move(folder, Path.Combine(Listed(options), id), "A plan with this name is in the list. Archive or delete it first."), stopPlanner: false));
@@ -60,24 +58,37 @@ public static class PlanKeepEndpoints
 
     private static string Archive(IOptions<LocalServerOptions> options, string id) => Path.Combine(options.Value.StateDirectory, "archive", "plans", id);
 
-    private static async Task<IResult> ChangeAsync(string id, string parent, ITerminalHost terminals, Func<string, IResult?> change, bool stopPlanner = true)
+    private static async Task<IResult> ChangeAsync(
+        string id, string parent, ITerminalHost terminals, Func<string, IResult?> change, bool stopPlanner = true, Func<IResult?>? check = null)
     {
         if (OperatingSystem.IsWindows())
         {
             return Error(StatusCodes.Status501NotImplemented, "Plans run on macOS and Linux only.");
         }
 
-        await Changing.WaitAsync();
+        if (!PlanId.IsValid(id))
+        {
+            return Error(StatusCodes.Status404NotFound, NotThere);
+        }
+
+        // One change to this plan at a time, shared with sends of answers (R7), so two clicks never act twice.
+        var gate = PlanLocks.For(id);
+        await gate.WaitAsync();
         try
         {
             var folder = Path.Combine(parent, id);
-            // Checked before any change: a plan id of Switchboard's own naming, a real folder, not a link.
-            if (!PlanId.IsValid(id) || !Directory.Exists(folder) || new DirectoryInfo(folder).LinkTarget is not null)
+            // Checked before any change: a real folder, not a link; and what would refuse the change (R10).
+            if (!Directory.Exists(folder) || new DirectoryInfo(folder).LinkTarget is not null)
             {
                 return Error(StatusCodes.Status404NotFound, NotThere);
             }
 
-            if (stopPlanner && PlannerOf(folder) is { } planner && (await terminals.ListAsync(CancellationToken.None)).Any(t => t.Id == planner))
+            if (check?.Invoke() is { } refused)
+            {
+                return refused;
+            }
+
+            if (stopPlanner && PlanLocks.PlannerTerminal(folder) is { } planner && (await terminals.ListAsync(CancellationToken.None)).Any(t => t.Id == planner))
             {
                 await terminals.StopAsync(planner, CancellationToken.None);
             }
@@ -86,15 +97,18 @@ public static class PlanKeepEndpoints
         }
         finally
         {
-            Changing.Release();
+            gate.Release();
         }
     }
 
+    private static IResult? Taken(string target, string taken) =>
+        Directory.Exists(target) || File.Exists(target) || new FileInfo(target).LinkTarget is not null ? Error(StatusCodes.Status409Conflict, taken) : null;
+
     private static IResult? Move(string folder, string target, string taken)
     {
-        if (Directory.Exists(target) || File.Exists(target) || new FileInfo(target).LinkTarget is not null)
+        if (Taken(target, taken) is { } refused)
         {
-            return Error(StatusCodes.Status409Conflict, taken);
+            return refused;
         }
 
         try
@@ -126,9 +140,6 @@ public static class PlanKeepEndpoints
             return Error(StatusCodes.Status500InternalServerError, "Switchboard could not delete all of the plan. Reload the page and try again.");
         }
     }
-
-    private static string? PlannerOf(string folder) => Read(folder, "plan.json", root => root.GetProperty("planner").GetProperty("terminal").GetString())
-        ?? Read(folder, "start.json", root => root.GetProperty("terminal").GetString());
 
     private static string? IdeaOf(string folder) => Read(folder, "plan.json", root => root.GetProperty("idea").GetString())
         ?? Read(folder, "start.json", root => root.GetProperty("idea").GetString());
