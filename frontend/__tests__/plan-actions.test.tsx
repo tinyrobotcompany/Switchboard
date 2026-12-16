@@ -74,14 +74,15 @@ describe('a plan card says what to do, and leads to its planner (#197)', () => {
   })
 
   test.each([
-    ['questions to answer', answers, 'Answer them in the planner\'s terminal.'],
-    ['an approval', approval, 'Approve it in the planner\'s terminal.'],
-  ])('a plan waiting for %s says where to act, and leads there (B3)', async (_, plan, where) => {
+    // #173 (Simon, 2026-12-16): questions are answered here, never in the terminal; approvals stay there (ADR-0005).
+    ['questions to answer', answers, 'Answer them here, one at a time.', 'Answer questions'],
+    ['an approval', approval, 'Approve it in the planner\'s terminal.', 'Open its planner in Sessions'],
+  ])('a plan waiting for %s says where to act, and leads there (B3)', async (_, plan, where, action) => {
     const list = await showPlans({ plans: [entry(plan)], starting: [] })
 
     const waiting = within(list).getByRole('article')
     expect(within(waiting).getByText(where)).toBeDefined()
-    expect(within(waiting).getByRole('button', { name: 'Open its planner in Sessions' })).toBeDefined()
+    expect(within(waiting).getByRole('button', { name: action })).toBeDefined()
   })
 
   test('a plan that needs nothing from Simon says so (B3)', async () => {
@@ -91,7 +92,7 @@ describe('a plan card says what to do, and leads to its planner (#197)', () => {
   })
 
   test('Open its planner switches to Sessions and asks it to open that terminal (B4)', async () => {
-    const list = await showPlans({ plans: [entry(answers)], starting: [] })
+    const list = await showPlans({ plans: [entry(approval)], starting: [] })
 
     fireEvent.click(within(list).getByRole('button', { name: 'Open its planner in Sessions' }))
 
@@ -100,7 +101,7 @@ describe('a plan card says what to do, and leads to its planner (#197)', () => {
   })
 
   test('a planner whose terminal has ended is said to have ended, never offered as a dead link (B4)', async () => {
-    const list = await showPlans({ plans: [entry(answers)], starting: [startingGame] }, [])
+    const list = await showPlans({ plans: [entry(approval)], starting: [startingGame] }, [])
 
     for (const item of within(list).getAllByRole('article')) {
       expect(within(item).getByText('Its planner has ended.')).toBeDefined()
@@ -109,7 +110,7 @@ describe('a plan card says what to do, and leads to its planner (#197)', () => {
   })
 
   test('before Sessions has read its terminals, the way to the planner is offered', async () => {
-    const list = await showPlans({ plans: [entry(answers)], starting: [] }, null)
+    const list = await showPlans({ plans: [entry(approval)], starting: [] }, null)
 
     expect(within(list).getByRole('button', { name: 'Open its planner in Sessions' })).toBeDefined()
   })

@@ -2,7 +2,9 @@
 
 import { refusalText } from '../_overview/refusal'
 import { useState } from 'react'
-import type { PlanEntry, ReadFailure, StartingPlan } from './api'
+import { changePlan, type ArchivedPlan, type PlanEntry, type ReadFailure, type StartingPlan } from './api'
+import { AnswerForm } from './AnswerForm'
+import { clearDraft } from './answers'
 import { describeStep, stepTitle, summariseAll, type PlanSummary, type StepMark } from './progress'
 import { PlanBoundary } from './PlanBoundary'
 import { StartPlan } from './StartPlan'
@@ -11,10 +13,12 @@ import { StartPlan } from './StartPlan'
  * The Plan tab's list of plans (PUI-01, WF-07, mockup screen 1) and the start form (PIX-01).
  * `plans` is null until the first answer; `failure` says why the latest read did not work.
  */
-export function PlanList({ plans, starting: startingPlans = [], failure, recentProjects = [], onChanged, liveTerminals = null, liveReadAt = null, endedPlanners = new Map<string, number>(), plannerNote = null, onOpenPlanner = () => {} }: {
+export function PlanList({ plans, starting: startingPlans = [], archived = [], failure, recentProjects = [], onChanged, liveTerminals = null, liveReadAt = null, endedPlanners = new Map<string, number>(), plannerNote = null, onOpenPlanner = () => {} }: {
   plans: PlanEntry[] | null
   /** Plans started whose planner has not written plan.json yet (#197), shown at once as starting. */
   starting?: StartingPlan[]
+  /** Plans Simon archived, listed folded below the others (2026-12-16). */
+  archived?: ArchivedPlan[]
   /** Why the latest read failed, or null when it worked. */
   failure: ReadFailure | null
   /** Folders Simon worked in recently, from the session overview. */
@@ -32,11 +36,17 @@ export function PlanList({ plans, starting: startingPlans = [], failure, recentP
   onOpenPlanner?: (terminal: string, startedAt?: string) => void
 }) {
   const [starting, setStarting] = useState(false)
+  // The plan whose questions Simon is answering here (#173), shown in place of the list.
+  const [answering, setAnswering] = useState<string | null>(null)
+  const answeringEntry = (plans ?? []).find((entry) => entry.plan?.id === answering) ?? null
+  const answeringPlan = answeringEntry?.plan ?? null
+  // Its plan left the list (archived, deleted): the form closes, and never reopens on its own (R18).
+  if (answering !== null && plans !== null && answeringEntry === null) setAnswering(null)
   // A plan whose state has been read is shown from it, never twice.
   const listedIds = new Set((plans ?? []).map((entry) => entry.plan?.id))
   const fresh = startingPlans.filter((plan) => !listedIds.has(plan.id))
   const any = (plans !== null && plans.length > 0) || fresh.length > 0
-  const planner: PlannerLinks = { live: liveTerminals, readAt: liveReadAt, ended: endedPlanners, note: plannerNote, open: onOpenPlanner }
+  const planner: PlannerLinks = { live: liveTerminals, readAt: liveReadAt, ended: endedPlanners, note: plannerNote, open: onOpenPlanner, answer: setAnswering, changed: onChanged }
   // Folders of the plans already listed, so the start form can offer them. Read outside the cards' boundary, so read
   // with care: nothing here may stop New plan or the form from showing.
   const folders = [...new Set([...(plans ?? []).flatMap((entry) => (entry.plan?.repository?.path ? [entry.plan.repository.path] : [])), ...recentProjects])]
@@ -83,11 +93,20 @@ export function PlanList({ plans, starting: startingPlans = [], failure, recentP
       )}
 
       {/* Only the cards: the header, New plan, the failure banner and a half-typed form survive what a card cannot render. */}
-      {plans !== null && any && (
+      {answering !== null && answeringPlan && (
+        // Inside the boundary too: a plan of unexpected shape breaks only the form, never the tab (R11).
+        <PlanBoundary resetKey={answeringPlan} onBack={() => setAnswering(null)}>
+          <AnswerForm plan={answeringPlan} sent={answeringEntry?.sent ?? []} onClose={() => setAnswering(null)} onSent={onChanged} />
+        </PlanBoundary>
+      )}
+
+      {plans !== null && any && answeringPlan === null && (
         <PlanBoundary resetKey={plans}>
           <PlanCards plans={plans} starting={fresh} planner={planner} />
         </PlanBoundary>
       )}
+
+      {archived.length > 0 && answeringPlan === null && <Archived plans={archived} onChanged={onChanged} />}
     </main>
   )
 }
@@ -99,6 +118,10 @@ interface PlannerLinks {
   ended: ReadonlyMap<string, number>
   note: { terminal: string; text: string } | null
   open: (terminal: string, startedAt?: string) => void
+  /** Opens the answer form for this plan (#173). */
+  answer: (planId: string) => void
+  /** Reads the plans again after a change. */
+  changed: () => void
 }
 
 function PlanCards({ plans, starting, planner }: { plans: PlanEntry[]; starting: StartingPlan[]; planner: PlannerLinks }) {
@@ -128,6 +151,7 @@ function StartingCard({ plan, planner }: { plan: StartingPlan; planner: PlannerL
         <span className="whitespace-nowrap rounded-full bg-working/15 px-3 py-1 text-[13px] font-semibold text-working">Starting</span>
         <PlannerLink terminal={plan.terminal} planner={planner} startedAt={plan.startedAt} />
       </div>
+      <KeepActions planId={plan.id} archived={false} onChanged={planner.changed} />
     </article>
   )
 }
@@ -184,6 +208,7 @@ function PlanCard({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks 
         {plan.nextApproval && <p className="m-0 mt-1 text-xs text-muted">Next approval {plan.nextApproval.id}: {plan.nextApproval.what}</p>}
       </div>
       <PlanBadge plan={plan} planner={planner} />
+      <KeepActions planId={plan.id} archived={false} onChanged={planner.changed} />
     </article>
   )
 }
@@ -218,8 +243,14 @@ function PlanBadge({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks
       <div className="flex flex-col items-start gap-1 md:items-end md:text-right">
         <span className="whitespace-nowrap rounded-full bg-attn-tint px-3 py-1 text-[13px] font-semibold text-attn">{state.label}</span>
         {state.detail && <span className="text-xs text-muted">{state.detail}</span>}
-        <span className="text-xs text-text">{state.where}</span>
-        <PlannerLink terminal={terminal} planner={planner} primary />
+        <span className="text-xs text-text">{plan.sent ? plan.sent.text : state.where}</span>
+        {state.here
+          ? plan.offered ? (
+            <button type="button" onClick={() => planner.answer(plan.id)} className="whitespace-nowrap rounded-lg bg-accent px-3 py-1.5 text-[13px] font-semibold text-bg">
+              {state.label === 'Answer questions' ? 'Answer questions' : 'Say if they are done'}
+            </button>
+          ) : <PlannerLink terminal={terminal} planner={planner} primary /> /* Everything sent: still leads to its planner (R16). */
+          : <PlannerLink terminal={terminal} planner={planner} primary />}
       </div>
     )
   }
@@ -235,5 +266,79 @@ function PlanBadge({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks
       <span className="text-xs text-muted">Nothing needed from you now.</span>
       {state.kind !== 'done' && <PlannerLink terminal={terminal} planner={planner} />}
     </div>
+  )
+}
+
+/** Archive (or Restore) and Delete for one plan; Delete asks first, in place (K1–K4). */
+function KeepActions({ planId, archived, onChanged }: { planId: string; archived: boolean; onChanged: () => void }) {
+  // Archive and Delete both end the planner, so both ask first (K3, R26); Restore does not.
+  const [confirming, setConfirming] = useState<'Archive' | 'Delete' | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const base = archived ? `/api/plans/archived/${encodeURIComponent(planId)}` : `/api/plans/${encodeURIComponent(planId)}`
+  const act = async (url: string, method: 'POST' | 'DELETE', what: string) => {
+    setBusy(true)
+    setError(null)
+    const done = await changePlan(url, method, what)
+    setBusy(false)
+    setConfirming(null)
+    if ('error' in done) setError(done.error)
+    else {
+      if (method === 'DELETE' || !archived) clearDraft(planId) // Archived or deleted: a later plan never inherits its draft (R20).
+      onChanged()
+    }
+  }
+  const button = 'rounded-lg border border-line px-3 py-1 text-xs text-muted hover:text-text disabled:opacity-50'
+  return (
+    <div className="col-span-full flex flex-wrap items-center gap-2 border-t border-line pt-3">
+      {!confirming && (
+        <>
+          <button type="button" className={button} disabled={busy}
+            onClick={() => (archived ? act(`${base}/restore`, 'POST', 'restore the plan') : setConfirming('Archive'))}>
+            {archived ? 'Restore' : 'Archive'}
+          </button>
+          <button type="button" className={button} disabled={busy} onClick={() => setConfirming('Delete')}>Delete</button>
+        </>
+      )}
+      {confirming && (
+        <div role="group" aria-label={`${confirming} this plan?`} className="flex flex-wrap items-center gap-2">
+          <span className="text-[13px] font-semibold">{confirming} this plan?</span>
+          <span className="text-xs text-muted">
+            {confirming === 'Delete'
+              ? 'Its plan files are removed for good, and its planner is ended. The project folder is not touched.'
+              : 'Its planner is ended. You can restore the plan later.'}
+          </span>
+          <button type="button" disabled={busy}
+            onClick={() => (confirming === 'Delete' ? act(base, 'DELETE', 'delete the plan') : act(`${base}/archive`, 'POST', 'archive the plan'))}
+            className="rounded-lg bg-attn px-3 py-1 text-xs font-semibold text-bg disabled:opacity-50">{confirming}</button>
+          <button type="button" className={button} onClick={() => setConfirming(null)}>Cancel</button>
+        </div>
+      )}
+      {error && <span role="alert" className="text-xs text-attn">{error}</span>}
+    </div>
+  )
+}
+
+/** The archived plans, folded below the list (K2). */
+function Archived({ plans, onChanged }: { plans: ArchivedPlan[]; onChanged: () => void }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <section className="flex flex-col gap-3">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="self-start text-[13px] text-muted hover:text-text">
+        Archived ({plans.length})
+      </button>
+      {open && (
+        <ul aria-label="Archived plans" className="m-0 flex list-none flex-col gap-2 p-0">
+          {plans.map((plan) => (
+            <li key={plan.id}>
+              <article className="grid grid-cols-1 gap-2 rounded-xl border border-line bg-surface px-5 py-3">
+                <p className="m-0 line-clamp-2 break-words text-[14px]">{plan.idea}</p>
+                <KeepActions planId={plan.id} archived onChanged={onChanged} />
+              </article>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { OverviewSummary } from '../_overview/SessionOverview'
 import { readTerminals } from '../_overview/terminals'
-import { readPlans, type PlanEntry, type ReadFailure, type StartingPlan } from './api'
+import { readPlans, type PlanEntry, type ReadFailure, type StartingPlan, type ArchivedPlan } from './api'
 import { PlanList, StartGraceMs } from './PlanList'
 import { countNeedingYou, needsYouText } from './progress'
 import { onMac } from '../_terminal/appearance'
@@ -11,7 +11,7 @@ import { modifiersHeld, shortcutKeys, tabShortcut, type TabKey } from './shortcu
 
 // Plans are read again every few seconds while the page is open, so the count on the tab stays current from Sessions
 // too (PUI-02). A live stream of plan changes, for the 1-second freshness target, comes with the backend (#168).
-const PlanRefreshMs = 5000
+export const PlanRefreshMs = 5000
 
 type Tab = TabKey
 
@@ -38,7 +38,7 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
   const [tab, setTab] = useState<Tab>('sessions')
   const [summary, setSummary] = useState<OverviewSummary>({ needsYou: 0, recentProjects: [], terminals: null })
   const [signIn, setSignIn] = useState<'pending' | 'signed-in' | 'failed'>('pending')
-  const { plans, starting, failure: readFailure, refresh } = usePlans(signIn === 'signed-in')
+  const { plans, starting, archived, failure: readFailure, refresh } = usePlans(signIn === 'signed-in')
   const [opening, setOpening] = useState<{ terminal: string; seq: number } | null>(null)
   // Planners a fresh check found gone, with when that check began.
   const [ended, setEnded] = useState<ReadonlyMap<string, number>>(new Map())
@@ -96,7 +96,7 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
       </div>
       {/* Kept mounted too, so a half-typed start form survives a look at Sessions. */}
       <div role="tabpanel" id="tabpanel-plan" aria-labelledby="tab-plan" hidden={tab !== 'plan'} className="relative min-h-0 flex-1 overflow-y-auto">
-        <PlanList plans={plans} starting={starting} failure={failure} recentProjects={summary.recentProjects} onChanged={refresh}
+        <PlanList plans={plans} starting={starting} archived={archived} failure={failure} recentProjects={summary.recentProjects} onChanged={refresh}
           liveTerminals={summary.terminals ?? null} liveReadAt={summary.terminalsReadAt ?? null} endedPlanners={ended}
           plannerNote={note} onOpenPlanner={openPlanner} />
       </div>
@@ -180,6 +180,7 @@ const noChanges = () => () => {}
 function usePlans(signedIn: boolean) {
   const [plans, setPlans] = useState<PlanEntry[] | null>(null)
   const [starting, setStarting] = useState<StartingPlan[]>([])
+  const [archived, setArchived] = useState<ArchivedPlan[]>([])
   const [failure, setFailure] = useState<ReadFailure | null>(null)
   const mounted = useRef(true)
   const inFlight = useRef<Promise<void> | null>(null)
@@ -202,6 +203,7 @@ function usePlans(signedIn: boolean) {
           setFailure(null)
           setPlans(result.plans)
           setStarting(result.starting)
+          setArchived(result.archived)
         }
       } while (again.current)
     })().finally(() => {
@@ -232,5 +234,5 @@ function usePlans(signedIn: boolean) {
     }
   }, [signedIn, refresh])
 
-  return { plans, starting, failure, refresh }
+  return { plans, starting, archived, failure, refresh }
 }
