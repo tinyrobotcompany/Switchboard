@@ -6,6 +6,10 @@ namespace Switchboard.Api.Terminals;
 /// </summary>
 public static class ProjectFolder
 {
+    /// <summary>How two paths are compared: macOS and Windows ignore case by default, so a folder typed in another case is the same folder there.</summary>
+    public static StringComparison PathComparison =>
+        OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+
     /// <summary>The real path of <paramref name="folder"/> when it is an existing folder inside the home folder (or the home folder itself), otherwise null.</summary>
     public static string? InsideHome(string homeDirectory, string folder)
     {
@@ -14,8 +18,7 @@ public static class ProjectFolder
             return null;
         }
 
-        // macOS and Windows ignore case by default, so a folder typed in another case is the same folder there.
-        var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        var comparison = PathComparison;
         var home = RealPath(homeDirectory);
         var real = RealPath(folder);
         return home is not null && real is not null
@@ -69,7 +72,7 @@ public static class ProjectFolder
     /// </summary>
     private static string[] TowardsHome(string homeDirectory, string parent, string start)
     {
-        var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        var comparison = PathComparison;
         var above = Path.TrimEndingDirectorySeparator(Path.GetFullPath(parent));
         var prefix = above.EndsWith(Path.DirectorySeparatorChar) ? above : above + Path.DirectorySeparatorChar;
         return [.. new[] { Path.GetFullPath(homeDirectory), RealPath(homeDirectory) }
