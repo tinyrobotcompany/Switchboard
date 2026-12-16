@@ -29,6 +29,9 @@ public sealed class FakeTerminalHost : ITerminalHost
 
     public List<CancellationToken> StartTokens { get; } = [];
 
+    /// <summary>Runs once a start is recorded; an exception it returns fails the start then.</summary>
+    public Func<TerminalStart, Exception?>? AfterStart { get; set; }
+
     /// <summary>When set, starting and stopping fail with it, as when tmux fails.</summary>
     public Exception? Failure { get; set; }
 
@@ -41,7 +44,12 @@ public sealed class FakeTerminalHost : ITerminalHost
 
         StartTokens.Add(cancellationToken);
         Starts.Add(start);
-        return Task.FromResult(new OwnedTerminal(KnownId, start.Agent, start.ProjectDirectory, new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero)));
+        if (AfterStart?.Invoke(start) is { } late)
+        {
+            return Task.FromException<OwnedTerminal>(late); // Failed after the agent may have started.
+        }
+
+        return Task.FromResult(new OwnedTerminal(start.Id ?? KnownId, start.Agent, start.ProjectDirectory, new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero)));
     }
 
     /// <summary>What <see cref="ListAsync"/> answers.</summary>

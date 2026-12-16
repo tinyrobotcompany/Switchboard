@@ -72,3 +72,12 @@ PL1: JSON schema, fixtures and the reader. PL2: replies, revision check and the 
 ## Review trigger
 
 A planner that is not a terminal agent, or a need to share plans between machines.
+
+## Addendum (2026-12-15, #170): starting a plan
+
+Switchboard, not the planner, now makes the plan folder when Simon starts a plan from the Plan tab. It writes only
+`start.json` there (0600): the idea, repository, agent and terminal, as Simon gave them. The planner still writes
+`plan.json`, from that file, with `plan-state start --from`. The planner starts with one fixed first message that
+names only the plan folder, so the idea never reaches a command line or a terminal (Option A, agreed by Simon).
+For a new repository, Switchboard creates the empty folder Simon chose, inside his home folder. Details:
+docs/contracts/plan-state.md, "Starting a plan".
