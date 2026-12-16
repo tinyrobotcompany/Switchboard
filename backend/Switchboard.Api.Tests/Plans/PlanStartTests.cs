@@ -110,6 +110,9 @@ public sealed class PlanStartTests : IDisposable
         { "a new name not owner/name", """{"idea":"x","repository":{"path":"{home}/Projects/plant-care","name":"plant care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Name the new repository as owner/name, for example tinyrobotcompany/plant-care." },
         { "a new name that is a dot folder", """{"idea":"x","repository":{"path":"{home}/Projects/..","name":"example/..","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Name the new repository as owner/name, for example tinyrobotcompany/plant-care." },
         { "a new repository's folder past the schema's 1,024 characters", """{"idea":"x","repository":{"path":"{home}/Projects/{longname}","name":"example/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Choose a folder with a shorter path: at most 1,024 characters." },
+        { "an existing folder with a line break", """{"idea":"x","repository":{"path":"{home}/Line\nBreak","name":null,"isNew":false},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Choose a folder whose path has no line breaks or other control characters." },
+        { "a new repository's folder with a line break", """{"idea":"x","repository":{"path":"{home}/Projects/plant\ncare","name":"example/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Choose a folder whose path has no line breaks or other control characters." },
+        { "a new repository's parent with a tab", """{"idea":"x","repository":{"path":"{home}/Tab\tParent/plant-care","name":"example/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Choose a folder whose path has no line breaks or other control characters." },
         { "a new repository with no parent", """{"idea":"x","repository":{"path":"{home}/Nowhere/plant-care","name":"example/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Create the new repository in an existing folder inside your home folder." },
         { "a new repository outside home", """{"idea":"x","repository":{"path":"/tmp/plant-care","name":"example/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Create the new repository in an existing folder inside your home folder." },
         { "a new repository's folder that exists", """{"idea":"x","repository":{"path":"{home}/Voxa","name":"example/voxa","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.Conflict, "{home}/Voxa already exists. Choose another name, or start the plan in the existing folder." },
@@ -122,6 +125,8 @@ public sealed class PlanStartTests : IDisposable
     {
         Folder("Voxa");
         Folder("Projects");
+        Folder("Line\nBreak"); // R4: folders that exist, so only the control character can refuse them.
+        Folder("Tab\tParent");
         var home = factory.HomeDirectory;
 
         using var response = await SendAsync(body.Replace("{home}", home, StringComparison.Ordinal).Replace("{long}", new string('x', 4001), StringComparison.Ordinal).Replace("{longname}", new string('n', 1030), StringComparison.Ordinal));

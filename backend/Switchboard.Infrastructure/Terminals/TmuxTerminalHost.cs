@@ -89,9 +89,10 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerm
             throw new ArgumentException("A terminal is named by an id.", nameof(start));
         }
 
-        if (start.FirstMessage is { } first && (first.Length == 0 || first.Any(char.IsControl)))
+        // A first message that starts with "-" would reach the agent as an option, never as its prompt.
+        if (start.FirstMessage is { } first && (first.Length == 0 || first.Any(char.IsControl) || first.StartsWith('-')))
         {
-            throw new ArgumentException("A first message is one line of text.", nameof(start));
+            throw new ArgumentException("A first message is one line of text that does not start with -.", nameof(start));
         }
 
         ArgumentOutOfRangeException.ThrowIfLessThan(start.Columns, 1, nameof(start));
@@ -123,10 +124,16 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerm
 
         if (start.FirstMessage is { } message)
         {
-            command = [.. command, message]; // Last, as the agent's prompt; tmux runs a longer command without a shell.
+            // Last, as the agent's prompt; tmux runs a longer command without a shell, and reads a final ";" as a separator.
+            command = [.. command, Literal(message)];
         }
 
         await ServerRunsAsync(cancellationToken); // Refuses a server Switchboard did not create.
+        // A chosen id already in use is refused before tmux is asked, so a failed start never ends the terminal holding it.
+        if (start.Id is { } taken && (await ListAsync(cancellationToken)).Any(terminal => terminal.Id == taken))
+        {
+            throw new TmuxException("A terminal with this id is already running.");
+        }
         var id = start.Id ?? Guid.NewGuid().ToString("D");
         var target = $"={id}:";
         // One tmux call, so the session records its agent before an agent that ends at once could close it. The ";" arguments separate the tmux commands.
@@ -155,6 +162,12 @@ public sealed class TmuxTerminalHost(TmuxOptions options) : ITerminalHost, ITerm
             // tmux may have made the session before it stopped answering: reported as failed, so the agent is ended.
             await EndQuietlyAsync(id);
             throw;
+        }
+
+        // The id was taken after the check: the session under it is another start's, so it is never ended here.
+        if (result.ExitCode != 0 && result.Error.Contains("duplicate session", StringComparison.Ordinal))
+        {
+            throw Failure("new-session", result);
         }
 
         // The terminal closes when its agent ends (Simon, issue #24), so an agent that could not run is already gone,

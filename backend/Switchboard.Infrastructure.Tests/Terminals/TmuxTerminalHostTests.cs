@@ -150,8 +150,60 @@ public sealed class TmuxTerminalHostTests : IDisposable
     }
 
     [Theory]
+    [InlineData("start the plan;")]
+    [InlineData("first ; second")]
+    [InlineData(";")]
+    [InlineData(@"ends in a kept \;")]
+    public async Task A_first_message_reaches_the_agent_unchanged_whatever_semicolons_it_holds(string message)
+    {
+        // R1 (#170 rules): tmux reads an argument ending in ";" as the end of its command, so the message is passed as a literal.
+        var received = Path.Combine(project, "arguments");
+        string[] stand = ["sh", "-c", "printf '%s\\n' \"$@\" > \"$0\"; exec sleep 30", received];
+        var host = new TmuxTerminalHost(new TmuxOptions
+        {
+            Socket = socket,
+            Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.Codex] = stand },
+        });
+
+        await host.StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24, FirstMessage: message), CancellationToken.None);
+
+        var arguments = await Eventually(() => Task.FromResult(File.Exists(received) ? File.ReadAllText(received) : ""), text => text.Length > 0);
+        Assert.Equal($"{message}\n", arguments);
+    }
+
+    [Fact]
+    public async Task A_chosen_id_already_in_use_is_refused_and_the_terminal_holding_it_keeps_running()
+    {
+        // R3 (#170 rules): a failed start ends only a session it created, never the one that already holds the id.
+        var first = await Host().StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None);
+
+        await Assert.ThrowsAsync<TmuxException>(() => Host().StartAsync(
+            new TerminalStart(AgentKind.Codex, project, 80, 24, Id: first.Id), CancellationToken.None));
+
+        Assert.Equal(first.Id, Assert.Single(await Host().ListAsync(CancellationToken.None)).Id);
+    }
+
+    [Fact]
+    public async Task A_duplicate_id_that_tmux_reports_never_ends_the_terminal_holding_it()
+    {
+        // R3, the race: the id is taken between the check and new-session (a stand-in tmux hides it from the check).
+        var first = await Host().StartAsync(new TerminalStart(AgentKind.Codex, project, 80, 24), CancellationToken.None);
+        var wrapper = Path.Combine(project, "tmux-hides-until-start");
+        var asked = Path.Combine(project, "asked");
+        ExecutableScript.Write(wrapper, $"#!/bin/sh\nfor a in \"$@\"; do\n  [ \"$a\" = new-session ] && touch '{asked}'\n  [ \"$a\" = list-sessions ] && [ ! -e '{asked}' ] && exit 0\ndone\nexec tmux \"$@\"\n");
+        var host = new TmuxTerminalHost(new TmuxOptions { Socket = socket, Executable = wrapper, Commands = new Dictionary<AgentKind, IReadOnlyList<string>> { [AgentKind.Codex] = ["sh"] } });
+
+        await Assert.ThrowsAsync<TmuxException>(() => host.StartAsync(
+            new TerminalStart(AgentKind.Codex, project, 80, 24, Id: first.Id), CancellationToken.None));
+
+        Assert.Equal(first.Id, Assert.Single(await Host().ListAsync(CancellationToken.None)).Id);
+    }
+
+    [Theory]
     [InlineData("not-a-guid", null)]
     [InlineData(null, "two\nlines")]
+    [InlineData(null, "--help")] // R2: a caller's text never becomes an option of the agent.
+    [InlineData(null, "-p")]
     public async Task A_planner_start_with_an_id_that_is_not_one_or_a_message_with_control_characters_is_refused(string? terminal, string? message)
     {
         await Assert.ThrowsAsync<ArgumentException>(() => Host().StartAsync(
