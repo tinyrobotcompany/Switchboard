@@ -282,6 +282,64 @@ describe('answers saved but not read yet are never offered again (R13, second re
   })
 })
 
+describe('after the third review (R16–R18, R20; Simon 2026-12-16)', () => {
+  beforeEach(() => localStorage.clear())
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+    localStorage.clear()
+  })
+
+  test('a plan whose answers are all sent still leads to its planner (R16)', async () => {
+    serve(() => ({ plans: [{ ...entry(plan()), sent: ['Q-07', 'Q-08', 'Q-09', 'Q-10'] }], starting: [] }))
+    render(<PlanTabs sessions={(view) => <Overview view={view} />} />)
+    fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
+    const list = await screen.findByRole('list', { name: 'Plans' })
+
+    expect(within(list).getByRole('button', { name: 'Open its planner in Sessions' })).toBeDefined()
+  })
+
+  test('a send whose notice is queued says the planner is told later, never that it is reading them (R17)', async () => {
+    serve(() => ({ plans: [entry(plan())], starting: [] }), () => answer(201, { sent: 1, notice: 'waiting' }))
+    const form = await openForm()
+    fireEvent.change(field(form), { target: { value: 'Web' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Send 1 answer to the planner' }))
+
+    expect(await screen.findByText('Saved. The planner is told once it finishes what it is doing.')).toBeDefined()
+    expect(screen.queryByText('Sent. The planner is reading your answers.')).toBeNull()
+  })
+
+  test('the form closes when its plan leaves the list, and never reopens on its own (R18)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let listed = true
+    serve(() => ({ plans: listed ? [entry(plan())] : [], starting: [] }))
+    await openForm()
+
+    listed = false
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Answer the planner\'s questions' })).toBeNull())
+    listed = true
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+
+    expect(await screen.findByRole('list', { name: 'Plans' })).toBeDefined()
+    expect(screen.queryByRole('form', { name: 'Answer the planner\'s questions' })).toBeNull()
+  })
+
+  test.each([['Archive'], ['Delete']])('%s clears the plan\'s saved draft, so a later plan never inherits it (R20)', async (action) => {
+    localStorage.setItem('switchboard.plan-answers.plant-care', JSON.stringify({ 'Q-07': { kind: 'answer', text: 'Web' } }))
+    serve(() => ({ plans: [entry(plan())], starting: [], archived: [] }), () => answer(204, null))
+    render(<PlanTabs sessions={(view) => <Overview view={view} />} />)
+    fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
+    const list = await screen.findByRole('list', { name: 'Plans' })
+
+    fireEvent.click(within(list).getByRole('button', { name: action }))
+    if (action === 'Delete') fireEvent.click(within(within(list).getByRole('group', { name: 'Delete this plan?' })).getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(localStorage.getItem('switchboard.plan-answers.plant-care')).toBeNull())
+  })
+})
+
 describe('keeping or deleting old plans (K1–K4)', () => {
   afterEach(() => {
     cleanup()

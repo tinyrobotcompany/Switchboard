@@ -4,6 +4,7 @@ import { refusalText } from '../_overview/refusal'
 import { useState } from 'react'
 import { changePlan, type ArchivedPlan, type PlanEntry, type ReadFailure, type StartingPlan } from './api'
 import { AnswerForm } from './AnswerForm'
+import { clearDraft } from './answers'
 import { describeStep, stepTitle, summariseAll, type PlanSummary, type StepMark } from './progress'
 import { PlanBoundary } from './PlanBoundary'
 import { StartPlan } from './StartPlan'
@@ -39,6 +40,8 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
   const [answering, setAnswering] = useState<string | null>(null)
   const answeringEntry = (plans ?? []).find((entry) => entry.plan?.id === answering) ?? null
   const answeringPlan = answeringEntry?.plan ?? null
+  // Its plan left the list (archived, deleted): the form closes, and never reopens on its own (R18).
+  if (answering !== null && plans !== null && answeringEntry === null) setAnswering(null)
   // A plan whose state has been read is shown from it, never twice.
   const listedIds = new Set((plans ?? []).map((entry) => entry.plan?.id))
   const fresh = startingPlans.filter((plan) => !listedIds.has(plan.id))
@@ -242,11 +245,11 @@ function PlanBadge({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks
         {state.detail && <span className="text-xs text-muted">{state.detail}</span>}
         <span className="text-xs text-text">{plan.sent ? plan.sent.text : state.where}</span>
         {state.here
-          ? plan.offered && (
+          ? plan.offered ? (
             <button type="button" onClick={() => planner.answer(plan.id)} className="whitespace-nowrap rounded-lg bg-accent px-3 py-1.5 text-[13px] font-semibold text-bg">
               {state.label === 'Answer questions' ? 'Answer questions' : 'Say if they are done'}
             </button>
-          )
+          ) : <PlannerLink terminal={terminal} planner={planner} primary /> /* Everything sent: still leads to its planner (R16). */
           : <PlannerLink terminal={terminal} planner={planner} primary />}
       </div>
     )
@@ -279,7 +282,10 @@ function KeepActions({ planId, archived, onChanged }: { planId: string; archived
     setBusy(false)
     setConfirming(false)
     if ('error' in done) setError(done.error)
-    else onChanged()
+    else {
+      if (method === 'DELETE' || !archived) clearDraft(planId) // Archived or deleted: a later plan never inherits its draft (R20).
+      onChanged()
+    }
   }
   const button = 'rounded-lg border border-line px-3 py-1 text-xs text-muted hover:text-text disabled:opacity-50'
   return (
