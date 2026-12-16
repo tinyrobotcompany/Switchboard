@@ -103,3 +103,15 @@ test('background shells have a distinct section before Working, below attention 
   expect(screen.getAllByRole('heading').map(h => h.textContent)).toEqual(['Needs you (1)', 'Your turn (2)', 'Background (1)', 'Working (1)', 'Idle (1)'])
   expect(within(screen.getByRole('region', { name: 'Background' })).getByText('2 background shells')).toBeTruthy()
 })
+
+describe('a planner in the sessions list (#170)', () => {
+  test('the terminal a plan runs its planner in is marked Planner, by name and by sight; other terminals are not', () => {
+    render(<SessionSidebar sidebar={{ ...none, working: [item('plant-care', 'working'), item('Voxa', 'working')] }} current={null}
+      planners={new Set(['t-plant-care'])} onOverview={() => {}} onChoose={() => {}} />)
+
+    const planner = screen.getByRole('button', { name: 'Codex planner in plant-care' })
+    expect(within(planner).getByText('Planner')).toBeDefined()
+    const other = screen.getByRole('button', { name: 'Codex in Voxa' })
+    expect(within(other).queryByText('Planner')).toBeNull()
+  })
+})

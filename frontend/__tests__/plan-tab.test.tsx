@@ -224,7 +224,7 @@ describe('the Plan tab', () => {
     show()
     await openPlanTab()
 
-    expect((await screen.findByRole('alert')).textContent).toContain('Could not read the plans')
+    expect((await screen.findByRole('alert')).textContent).toMatch(/could not read the plans/i)
   })
 
   test('an answer that is not a plan list is treated as unreadable', async () => {
@@ -244,12 +244,12 @@ describe('the Plan tab', () => {
     expect(within(plan).getByText("This plan's file could not be read")).toBeDefined()
   })
 
-  test('only a refused session says to use the tab Switchboard opened; any other failure gives its status', async () => {
+  test('only a refused session says to use the tab Switchboard opened; any other failure says what to do', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer(404, {})))
     show()
     await openPlanTab()
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toContain('Could not read the plans (404)')
+    expect(alert.textContent).toBe('This Switchboard cannot read the plans yet. Update Switchboard, restart it, then reload this page.')
     expect(alert.textContent).not.toContain('restarted')
   })
 

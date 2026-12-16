@@ -53,7 +53,10 @@ public interface ITerminalConnection : IAsyncDisposable
 /// What to start: which agent, in which project folder, at which terminal size; with <see cref="Resume"/>, the agent
 /// continues that earlier session (a session id) instead of starting a new one.
 /// </summary>
-public sealed record TerminalStart(AgentKind Agent, string ProjectDirectory, int Columns, int Rows, string? Resume = null);
+/// <param name="Id">The terminal's id, when the caller must know it before the start (a planner's plan records it).</param>
+/// <param name="FirstMessage">A first message the agent starts with, given as one argument (a planner's fixed one).</param>
+public sealed record TerminalStart(
+    AgentKind Agent, string ProjectDirectory, int Columns, int Rows, string? Resume = null, string? Id = null, string? FirstMessage = null);
 
 /// <summary>
 /// A terminal Switchboard started. It closes as soon as its agent ends (Simon's decision on issue #24, 2026-12-06),

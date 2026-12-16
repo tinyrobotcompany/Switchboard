@@ -37,7 +37,7 @@ express are in `.github/scripts/plan-contracts.mjs` (`planProblems`, `replyProbl
 | `revision` | Raised by the planner on every write. A reply names the revision Simon saw. |
 | `updatedAt` | When the planner last wrote the file. |
 | `idea` | Simon's idea, as he typed it (at most 4,000 characters). |
-| `repository` | `path` (absolute, `null` for a new repository), `name` (`owner/name`, `null` until known), `isNew`. |
+| `repository` | `path` (absolute; for a new repository the folder it is created in, or `null` when not yet chosen), `name` (`owner/name`, `null` until known), `isNew`. |
 | `planner` | `agent` (`claudeCode` or `codex`) and `terminal`, the Switchboard-owned tmux session it runs in, or `null` when none runs. |
 | `workflow` | The `name` and `version` of the workflow the plan follows. At intake the planner copies `plan/workflow.json` from `custom-skills` to `<state>/plans/_workflows/<name>-<version>.json`, unless that file is already there (ADR-0014). Switchboard draws the steps and questions from that file only, and checks it against the workflow's schema. |
 | `steps[]` | One per workflow step, in the same order: `status` (`notStarted`, `working`, `waitingForSimon`, `done`, `notApplicable`), and for `notApplicable` its `notApplicableReason` and `decidedBy` (WF-03). No step is `working`, `waitingForSimon` or `done` while an earlier one is `notStarted` (WF-02); a change approved in A7 may reopen an earlier step while later ones stay `done`. |
@@ -65,6 +65,34 @@ ADR-0004 rule 4 requires only of state-changing requests; no CORS headers are se
 An `entry` is `{ "plan": <plan.json, masked>, "workflow": { name, version, steps: [{id, name}], approvals: [{id, step,
 what}] } | null, "unreadable"?: true }`; `workflow` is `null` when the copy cannot be read. Changes reach the event
 stream as `plan` and `planRemoved` events (session-model.md).
+
+## Starting a plan (#170)
+
+`POST /api/plans` starts a plan. Like every state-changing request it needs the session cookie, Switchboard's Host and
+its own Origin (ADR-0004). The body is `{ "idea", "repository": { "path", "name", "isNew" }, "agent" }`:
+
+- an existing folder: `path` is a folder inside the home folder, `name` is `null`, `isNew` is `false`;
+- a new repository: `path` is the folder to create, whose parent is an existing folder inside the home folder and which
+  must not exist yet; `name` is `owner/name`; `isNew` is `true`. Switchboard creates the empty folder.
+
+Switchboard makes `<state>/plans/<id>/` (0700), with an id taken from the folder or repository name and made unique,
+and writes `start.json` there (0600, never replaced):
+
+```json
+{ "schemaVersion": 1, "idea": "…", "repository": { "path": "/Users/simon/Projects/plant-care", "name": "owner/plant-care", "isNew": true }, "agent": "claudeCode", "terminal": "<tmux session id>" }
+```
+
+It then starts the planner in a Switchboard-owned terminal in the repository folder, with one fixed first message
+that names only the plan folder. The idea reaches the planner only through `start.json`, which the planner reads
+with `plan-state start --from <plan>/start.json`; nothing Simon typed is passed on a command line or typed into a
+terminal. The answer is `201 { "id", "terminal" }`.
+
+Every refusal is `{ "error": "<a sentence the Plan tab shows as it is>" }`: `400` for an empty or too long idea,
+an unknown agent, a folder outside the home folder or missing, a folder path with a control character or (existing or new) over the schema's
+1,024 characters, a new folder name over 255 bytes, or a name not `owner/name`; `409` when the new
+repository's folder already exists, or while a plan for the same folder is still starting (its `start.json` is
+under ten minutes old and its planner has not written `plan.json` yet), so two planners never start in one repository; `500` when the plan could not be written or the planner could not be started.
+A refused or failed start leaves no plan folder and no new repository folder behind.
 
 ## Replies (ADR-0013)
 

@@ -1,16 +1,18 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { OverviewSummary } from '../_overview/SessionOverview'
 import { readPlans, type PlanEntry, type ReadFailure } from './api'
 import { PlanList } from './PlanList'
 import { countNeedingYou, needsYouText } from './progress'
+import { onMac } from '../_terminal/appearance'
+import { modifiersHeld, shortcutKeys, tabShortcut, type TabKey } from './shortcuts'
 
 // Plans are read again every few seconds while the page is open, so the count on the tab stays current from Sessions
 // too (PUI-02). A live stream of plan changes, for the 1-second freshness target, comes with the backend (#168).
 const PlanRefreshMs = 5000
 
-type Tab = 'sessions' | 'plan'
+type Tab = TabKey
 
 /** What the Sessions tab's content is told, and how it reports back. */
 export interface SessionsView {
@@ -21,6 +23,8 @@ export interface SessionsView {
   onShow: () => void
   /** Sign-in is over: the page holds the session cookie, so requests may go out, or it failed (the overview says why). */
   onSignedIn: (result: 'signed-in' | 'failed') => void
+  /** The terminals the plans run their planners in, so Sessions can mark them (#170). */
+  planners: ReadonlySet<string>
 }
 
 /**
@@ -34,21 +38,27 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
   const { plans, failure: readFailure, refresh } = usePlans(signIn === 'signed-in')
   const failure: ReadFailure | null = signIn === 'failed' ? { kind: 'notSignedIn' } : readFailure
   const waiting = plans === null ? 0 : countNeedingYou(plans)
-  const choose = (next: Tab) => {
+  const choose = useCallback((next: Tab) => {
     setTab(next)
     if (next === 'plan') refresh() // Fresh on arrival, whatever the poll.
-  }
+  }, [refresh])
+  const { mac, armed } = useTabShortcuts(choose)
   const hidden = tab !== 'sessions'
+  // Keyed by the ids, so a read that changes no planner does not redraw Sessions.
+  const plannerKey = (plans ?? []).flatMap((entry) => entry.plan.planner.terminal ?? []).sort().join('\n')
   const view = useMemo<SessionsView>(
-    () => ({ hidden, onSummary: setSummary, onShow: () => setTab('sessions'), onSignedIn: setSignIn }),
-    [hidden],
+    () => ({
+      hidden, onSummary: setSummary, onShow: () => setTab('sessions'), onSignedIn: setSignIn,
+      planners: new Set(plannerKey === '' ? [] : plannerKey.split('\n')),
+    }),
+    [hidden, plannerKey],
   )
 
   return (
     <div className="flex h-dvh flex-col">
       <div role="tablist" aria-label="Switchboard" className="flex shrink-0 gap-1 border-b border-line bg-surface px-6 pt-1.5">
-        <TabButton id="sessions" current={tab} onChoose={choose} count={summary.needsYou}>Sessions</TabButton>
-        <TabButton id="plan" current={tab} onChoose={choose} count={waiting}>Plan</TabButton>
+        <TabButton id="sessions" current={tab} onChoose={choose} count={summary.needsYou} mac={mac} armed={armed}>Sessions</TabButton>
+        <TabButton id="plan" current={tab} onChoose={choose} count={waiting} mac={mac} armed={armed}>Plan</TabButton>
       </div>
 
       {/* The overview sizes itself to the window; here it fills what the tab row leaves. */}
@@ -63,13 +73,27 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
   )
 }
 
-function TabButton({ id, current, onChoose, count, children }: { id: Tab; current: Tab; onChoose: (tab: Tab) => void; count: number; children: ReactNode }) {
+function TabButton({ id, current, onChoose, count, mac, armed, children }: {
+  id: Tab; current: Tab; onChoose: (tab: Tab) => void; count: number; mac: boolean; armed: boolean; children: ReactNode
+}) {
   const selected = id === current
+  const keys = shortcutKeys(id, mac)
   return (
     <button type="button" role="tab" id={`tab-${id}`} aria-selected={selected} aria-controls={selected ? `tabpanel-${id}` : undefined}
-      onClick={() => onChoose(id)}
+      aria-keyshortcuts={keys.aria} onClick={() => onChoose(id)}
       className={`flex items-center gap-2 rounded-t-lg border-b-2 px-4 py-2 text-sm ${selected ? 'border-accent font-semibold text-text' : 'border-transparent text-muted hover:text-text'}`}>
       {children}
+      {/* The keys, as key caps that light up while the modifier is held, so the shortcut is learnt by seeing it. */}
+      <span aria-hidden="true" data-armed={String(armed)}
+        className={`flex items-center gap-0.5 transition-opacity motion-reduce:transition-none ${armed ? 'opacity-100' : 'opacity-60'}`}>
+        {keys.caps.map((cap) => (
+          <kbd key={cap}
+            className={`min-w-[1.4em] rounded-[5px] border px-1 text-center font-sans text-[11px] leading-[1.6] shadow-[inset_0_-1px_0_var(--color-line)] transition-colors motion-reduce:transition-none ${
+              armed ? 'border-accent bg-accent text-bg' : 'border-line bg-raised text-muted'}`}>
+            {cap}
+          </kbd>
+        ))}
+      </span>
       {count > 0 && (
         <>
           <span className="sr-only">, {needsYouText(count)}</span>
@@ -79,6 +103,43 @@ function TabButton({ id, current, onChoose, count, children }: { id: Tab; curren
     </button>
   )
 }
+
+/**
+ * The tab shortcuts (#170), from anywhere on the page: a capturing listener on the window sees the key before a
+ * terminal or field does, and a key it handles goes no further. `armed` is true while the shortcut's modifiers are
+ * held, so the key caps can light up; it ends when they are let go or the window loses focus.
+ */
+function useTabShortcuts(choose: (tab: Tab) => void) {
+  // The platform never changes while the page is open; the page built ahead of time shows the Mac keys.
+  const mac = useSyncExternalStore(noChanges, onMac, () => true)
+  const [armed, setArmed] = useState(false)
+  useEffect(() => {
+    const isMac = mac
+    const down = (event: KeyboardEvent) => {
+      setArmed(modifiersHeld(event, isMac))
+      const tab = tabShortcut(event, isMac)
+      if (tab === null) return
+      event.preventDefault()
+      event.stopPropagation()
+      choose(tab)
+    }
+    // Letting go of one of the shortcut's own modifiers dims the caps, whatever the event still reports held.
+    const released = (event: KeyboardEvent) => event.key === 'Control' || (!isMac && event.key === 'Shift')
+    const up = (event: KeyboardEvent) => setArmed(!released(event) && modifiersHeld(event, isMac))
+    const away = () => setArmed(false)
+    window.addEventListener('keydown', down, { capture: true })
+    window.addEventListener('keyup', up, { capture: true })
+    window.addEventListener('blur', away)
+    return () => {
+      window.removeEventListener('keydown', down, { capture: true })
+      window.removeEventListener('keyup', up, { capture: true })
+      window.removeEventListener('blur', away)
+    }
+  }, [choose, mac])
+  return { mac, armed }
+}
+
+const noChanges = () => () => {}
 
 /**
  * The plans as last read, why the latest read failed (or null), and a way to read them again now. Nothing is read

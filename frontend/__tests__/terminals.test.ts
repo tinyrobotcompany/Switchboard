@@ -49,7 +49,7 @@ describe('startTerminal', () => {
 
   test('an answer without a reason, or no answer, still says what failed', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401, json: () => Promise.reject(new SyntaxError('empty')) }))
-    await expect(startTerminal('codex', '/p/Voxa')).resolves.toEqual({ error: 'Switchboard refused the request (401).' })
+    await expect(startTerminal('codex', '/p/Voxa')).resolves.toEqual({ error: 'Switchboard no longer accepts this page. Reload it, then try again.' })
 
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')))
     await expect(startTerminal('codex', '/p/Voxa')).resolves.toEqual({ error: 'Could not reach Switchboard.' })

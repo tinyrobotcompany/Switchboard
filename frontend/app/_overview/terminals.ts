@@ -1,3 +1,4 @@
+import { refusalText } from './refusal'
 // The terminals Switchboard started (GET /api/terminals, docs/contracts/terminal-socket.md).
 
 export interface OwnedTerminal {
@@ -44,7 +45,7 @@ async function start(body: object): Promise<{ terminal: OwnedTerminal } | { erro
       body: JSON.stringify(body),
       credentials: 'same-origin',
     })
-    return response.ok ? { terminal: (await response.json()) as OwnedTerminal } : { error: await reason(response) }
+    return response.ok ? { terminal: (await response.json()) as OwnedTerminal } : { error: await reason(response, 'start the agent') }
   } catch {
     return { error: 'Could not reach Switchboard.' }
   }
@@ -54,21 +55,21 @@ async function start(body: object): Promise<{ terminal: OwnedTerminal } | { erro
 export async function stopTerminal(id: string): Promise<string | null> {
   try {
     const response = await fetch(`/api/terminals/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'same-origin' })
-    return response.ok || response.status === 404 ? null : await reason(response)
+    return response.ok || response.status === 404 ? null : await reason(response, 'stop the agent')
   } catch {
     return 'Could not reach Switchboard.'
   }
 }
 
-/** The reason in Switchboard's error answer, or the status when it gave none. */
-async function reason(response: Response): Promise<string> {
+/** The reason in Switchboard's error answer, or a plain sentence for its status when it gave none. */
+async function reason(response: Response, action: string): Promise<string> {
   try {
     const body = (await response.json()) as { error?: unknown }
     if (typeof body.error === 'string') return body.error
   } catch {
     // No JSON reason: fall back to the status.
   }
-  return `Switchboard refused the request (${response.status}).`
+  return refusalText(response.status, action)
 }
 
 /**
@@ -97,7 +98,7 @@ const CompletionTimeoutMs = 2000
 export async function stopBackgroundShell(terminalId: string, shellId: string): Promise<string | null> {
   try {
     const response = await fetch(`/api/terminals/${encodeURIComponent(terminalId)}/shells/${encodeURIComponent(shellId)}/stop`, { method: 'POST', credentials: 'same-origin' })
-    return response.ok ? null : await reason(response)
+    return response.ok ? null : await reason(response, 'stop the shell')
   } catch {
     return 'Could not reach Switchboard. Check the shell before trying again.'
   }
