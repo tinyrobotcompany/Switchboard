@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useEffect } from 'react'
 import { PlanTabs, type SessionsView } from '../app/_plan/PlanTabs'
 import { SignedIn } from './support/signedIn'
+import type { PlanState } from '../app/_plan/api'
+import building from '../../test/fixtures/plan/good/switchboard-build/plan.json'
 
 const answer = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) })
 
@@ -120,5 +122,25 @@ describe('the Sessions tab beside Plan', () => {
 
     expect(screen.queryByRole('button', { name: /New plan|Start a plan/ })).toBeNull()
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('planners shown in Sessions (#170)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  test('the Sessions tab is told which terminals run a plan\'s planner', async () => {
+    const running = { plan: { ...building, planner: { agent: 'claudeCode', terminal: 'tmux-planner-1' } } as PlanState, workflow: null }
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url === '/api/plans' ? answer(200, { plans: [running, { plan: building as PlanState, workflow: null }] }) : answer(404, {})))
+    function Planners({ view }: { view: SessionsView }) {
+      useEffect(() => view.onSignedIn('signed-in'), [view])
+      return <p>{[...view.planners].join(',') || 'none'}</p>
+    }
+
+    render(<PlanTabs sessions={(view) => <Planners view={view} />} />)
+
+    expect(await screen.findByText('tmux-planner-1')).toBeDefined()
   })
 })

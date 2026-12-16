@@ -44,7 +44,7 @@ export interface OverviewSummary {
   recentProjects: string[]
 }
 
-export default function SessionOverview({ hidden = false, onSummary, onShow, onSignedIn }: {
+export default function SessionOverview({ hidden = false, onSummary, onShow, onSignedIn, planners }: {
   /** Another tab is shown: terminals stay connected but are not fitted to a panel that is not laid out. */
   hidden?: boolean
   onSummary?: (summary: OverviewSummary) => void
@@ -52,6 +52,8 @@ export default function SessionOverview({ hidden = false, onSummary, onShow, onS
   onShow?: () => void
   /** Told once sign-in is over: signed in (other views may send requests with the cookie), or failed. */
   onSignedIn?: (result: 'signed-in' | 'failed') => void
+  /** The terminals plans run their planners in (#170). */
+  planners?: ReadonlySet<string>
 } = {}) {
   const [sessions, setSessions] = useState<Sessions>(new Map())
   // Sign-in runs once per page; it tells whoever is listening at the time it ends.
@@ -166,6 +168,7 @@ export default function SessionOverview({ hidden = false, onSummary, onShow, onS
   const overview = useMemo(() => buildOverview([...sessions.values()], now), [sessions, now])
   return (
     <OverviewView
+      planners={planners}
       hidden={hidden}
       onSummary={onSummary}
       onShow={onShow}
@@ -196,8 +199,10 @@ export default function SessionOverview({ hidden = false, onSummary, onShow, onS
 export function OverviewView({
   overview, now = new Date(), sessions = [], status, terminals = [], onTerminalsChanged = () => {}, opened = [], selected = null, beside = null, details = null,
   onOpen = () => {}, onBeside, onCloseBeside = () => {}, onDetails = () => {}, onStarted = onOpen, onEnded = () => {}, olderRemaining = 0, loadingOlder = false,
-  onLoadOlder = () => {}, update = null, hidden = false, onSummary, onShow = () => {},
+  onLoadOlder = () => {}, update = null, hidden = false, onSummary, onShow = () => {}, planners,
 }: {
+  /** The terminals plans run their planners in (#170). */
+  planners?: ReadonlySet<string>
   overview: OverviewData
   /** The time the overview was built for: a stopped agent counts as idle after an hour. */
   now?: Date
@@ -332,6 +337,7 @@ export function OverviewView({
           onOverview={() => onOpen(null)}
           onChoose={(item) => onOpen(item.terminalId)}
           needsYouCount={overview.needsYou.length}
+          planners={planners}
         />
 
         <div className="min-w-0 flex-1 overflow-y-auto" hidden={selected !== null || details !== null}>
