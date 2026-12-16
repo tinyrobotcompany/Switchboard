@@ -61,30 +61,35 @@ export function progressOf(questions: PlanQuestion[], draft: Draft): string {
 
 const key = (planId: string) => `switchboard.plan-answers.${planId}`
 
-/** The draft kept for this plan, with only the questions still asked (A8: one answered meanwhile is dropped). */
-export function loadDraft(planId: string, questions: PlanQuestion[]): Draft {
+/**
+ * The draft kept for this plan, with only the questions still asked (A8: one answered meanwhile is dropped), and the
+ * revision Simon wrote it for (R24), or null when none is kept.
+ */
+export function loadDraft(planId: string, questions: PlanQuestion[]): { revision: number | null; answers: Draft } {
   let stored: unknown
   try {
-    stored = JSON.parse(localStorage.getItem(key(planId)) ?? '{}')
+    stored = JSON.parse(localStorage.getItem(key(planId)) ?? 'null')
   } catch {
-    return {}
+    return { revision: null, answers: {} }
   }
-  if (typeof stored !== 'object' || stored === null) return {}
+  if (typeof stored !== 'object' || stored === null) return { revision: null, answers: {} }
+  const { revision, answers } = stored as { revision?: unknown; answers?: unknown }
+  if (typeof answers !== 'object' || answers === null) return { revision: null, answers: {} }
   const asked = new Set(questions.map((q) => q.id))
   const draft: Draft = {}
-  for (const [id, value] of Object.entries(stored as Record<string, unknown>)) {
+  for (const [id, value] of Object.entries(answers as Record<string, unknown>)) {
     if (!asked.has(id) || typeof value !== 'object' || value === null) continue
     const { kind, text } = value as { kind?: unknown; text?: unknown }
     if (kind === 'later') draft[id] = { kind }
     else if ((kind === 'answer' || kind === 'notApplicable') && typeof text === 'string') draft[id] = { kind, text: text.slice(0, TextMaxLength + 1) }
   }
-  return draft
+  return { revision: Number.isSafeInteger(revision) ? (revision as number) : null, answers: draft }
 }
 
-export function saveDraft(planId: string, draft: Draft) {
+export function saveDraft(planId: string, revision: number, draft: Draft) {
   try {
     if (Object.keys(draft).length === 0) localStorage.removeItem(key(planId))
-    else localStorage.setItem(key(planId), JSON.stringify(draft))
+    else localStorage.setItem(key(planId), JSON.stringify({ revision, answers: draft }))
   } catch {
     // Storage full or refused: the draft stays on the page only.
   }
@@ -97,3 +102,6 @@ export function clearDraft(planId: string) {
     // Nothing kept.
   }
 }
+
+/** Said when the plan changed since Simon wrote his answers: he checks them before they are sent (R24). */
+export const PlanChanged = 'The planner changed the plan since you wrote these answers. Check them, then send again.'

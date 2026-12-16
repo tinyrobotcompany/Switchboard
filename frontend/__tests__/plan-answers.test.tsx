@@ -178,6 +178,9 @@ describe('answering the planner in the Plan tab, one question at a time (#173, #
 
     await waitFor(() => expect(within(form).getByText('Question 1 of 3')).toBeDefined())
     fireEvent.click(within(form).getByRole('button', { name: 'Send 1 answer to the planner' }))
+    expect(within(form).getByText('The planner changed the plan since you wrote these answers. Check them, then send again.')).toBeDefined() // R24: checked first.
+    expect(sent).toEqual([])
+    fireEvent.click(within(form).getByRole('button', { name: 'Send 1 answer to the planner' }))
     await screen.findByText('Sent. The planner is reading your answers.')
     expect(sent[0].body).toEqual({ revision: 8, replies: [{ kind: 'answer', target: 'Q-08', text: 'Yes' }] })
     vi.useRealTimers()
@@ -291,6 +294,31 @@ describe('after the third review (R16–R18, R20; Simon 2026-12-16)', () => {
     localStorage.clear()
   })
 
+  test.each([
+    ['the plan changes while the form is open', null],
+    ['the answers were drafted for an older revision', 6],
+  ])('when %s, Send says so and sends nothing; the next Send uses the new revision (R24)', async (_, draftedAt) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    if (draftedAt !== null) localStorage.setItem('switchboard.plan-answers.plant-care', JSON.stringify({ revision: draftedAt, answers: { 'Q-07': { kind: 'answer', text: 'Web' } } }))
+    let current = plan()
+    const sent = serve(() => ({ plans: [entry(current)], starting: [] }))
+    const form = await openForm()
+    if (draftedAt === null) {
+      fireEvent.change(field(form), { target: { value: 'Web' } })
+      current = { ...plan(), revision: 8 }
+      await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+    }
+    const revision = draftedAt === null ? 8 : 7
+
+    fireEvent.click(within(form).getByRole('button', { name: 'Send 1 answer to the planner' }))
+    expect(within(form).getByText('The planner changed the plan since you wrote these answers. Check them, then send again.')).toBeDefined()
+    expect(sent).toEqual([])
+    fireEvent.click(within(form).getByRole('button', { name: 'Send 1 answer to the planner' }))
+
+    await screen.findByText('Sent. The planner is reading your answers.')
+    expect(sent[0].body).toEqual({ revision, replies: [{ kind: 'answer', target: 'Q-07', text: 'Web' }] })
+  })
+
   test('a plan whose answers are all sent still leads to its planner (R16)', async () => {
     serve(() => ({ plans: [{ ...entry(plan()), sent: ['Q-07', 'Q-08', 'Q-09', 'Q-10'] }], starting: [] }))
     render(<PlanTabs sessions={(view) => <Overview view={view} />} />)
@@ -334,7 +362,7 @@ describe('after the third review (R16–R18, R20; Simon 2026-12-16)', () => {
     const list = await screen.findByRole('list', { name: 'Plans' })
 
     fireEvent.click(within(list).getByRole('button', { name: action }))
-    if (action === 'Delete') fireEvent.click(within(within(list).getByRole('group', { name: 'Delete this plan?' })).getByRole('button', { name: 'Delete' }))
+    fireEvent.click(within(within(list).getByRole('group', { name: `${action} this plan?` })).getByRole('button', { name: action }))
 
     await waitFor(() => expect(localStorage.getItem('switchboard.plan-answers.plant-care')).toBeNull())
   })
@@ -357,6 +385,10 @@ describe('keeping or deleting old plans (K1–K4)', () => {
     const { sent, list } = await showList({ plans: [entry(plan())], starting: [], archived: [] })
 
     fireEvent.click(within(list).getByRole('button', { name: 'Archive' }))
+    const ask = within(list).getByRole('group', { name: 'Archive this plan?' }) // R26: it ends the planner, so it asks.
+    expect(within(ask).getByText('Its planner is ended. You can restore the plan later.')).toBeDefined()
+    expect(sent).toEqual([])
+    fireEvent.click(within(ask).getByRole('button', { name: 'Archive' }))
 
     await waitFor(() => expect(sent).toEqual([{ url: '/api/plans/plant-care/archive', method: 'POST', body: null }]))
   })
@@ -394,6 +426,7 @@ describe('keeping or deleting old plans (K1–K4)', () => {
     const { list } = await showList({ plans: [entry(plan())], starting: [], archived: [] }, () => answer(404, { error: 'This plan is no longer there. Reload the page.' }))
 
     fireEvent.click(within(list).getByRole('button', { name: 'Archive' }))
+    fireEvent.click(within(within(list).getByRole('group', { name: 'Archive this plan?' })).getByRole('button', { name: 'Archive' }))
 
     expect(await within(list).findByText('This plan is no longer there. Reload the page.')).toBeDefined()
   })

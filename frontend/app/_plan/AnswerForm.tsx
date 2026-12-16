@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { sendReplies, type PlanReplyItem, type PlanState, type SendResult } from './api'
-import { clearDraft, loadDraft, problemOf, progressOf, questionsToAnswer, repliesOf, saveDraft, type Draft, type DraftAnswer } from './answers'
+import { PlanChanged, clearDraft, loadDraft, problemOf, progressOf, questionsToAnswer, repliesOf, saveDraft, type Draft, type DraftAnswer } from './answers'
 
 const field = 'w-full rounded-lg border border-line bg-bg px-3 py-2 text-[14px] text-text'
 const secondary = 'rounded-lg border border-line px-3 py-1.5 text-[13px] text-text disabled:opacity-50'
@@ -20,7 +20,10 @@ export function AnswerForm({ plan, sent = [], onClose, onSent }: { plan: PlanSta
 
 function Questions({ plan, sent, onClose, onSent }: { plan: PlanState; sent: string[]; onClose: () => void; onSent: () => void }) {
   const questions = questionsToAnswer(plan, sent)
-  const [draft, setDraft] = useState<Draft>(() => loadDraft(plan.id, questions))
+  const [kept] = useState(() => loadDraft(plan.id, questions))
+  const [draft, setDraft] = useState<Draft>(kept.answers)
+  // The revision Simon saw when he wrote these answers (R24): sent as is, so a plan that changed is noticed.
+  const [seen, setSeen] = useState(kept.revision ?? plan.revision)
   // The question shown, by id: one answered meanwhile leaves, and the form stays on the question Simon was on.
   const [shownId, setShownId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -50,7 +53,7 @@ function Questions({ plan, sent, onClose, onSent }: { plan: PlanState; sent: str
 
   const update = (next: Draft) => {
     setDraft(next)
-    saveDraft(plan.id, next)
+    saveDraft(plan.id, seen, next)
   }
   const setText = (value: string) => update({ ...current, [question.id]: { kind: notApplicable ? 'notApplicable' : 'answer', text: value } })
   /** Moves on only when what is given here can be sent (or nothing is given). */
@@ -64,9 +67,16 @@ function Questions({ plan, sent, onClose, onSent }: { plan: PlanState; sent: str
     setShownId(questions[Math.min(Math.max(at + step, 0), questions.length - 1)].id)
   }
   const send = async (items: PlanReplyItem[]) => {
+    if (plan.revision !== seen) {
+      // Changed since he wrote them: he checks them first, and the next Send is for what he now sees (R24).
+      setError(PlanChanged)
+      setSeen(plan.revision)
+      saveDraft(plan.id, plan.revision, current)
+      return
+    }
     setSending(true)
     setError(null)
-    const sent = await sendReplies(plan.id, plan.revision, items)
+    const sent = await sendReplies(plan.id, seen, items)
     setSending(false)
     if ('error' in sent) {
       setError(sent.error) // Every answer is kept (A9).
@@ -136,12 +146,18 @@ function FollowUpsDone({ plan, onClose, onSent }: { plan: PlanState; onClose: ()
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [result, setResult] = useState<SendResult | null>(null)
+  const [seen, setSeen] = useState(plan.revision) // R24, as for the questions.
   if (result && !('error' in result)) return <Done result={result} onClose={onClose} />
 
   const send = async (item: PlanReplyItem) => {
+    if (plan.revision !== seen) {
+      setError(PlanChanged)
+      setSeen(plan.revision)
+      return
+    }
     setSending(true)
     setError(null)
-    const sent = await sendReplies(plan.id, plan.revision, [item])
+    const sent = await sendReplies(plan.id, seen, [item])
     setSending(false)
     if ('error' in sent) setError(sent.error)
     else {

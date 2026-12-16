@@ -271,7 +271,8 @@ function PlanBadge({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks
 
 /** Archive (or Restore) and Delete for one plan; Delete asks first, in place (K1–K4). */
 function KeepActions({ planId, archived, onChanged }: { planId: string; archived: boolean; onChanged: () => void }) {
-  const [confirming, setConfirming] = useState(false)
+  // Archive and Delete both end the planner, so both ask first (K3, R26); Restore does not.
+  const [confirming, setConfirming] = useState<'Archive' | 'Delete' | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const base = archived ? `/api/plans/archived/${encodeURIComponent(planId)}` : `/api/plans/${encodeURIComponent(planId)}`
@@ -280,7 +281,7 @@ function KeepActions({ planId, archived, onChanged }: { planId: string; archived
     setError(null)
     const done = await changePlan(url, method, what)
     setBusy(false)
-    setConfirming(false)
+    setConfirming(null)
     if ('error' in done) setError(done.error)
     else {
       if (method === 'DELETE' || !archived) clearDraft(planId) // Archived or deleted: a later plan never inherits its draft (R20).
@@ -293,19 +294,24 @@ function KeepActions({ planId, archived, onChanged }: { planId: string; archived
       {!confirming && (
         <>
           <button type="button" className={button} disabled={busy}
-            onClick={() => act(archived ? `${base}/restore` : `${base}/archive`, 'POST', archived ? 'restore the plan' : 'archive the plan')}>
+            onClick={() => (archived ? act(`${base}/restore`, 'POST', 'restore the plan') : setConfirming('Archive'))}>
             {archived ? 'Restore' : 'Archive'}
           </button>
-          <button type="button" className={button} disabled={busy} onClick={() => setConfirming(true)}>Delete</button>
+          <button type="button" className={button} disabled={busy} onClick={() => setConfirming('Delete')}>Delete</button>
         </>
       )}
       {confirming && (
-        <div role="group" aria-label="Delete this plan?" className="flex flex-wrap items-center gap-2">
-          <span className="text-[13px] font-semibold">Delete this plan?</span>
-          <span className="text-xs text-muted">Its plan files are removed for good, and its planner is ended. The project folder is not touched.</span>
-          <button type="button" disabled={busy} onClick={() => act(base, 'DELETE', 'delete the plan')}
-            className="rounded-lg bg-attn px-3 py-1 text-xs font-semibold text-bg disabled:opacity-50">Delete</button>
-          <button type="button" className={button} onClick={() => setConfirming(false)}>Cancel</button>
+        <div role="group" aria-label={`${confirming} this plan?`} className="flex flex-wrap items-center gap-2">
+          <span className="text-[13px] font-semibold">{confirming} this plan?</span>
+          <span className="text-xs text-muted">
+            {confirming === 'Delete'
+              ? 'Its plan files are removed for good, and its planner is ended. The project folder is not touched.'
+              : 'Its planner is ended. You can restore the plan later.'}
+          </span>
+          <button type="button" disabled={busy}
+            onClick={() => (confirming === 'Delete' ? act(base, 'DELETE', 'delete the plan') : act(`${base}/archive`, 'POST', 'archive the plan'))}
+            className="rounded-lg bg-attn px-3 py-1 text-xs font-semibold text-bg disabled:opacity-50">{confirming}</button>
+          <button type="button" className={button} onClick={() => setConfirming(null)}>Cancel</button>
         </div>
       )}
       {error && <span role="alert" className="text-xs text-attn">{error}</span>}
