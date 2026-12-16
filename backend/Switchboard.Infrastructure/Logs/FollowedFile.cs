@@ -20,7 +20,7 @@ internal sealed class FollowedFile
     private const int ChunkSize = 64 * 1024;
     private const int HeadSize = 4 * 1024;
 
-    private readonly SessionLogFile file;
+    private SessionLogFile file;
     private readonly long maxLineBytes;
     private (long Length, DateTime WrittenAt)? lastSeen;
     private LogReader reader;
@@ -28,6 +28,8 @@ internal sealed class FollowedFile
     private byte[] head = [];
     private long offset;
     private bool cleared; // The session was replaced with an empty one and nothing has been read since.
+    private bool identityChecked;
+    private bool identityPending;
     // Too old to read when first seen, and not changed or asked for since: when it was written. One reference,
     // swapped whole, so a count on another thread always reads a consistent value without the file's gate.
     private volatile DormantMark? dormant;
@@ -125,6 +127,31 @@ internal sealed class FollowedFile
 
     /// <summary>The previous identity was already cleared while waiting for this file's new complete header.</summary>
     public void MarkCleared() => cleared = true;
+
+    /// <summary>Called under Gate before reading Codex events, including history-page reads.</summary>
+    public bool NeedsIdentityRefresh(long length, DateTime writtenAtUtc)
+    {
+        if (identityPending) return true;
+        if (lastSeen == (length, writtenAtUtc)) return false;
+        return !identityChecked || offset > 0 && (length < offset || !HeadIsUnchanged());
+    }
+
+    public void BeginIdentityRefresh(ISessionEventSink sink)
+    {
+        if (identityPending) return;
+        if (!cleared) Clear(sink);
+        StartOver();
+        lastSeen = null;
+        identityPending = true;
+    }
+
+    public void SetIdentity(SessionLogFile identified)
+    {
+        file = identified;
+        reader = file.NewReader();
+        identityPending = false;
+        identityChecked = true;
+    }
 
     private void Clear(ISessionEventSink sink)
     {

@@ -372,6 +372,9 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
     {
         try
         {
+            if (followed.File.Kind is SessionLogKind.CodexRollout or SessionLogKind.CodexSubAgent
+                && followed.NeedsIdentityRefresh(info.Length, info.LastWriteTimeUtc)
+                && !RefreshCodexIdentity(followed)) return false;
             followed.CatchUp(info.Length, info.LastWriteTimeUtc, sink, cancellationToken);
             if (followed.DormantSince is null && followed.File.Kind is SessionLogKind.CodexRollout or SessionLogKind.CodexSubAgent)
             {
@@ -401,6 +404,28 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
             Report(new SessionLogFault(followed.File.Path, cause.GetType().Name));
             return false;
         }
+    }
+
+    /// <summary>Replacement is an identity boundary, whether or not a scan observed the path missing.</summary>
+    private bool RefreshCodexIdentity(FollowedFile followed)
+    {
+        var old = followed.File;
+        followed.BeginIdentityRefresh(sink);
+        var raw = new SessionLogFile(old.Path, old.SubAgent?.AgentId ?? old.SessionId, SessionLogKind.CodexRollout);
+        var identity = CodexLogIdentity.Identify(raw);
+        if (identity is null) return false;
+        lock (checking)
+        {
+            var identities = new Dictionary<string, SessionLogFile>(codexAncestors, StringComparer.Ordinal);
+            foreach (var other in files.Values.Select(f => f.File)
+                .Where(f => f.Kind is SessionLogKind.CodexRollout or SessionLogKind.CodexSubAgent))
+                identities[other.SubAgent?.AgentId ?? other.SessionId] = other;
+            identities[raw.SessionId] = identity;
+            var resolved = CodexLogIdentity.Resolve(identity, identities);
+            if (resolved is null) return false;
+            followed.SetIdentity(resolved);
+        }
+        return true;
     }
 
     /// <summary>A failing fault callback must not stop the other files, so its own errors are dropped.</summary>

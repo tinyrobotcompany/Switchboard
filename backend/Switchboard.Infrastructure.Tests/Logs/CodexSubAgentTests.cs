@@ -264,4 +264,29 @@ public sealed class CodexSubAgentTests
             await catalog.WaitForChangeAsync(version, timeout.Token);
         }
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Replaced_headers_refresh_identity_without_an_observed_deletion(bool atomic)
+    {
+        using var tree = new LogTree();
+        var childPath = tree.CodexFile(Child);
+        LogTree.Write(tree.CodexFile(Parent), Line("session_meta", new { cwd = "/example", source = "cli" }));
+        LogTree.Write(childPath, Line("session_meta", new { cwd = "/example", source = new { subagent = "review" }, parent_thread_id = Parent }));
+        var catalog = new SessionCatalog();
+        await using var follower = new SessionLogFollower(new SessionLogFollowerOptions
+        { ClaudeProjectsRoot = tree.ClaudeRoot, CodexSessionsRoot = tree.CodexRoot }, catalog);
+        await follower.StartAsync();
+        var replacement = Line("session_meta", new { cwd = "/replacement", source = "cli" });
+        if (atomic)
+        {
+            var temp = childPath + ".replacement";
+            LogTree.Write(temp, replacement);
+            File.Move(temp, childPath, overwrite: true);
+        }
+        else LogTree.Write(childPath, replacement);
+        await Until(() => catalog.LaunchOf(Child) is not null, catalog);
+        Assert.Empty(catalog.Snapshot().Single(s => s.Id == Parent).Agents);
+    }
 }
