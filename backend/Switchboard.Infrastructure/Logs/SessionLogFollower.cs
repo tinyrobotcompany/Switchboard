@@ -19,6 +19,8 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
     private readonly ISessionEventSink sink;
     private readonly Action<SessionLogFault>? onFault;
     private readonly Dictionary<string, FollowedFile> files = new(StringComparer.Ordinal);
+    // Loaded identities outlive log rotation, like their sessions in the catalog; dormant headers are not cached here.
+    private readonly Dictionary<string, SessionLogFile> codexAncestors = new(StringComparer.Ordinal);
     private readonly HashSet<string> faulted = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SessionLogFile> deleted = new(StringComparer.Ordinal); // Followed, then gone: cleared if they return.
     private readonly Dictionary<string, FileSystemWatcher> watchers = new(StringComparer.Ordinal);
@@ -308,7 +310,7 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
     private IEnumerable<(SessionLogFile File, FileInfo Info)> IdentifyCodex(IEnumerable<(SessionLogFile File, FileInfo Info)> found)
     {
         var identified = new List<(SessionLogFile File, FileInfo Info)>();
-        var identities = new Dictionary<string, SessionLogFile>(StringComparer.Ordinal);
+        var identities = new Dictionary<string, SessionLogFile>(codexAncestors, StringComparer.Ordinal);
         foreach (var (file, info) in found)
         {
             if (file.Kind != SessionLogKind.CodexRollout) { identified.Add((file, info)); continue; }
@@ -364,6 +366,11 @@ public sealed class SessionLogFollower : IAsyncDisposable, IOlderSessions
         try
         {
             followed.CatchUp(info.Length, info.LastWriteTimeUtc, sink, cancellationToken);
+            if (followed.DormantSince is null && followed.File.Kind is SessionLogKind.CodexRollout or SessionLogKind.CodexSubAgent)
+            {
+                lock (checking)
+                    codexAncestors[followed.File.SubAgent?.AgentId ?? followed.File.SessionId] = followed.File;
+            }
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

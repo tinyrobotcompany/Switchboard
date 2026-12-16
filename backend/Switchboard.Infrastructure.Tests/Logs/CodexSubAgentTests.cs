@@ -201,4 +201,27 @@ public sealed class CodexSubAgentTests
         Assert.Equal(AgentKind.Codex, catalog.Snapshot().Single().Kind);
         Assert.Equal(0, follower.Remaining);
     }
+
+    [Fact]
+    public async Task New_descendants_resolve_through_previously_loaded_ancestors()
+    {
+        using var tree = new LogTree();
+        LogTree.Write(tree.CodexFile(Parent), Line("session_meta", new { cwd = "/example", source = "cli" }));
+        LogTree.Write(tree.CodexFile(Child), Line("session_meta", new { cwd = "/example", source = new { subagent = "review" }, parent_thread_id = Parent }));
+        var catalog = new SessionCatalog();
+        await using var follower = new SessionLogFollower(new SessionLogFollowerOptions
+        { ClaudeProjectsRoot = tree.ClaudeRoot, CodexSessionsRoot = tree.CodexRoot }, catalog);
+        await follower.StartAsync();
+        File.Delete(tree.CodexFile(Parent));
+        const string grandchild = "33333333-3333-3333-3333-333333333333";
+        LogTree.Write(tree.CodexFile(grandchild), Line("session_meta", new { cwd = "/example", source = new { subagent = "review" }, parent_thread_id = Child }));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (catalog.Snapshot().Single().Agents.Count < 2)
+        {
+            var version = catalog.Version;
+            if (catalog.Snapshot().Single().Agents.Count >= 2) break;
+            await catalog.WaitForChangeAsync(version, timeout.Token);
+        }
+        Assert.Equal(Child, catalog.Snapshot().Single().Agents.Single(a => a.Id == grandchild).ParentAgentId);
+    }
 }
