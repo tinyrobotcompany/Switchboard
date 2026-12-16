@@ -158,7 +158,10 @@ agent, is never used to choose it. A plan with no such terminal gets nothing typ
 for input when its turn has finished, with no tool running: never at a permission prompt or in a question dialog,
 where Enter would pick an answer. A planner that is not waiting, or that could not be typed into, gets the line once
 it waits, one notice at a time, however many sends arrived meanwhile, since it reads every reply. Saved answers are
-always answered as saved (201 or 202), whatever happens to the notice.
+always answered as saved (201 or 202), whatever happens to the notice. After typing the line, Switchboard types it into that
+planner again only after a session update newer than the line. `GET /api/plans` gives each plan `sent`: the
+questions (or `S4`) with a reply file for its current revision, saved and not yet read, which the Plan tab never
+offers again.
 
 ## Archiving and deleting plans (Simon, 2026-12-16)
 

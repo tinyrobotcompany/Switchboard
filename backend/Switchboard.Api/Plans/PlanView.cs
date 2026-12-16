@@ -11,9 +11,46 @@ namespace Switchboard.Api.Plans;
 internal sealed record PlanView(
     JsonElement Plan,
     WorkflowView? Workflow,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Unreadable)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Unreadable,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Sent = null)
 {
+    private static readonly System.Text.RegularExpressions.Regex ReplyFile = new(@"^(?<target>(?:Q|F)-\d{2,3}|S\d{1,2})-r(?<revision>\d{1,9})\.json$");
+
     public static PlanView Of(PlanEntry entry) => new(entry.Plan, WorkflowView.Of(entry.Workflow), entry.Unreadable);
+
+    /// <summary>
+    /// With <c>sent</c>: the questions with a reply file for the plan's current revision, saved and not yet read by the
+    /// planner, so the Plan tab never offers them again (R13). A replies folder that is a link is never read.
+    /// </summary>
+    public static PlanView Of(PlanEntry entry, string stateDirectory) => Of(entry) with { Sent = SentOf(entry.Plan, stateDirectory) };
+
+    private static IReadOnlyList<string> SentOf(JsonElement plan, string stateDirectory)
+    {
+        try
+        {
+            if (!plan.TryGetProperty("id", out var id) || id.GetString() is not { } planId || !PlanId.IsValid(planId)
+                || !plan.TryGetProperty("revision", out var revision) || !revision.TryGetInt64(out var current))
+            {
+                return [];
+            }
+
+            var folder = new DirectoryInfo(Path.Combine(stateDirectory, "plans", planId, "replies"));
+            if (!folder.Exists || folder.LinkTarget is not null)
+            {
+                return [];
+            }
+
+            return [.. folder.EnumerateFiles()
+                .Select(file => ReplyFile.Match(file.Name))
+                .Where(match => match.Success && long.Parse(match.Groups["revision"].Value, System.Globalization.CultureInfo.InvariantCulture) == current)
+                .Select(match => match.Groups["target"].Value)
+                .Order(StringComparer.Ordinal)];
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return [];
+        }
+    }
 }
 
 /// <summary>The steps and approvals of the workflow version a plan follows (<c>WorkflowSummary</c>).</summary>
