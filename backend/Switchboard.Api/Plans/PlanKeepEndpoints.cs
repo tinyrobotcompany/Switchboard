@@ -21,17 +21,18 @@ public static class PlanKeepEndpoints
     public static void MapPlanKeeping(this WebApplication app)
     {
         app.MapPost("/api/plans/{id}/archive", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
-            ChangeAsync(id, Listed(options), terminals, folder => Move(folder, Archive(options, id), "Switchboard could not archive the plan. Try again."),
+            OwnId(id) is not { } plan ? NotFound() : ChangeAsync(plan, Listed(options), terminals,
+                folder => Move(folder, Archive(options, plan), "Switchboard could not archive the plan. Try again."),
                 check: () => ArchiveIsOwn(options.Value.StateDirectory)
-                    ? Taken(Archive(options, id), "Switchboard could not archive the plan. Try again.")
+                    ? Taken(Archive(options, plan), "Switchboard could not archive the plan. Try again.")
                     : Error(StatusCodes.Status409Conflict, "Switchboard could not archive the plan: its archive folder is not its own.")));
         app.MapPost("/api/plans/archived/{id}/restore", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
-            ChangeAsync(id, Path.Combine(options.Value.StateDirectory, "archive", "plans"), terminals,
-                folder => Move(folder, Path.Combine(Listed(options), id), "A plan with this name is in the list. Archive or delete it first."), stopPlanner: false));
+            OwnId(id) is not { } plan ? NotFound() : ChangeAsync(plan, Path.Combine(options.Value.StateDirectory, "archive", "plans"), terminals,
+                folder => Move(folder, Path.Combine(Listed(options), plan), "A plan with this name is in the list. Archive or delete it first."), stopPlanner: false));
         app.MapDelete("/api/plans/{id}", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
-            ChangeAsync(id, Listed(options), terminals, Delete));
+            OwnId(id) is not { } plan ? NotFound() : ChangeAsync(plan, Listed(options), terminals, Delete));
         app.MapDelete("/api/plans/archived/{id}", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
-            ChangeAsync(id, Path.Combine(options.Value.StateDirectory, "archive", "plans"), terminals, Delete));
+            OwnId(id) is not { } plan ? NotFound() : ChangeAsync(plan, Path.Combine(options.Value.StateDirectory, "archive", "plans"), terminals, Delete));
     }
 
     /// <summary>The archived plans, for the Plan tab's "Archived" list: their id and idea, read from plan.json or start.json.</summary>
@@ -62,6 +63,14 @@ public static class PlanKeepEndpoints
 
         return [.. archived.OrderBy(a => a.Id, StringComparer.Ordinal).Select(a => new { id = a.Id, idea = a.Idea })];
     }
+
+    /// <summary>
+    /// The plan id as one folder name of Switchboard's own naming, or null: checked against the id pattern, then reduced to
+    /// a file name, before any path is built from it (CodeQL cs/path-injection).
+    /// </summary>
+    private static string? OwnId(string id) => PlanId.IsValid(id) && Path.GetFileName(id) is { } name && name == id ? name : null;
+
+    private static Task<IResult> NotFound() => Task.FromResult(Error(StatusCodes.Status404NotFound, NotThere));
 
     private static string Listed(IOptions<LocalServerOptions> options) => Path.Combine(options.Value.StateDirectory, "plans");
 
