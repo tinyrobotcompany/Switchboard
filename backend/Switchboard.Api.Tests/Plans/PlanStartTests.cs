@@ -107,15 +107,20 @@ public sealed class PlanStartTests : IDisposable
         { "a relative folder", """{"idea":"x","repository":{"path":"Voxa","name":null,"isNew":false},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Choose an existing folder inside your home folder." },
         { "a folder outside home", """{"idea":"x","repository":{"path":"/usr","name":null,"isNew":false},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Choose an existing folder inside your home folder." },
         { "a missing folder", """{"idea":"x","repository":{"path":"{home}/Missing","name":null,"isNew":false},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Choose an existing folder inside your home folder." },
-        { "a new name not owner/name", """{"idea":"x","repository":{"path":"{home}/Projects/plant-care","name":"plant care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Name the new repository as owner/name, for example tinyrobotcompany/plant-care." },
-        { "a new name that is a dot folder", """{"idea":"x","repository":{"path":"{home}/Projects/..","name":"example/..","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Name the new repository as owner/name, for example tinyrobotcompany/plant-care." },
+        { "a new name not owner/name", """{"idea":"x","repository":{"path":"{home}/Projects/plant-care","name":"plant care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Name the GitHub repository as owner/name, for example tinyrobotcompany/plant-care, or leave it empty." },
+        { "a new name that is a dot folder", """{"idea":"x","repository":{"path":"{home}/Projects/..","name":"example/..","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Name the GitHub repository as owner/name, for example tinyrobotcompany/plant-care, or leave it empty." },
         { "a new repository's folder past the schema's 1,024 characters", """{"idea":"x","repository":{"path":"{home}/Projects/{longname}","name":"example/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Choose a folder with a shorter path: at most 1,024 characters." },
         { "an existing folder with a line break", """{"idea":"x","repository":{"path":"{home}/Line\nBreak","name":null,"isNew":false},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Choose a folder whose path has no line breaks or other control characters." },
         { "a new repository's folder with a line break", """{"idea":"x","repository":{"path":"{home}/Projects/plant\ncare","name":"example/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Choose a folder whose path has no line breaks or other control characters." },
         { "a new repository's parent with a tab", """{"idea":"x","repository":{"path":"{home}/Tab\tParent/plant-care","name":"example/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Choose a folder whose path has no line breaks or other control characters." },
         { "a new repository's folder name past 255 bytes", """{"idea":"x","repository":{"path":"{home}/Projects/{longleaf}","name":"example/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Choose a shorter folder name: at most 255 bytes." },
-        { "a new repository with no parent", """{"idea":"x","repository":{"path":"{home}/Nowhere/plant-care","name":"example/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Create the new repository in an existing folder inside your home folder." },
-        { "a new repository outside home", """{"idea":"x","repository":{"path":"/tmp/plant-care","name":"example/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Create the new repository in an existing folder inside your home folder." },
+        // #197 rules: a GitHub name is optional, but a part never starts with "-", where a command would read an option (B6).
+        { "a GitHub owner starting with -", """{"idea":"x","repository":{"path":"{home}/Projects/plant-care","name":"-R/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Name the GitHub repository as owner/name, for example tinyrobotcompany/plant-care, or leave it empty." },
+        { "a GitHub name starting with -", """{"idea":"x","repository":{"path":"{home}/Projects/plant-care","name":"example/--help","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Name the GitHub repository as owner/name, for example tinyrobotcompany/plant-care, or leave it empty." },
+        { "a new project folder starting with -", """{"idea":"x","repository":{"path":"{home}/Projects/-rf","name":null,"isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Choose a folder name that does not start with -." },
+        { "a new project with no folder name", """{"idea":"x","repository":{"path":"{home}/Projects/..","name":null,"isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Create the new project in an existing folder inside your home folder." },
+        { "a new repository with no parent", """{"idea":"x","repository":{"path":"{home}/Nowhere/plant-care","name":"example/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Create the new project in an existing folder inside your home folder." },
+        { "a new repository outside home", """{"idea":"x","repository":{"path":"/tmp/plant-care","name":"example/plant-care","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.BadRequest, "Create the new project in an existing folder inside your home folder." },
         { "a new repository's folder that exists", """{"idea":"x","repository":{"path":"{home}/Voxa","name":"example/voxa","isNew":true},"agent":"claudeCode"}""", HttpStatusCode.Conflict, "{home}/Voxa already exists. Choose another name, or start the plan in the existing folder." },
     };
 
@@ -161,6 +166,164 @@ public sealed class PlanStartTests : IDisposable
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(made ? "Choose a folder with a shorter path: at most 1,024 characters." : "Choose an existing folder inside your home folder.", await ErrorAsync(response));
         Assert.Empty(terminals.Starts);
+    }
+
+    [Fact]
+    public async Task A_new_project_needs_no_GitHub_repository_and_takes_its_id_from_its_folder()
+    {
+        // B1 (#197, Simon): a new project is a folder; naming its GitHub repository is optional.
+        var folder = Path.Combine(Folder("Projects"), "Game Two");
+
+        using var response = await StartAsync(New(folder, null));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("game-two", body.RootElement.GetProperty("id").GetString());
+        Assert.True(Directory.Exists(folder));
+        var repository = JsonNode.Parse(File.ReadAllText(Path.Combine(Plans, "game-two", "start.json")))!["repository"]!;
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse($$"""{"path":{{JsonSerializer.Serialize(folder)}},"name":null,"isNew":true}"""), repository));
+    }
+
+    [Fact]
+    public async Task A_start_the_page_gave_up_on_while_it_waited_its_turn_starts_nothing()
+    {
+        // B5 (#197, Codex on #195): starts run one at a time; a request cancelled while it waits makes nothing.
+        terminals.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = StartAsync(Existing(Folder("Voxa")));
+        await Eventually(() => terminals.Starts.Count == 1);
+        using var gaveUp = new CancellationTokenSource();
+        var second = SendAsync(JsonSerializer.Serialize(Existing(Folder("Projects"))), cancellation: gaveUp.Token);
+
+        await Task.Delay(200); // The second request is waiting its turn.
+        await gaveUp.CancelAsync();
+        terminals.Hold.SetResult(); // The first start finishes, so the queue moves on.
+        using (var started = await first)
+        {
+            Assert.Equal(HttpStatusCode.Created, started.StatusCode);
+        }
+
+        try
+        {
+            (await second).Dispose(); // However the abandoned request ends, it must have made nothing.
+        }
+        catch (OperationCanceledException)
+        {
+            // The page gave up, so it gets no answer.
+        }
+
+        await Task.Delay(200); // Time for a start that wrongly went on.
+        Assert.Single(terminals.Starts);
+        Assert.Equal(["voxa"], Directory.EnumerateDirectories(Plans).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task A_plan_whose_planner_has_not_written_its_state_yet_is_listed_as_starting()
+    {
+        // B2 (#197, absorbs #193's list): Start shows the plan at once, as starting, until its planner writes plan.json.
+        var folder = Folder("Voxa");
+        string terminal;
+        using (var started = await StartAsync(Existing(folder)))
+        {
+            terminal = JsonDocument.Parse(await started.Content.ReadAsStringAsync()).RootElement.GetProperty("terminal").GetString()!;
+        }
+
+        var starting = Assert.Single((await ListAsync())["starting"]!.AsArray())!;
+        Assert.Equal(["id", "idea", "repository", "agent", "terminal", "startedAt"], starting.AsObject().Select(p => p.Key));
+        Assert.Equal(("voxa", HostileIdea, terminal, "claudeCode"), ((string)starting["id"]!, (string)starting["idea"]!, (string)starting["terminal"]!, (string)starting["agent"]!));
+        Assert.Equal(folder, (string)starting["repository"]!["path"]!);
+
+        File.WriteAllText(Path.Combine(Plans, "voxa", "plan.json"), "{}");
+        Assert.Empty((await ListAsync())["starting"]!.AsArray());
+    }
+
+    [Theory]
+    [InlineData("idea")]
+    [InlineData("path")]
+    [InlineData("name")]
+    public async Task Every_text_of_a_starting_plan_is_masked_as_a_plan_s_text_is(string field)
+    {
+        // #197 review (PSEC-04): a starting plan reaches the Plan tab as a plan does, so a key in any of its texts is hidden.
+        var key = "sk" + "-proj-" + string.Concat(Enumerable.Repeat("aB3xK9qZ7m", 5));
+        var plan = Path.Combine(Plans, "voxa");
+        Directory.CreateDirectory(plan);
+        var start = new JsonObject
+        {
+            ["idea"] = field == "idea" ? $"Call it with {key}" : "An idea",
+            ["repository"] = new JsonObject
+            {
+                ["path"] = field == "path" ? $"/Users/simon/{key}" : "/Users/simon/voxa",
+                ["name"] = field == "name" ? $"acme/{key}" : null,
+                ["isNew"] = true,
+            },
+            ["agent"] = "claudeCode",
+            ["terminal"] = "0c9a2d1e-5b7f-4e3a-9c1d-2f4e6a8b0c1d",
+        };
+        File.WriteAllText(Path.Combine(plan, "start.json"), start.ToJsonString());
+
+        var body = (await ListAsync()).ToJsonString();
+
+        Assert.DoesNotContain(key, body, StringComparison.Ordinal);
+        Assert.Contains("[hidden]", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_start_file_that_names_the_folder_blocks_a_second_planner_even_if_it_is_not_complete_enough_to_list()
+    {
+        // #197 review: the one-planner-per-folder guard reads only the folder; listing a plan as starting needs more.
+        var folder = Folder("Voxa");
+        var plan = Path.Combine(Plans, "voxa");
+        Directory.CreateDirectory(plan);
+        File.WriteAllText(Path.Combine(plan, "start.json"), $$"""{"repository":{"path":{{JsonSerializer.Serialize(folder)}}},"terminal":null}""");
+
+        using var again = await StartAsync(Existing(folder));
+
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Empty((await ListAsync())["starting"]!.AsArray());
+    }
+
+    [Theory]
+    [InlineData("its start.json is over ten minutes old")]
+    [InlineData("its start.json is not JSON")]
+    [InlineData("its start.json is a link")]
+    [InlineData("its folder is a link")]
+    [InlineData("its start.json is over 32 KiB")]
+    public async Task A_start_that_is_failed_or_not_Switchboard_s_own_is_not_listed_and_the_list_still_answers(string because)
+    {
+        // B2 boundary: only a fresh, readable start.json of Switchboard's own is a plan starting; anything else is
+        // skipped, never an error for the whole list.
+        using (var started = await StartAsync(Existing(Folder("Voxa"))))
+        {
+            Assert.Equal(HttpStatusCode.Created, started.StatusCode);
+        }
+
+        var plan = Path.Combine(Plans, "voxa");
+        var start = Path.Combine(plan, "start.json");
+        switch (because)
+        {
+            case var stale when stale.Contains("old", StringComparison.Ordinal):
+                File.SetLastWriteTimeUtc(start, DateTime.UtcNow.AddMinutes(-11));
+                break;
+            case var large when large.Contains("KiB", StringComparison.Ordinal):
+                var grown = JsonNode.Parse(File.ReadAllText(start))!;
+                grown["idea"] = new string('a', 32 * 1024);
+                File.WriteAllText(start, grown.ToJsonString());
+                break;
+            case var broken when broken.Contains("JSON", StringComparison.Ordinal):
+                File.WriteAllText(start, "{ not json");
+                break;
+            case var file when file.Contains("start.json is a link", StringComparison.Ordinal):
+                var elsewhere = Path.Combine(factory.HomeDirectory, "start.json");
+                File.Move(start, elsewhere);
+                File.CreateSymbolicLink(start, elsewhere);
+                break;
+            default:
+                var moved = Path.Combine(factory.HomeDirectory, "voxa-plan");
+                Directory.Move(plan, moved);
+                Directory.CreateSymbolicLink(plan, moved);
+                break;
+        }
+
+        Assert.Empty((await ListAsync())["starting"]!.AsArray());
     }
 
     [Fact]
@@ -274,7 +437,7 @@ public sealed class PlanStartTests : IDisposable
     private static object Existing(string folder) =>
         new { idea = HostileIdea, repository = new { path = folder, name = (string?)null, isNew = false }, agent = "claudeCode" };
 
-    private static object New(string folder, string name) =>
+    private static object New(string folder, string? name) =>
         new { idea = HostileIdea, repository = new { path = folder, name, isNew = true }, agent = "claudeCode" };
 
     private string Folder(string name)
@@ -289,7 +452,7 @@ public sealed class PlanStartTests : IDisposable
 
     private Task<HttpResponseMessage> StartAsync(object request) => SendAsync(JsonSerializer.Serialize(request));
 
-    private async Task<HttpResponseMessage> SendAsync(string body, bool signIn = true, string? origin = null)
+    private async Task<HttpResponseMessage> SendAsync(string body, bool signIn = true, string? origin = null, CancellationToken cancellation = default)
     {
         using var client = app.CreateLocalClient();
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/plans") { Content = new StringContent(body, Encoding.UTF8, "application/json") };
@@ -299,7 +462,27 @@ public sealed class PlanStartTests : IDisposable
             SwitchboardFactory.WithCookie(request, await app.SignInAsync(client));
         }
 
-        return await client.SendAsync(request);
+        return await client.SendAsync(request, cancellation);
+    }
+
+    private async Task<JsonObject> ListAsync()
+    {
+        using var client = app.CreateLocalClient();
+        var request = new HttpRequestMessage(HttpMethod.Get, "/api/plans");
+        SwitchboardFactory.WithCookie(request, await app.SignInAsync(client));
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsObject();
+    }
+
+    private static async Task Eventually(Func<bool> condition)
+    {
+        for (var tries = 0; tries < 100 && !condition(); tries++)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.True(condition());
     }
 
     private static async Task<string?> ErrorAsync(HttpResponseMessage response)
