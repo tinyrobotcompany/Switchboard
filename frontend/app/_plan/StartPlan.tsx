@@ -8,11 +8,12 @@ import { checkStart, newFolderOf, type StartFormErrors, type StartFormValues } f
 const field = 'rounded-lg border border-line bg-bg px-3 py-2 text-text aria-[invalid=true]:border-attn'
 
 /**
- * Starts a plan (PIX-01): the idea, an existing folder or a new repository, and the planner. What the schema would
- * refuse is refused here first; Switchboard's own refusal is shown beside Start.
+ * Starts a plan (PIX-01): the idea, an existing folder or a new project, and the planner. A new project needs no GitHub
+ * repository; naming one is optional (Simon, #197). What Switchboard would refuse is refused here first; its own
+ * refusal is shown beside Start.
  */
 export function StartPlan({ folders, onStarted, onCancel }: { folders: string[]; onStarted: () => void; onCancel: () => void }) {
-  const [values, setValues] = useState<StartFormValues>({ idea: '', repository: 'existing', folder: '', parent: '', name: '', agent: 'claudeCode' })
+  const [values, setValues] = useState<StartFormValues>({ idea: '', repository: 'existing', folder: '', parent: '', folderName: '', name: '', agent: 'claudeCode' })
   const [errors, setErrors] = useState<StartFormErrors>({})
   const [refusal, setRefusal] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
@@ -29,7 +30,7 @@ export function StartPlan({ folders, onStarted, onCancel }: { folders: string[];
     setRefusal(null)
     if ('errors' in checked) {
       setErrors(checked.errors)
-      const first = (['idea', 'folder', 'parent', 'name'] as const).find((key) => checked.errors[key])
+      const first = (['idea', 'folder', 'parent', 'folderName', 'name'] as const).find((key) => checked.errors[key])
       event.currentTarget.querySelector<HTMLElement>(`[name="${first}"]`)?.focus()
       return
     }
@@ -67,7 +68,7 @@ export function StartPlan({ folders, onStarted, onCancel }: { folders: string[];
           </label>
           <label className="flex items-center gap-2">
             <input type="radio" name="repository" checked={values.repository === 'new'} onChange={() => set({ repository: 'new' })} />
-            New repository
+            New project
           </label>
         </div>
         {values.repository === 'existing' ? (
@@ -127,11 +128,17 @@ export function StartPlan({ folders, onStarted, onCancel }: { folders: string[];
                 ))}
               </ul>
             )}
-            <label htmlFor="plan-name" className="text-[13px] text-muted">Repository name</label>
+            <label htmlFor="plan-folder-name" className="text-[13px] text-muted">Folder name</label>
+            <input id="plan-folder-name" name="folderName" type="text" value={values.folderName} onChange={(e) => set({ folderName: e.target.value })}
+              aria-invalid={errors.folderName ? true : undefined} aria-describedby={errors.folderName ? 'plan-folder-name-error' : undefined}
+              autoComplete="off" spellCheck={false} placeholder="plant-care" className={`${field} font-mono text-[13px]`} />
+            {errors.folderName && <p id="plan-folder-name-error" className="m-0 text-[13px] text-attn">{errors.folderName}</p>}
+            <label htmlFor="plan-name" className="text-[13px] text-muted">GitHub repository (optional)</label>
             <input id="plan-name" name="name" type="text" value={values.name} onChange={(e) => set({ name: e.target.value })}
-              aria-invalid={errors.name ? true : undefined} aria-describedby={errors.name ? 'plan-name-error' : undefined}
+              aria-invalid={errors.name ? true : undefined} aria-describedby={errors.name ? 'plan-name-error plan-name-hint' : 'plan-name-hint'}
               autoComplete="off" spellCheck={false} placeholder="owner/name" className={`${field} font-mono text-[13px]`} />
             {errors.name && <p id="plan-name-error" className="m-0 text-[13px] text-attn">{errors.name}</p>}
+            <p id="plan-name-hint" className="m-0 text-xs text-muted">Nothing is created on GitHub now; the name is kept for later steps.</p>
             {created && (
               <p className="m-0 text-xs text-muted">
                 Switchboard creates <code className="font-mono text-text">{created}</code> and starts the planner there.

@@ -52,25 +52,39 @@ export interface PlanEntry {
   unreadable?: boolean
 }
 
-/** GET /api/plans answers 200 with this. */
+/**
+ * A plan Switchboard started whose planner has not written plan.json yet (#197): listed so Start shows the plan at
+ * once. From start.json, which Switchboard wrote from Simon's own request.
+ */
+export interface StartingPlan {
+  id: string
+  idea: string
+  repository: { path: string; name: string | null; isNew: boolean }
+  agent: PlannerAgent
+  terminal: string
+  startedAt: string
+}
+
+/** GET /api/plans answers 200 with this; a Switchboard before #197 sends no `starting`. */
 export interface PlansResponse {
   plans: PlanEntry[]
+  starting?: StartingPlan[]
 }
 
 /**
- * POST /api/plans (PIX-01, #170): the idea, and either an existing folder (`path`, `isNew: false`) or a new repository:
- * the folder Switchboard creates for it (`path`) and its `owner/name` (`isNew: true`). Any 2xx answer means it started;
- * an error status carries `{ error }`.
+ * POST /api/plans (PIX-01, #170): the idea, and either an existing folder (`path`, `isNew: false`) or a new project:
+ * the folder Switchboard creates for it (`path`, `isNew: true`) and, optionally, its GitHub `owner/name` (#197). Any
+ * 2xx answer means it started; an error status carries `{ error }`.
  */
 export interface StartPlanRequest {
   idea: string
-  repository: { path: string; name: null; isNew: false } | { path: string; name: string; isNew: true }
+  repository: { path: string; name: null; isNew: false } | { path: string; name: string | null; isNew: true }
   agent: PlannerAgent
 }
 
 /** The longest idea plan.json accepts (plan-state.schema.json, `idea.maxLength`). */
 export const IdeaMaxLength = 4000
-/** A new repository's name as plan.json records it (plan-state.schema.json, `repository.name`). */
+/** A GitHub repository's name as plan.json records it (plan-state.schema.json, `repository.name`). */
 export const RepositoryNamePattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 
 /** Why the plans could not be read: the session was refused, or another failure with its status, if any. */
@@ -83,7 +97,7 @@ const StartTimeoutMs = 20_000
 const ReadTimeoutMs = 10_000
 
 /** The plans, or why they could not be read: an empty list then says nothing about which exist. */
-export async function readPlans(): Promise<{ plans: PlanEntry[] } | { failure: ReadFailure }> {
+export async function readPlans(): Promise<{ plans: PlanEntry[]; starting: StartingPlan[] } | { failure: ReadFailure }> {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), ReadTimeoutMs)
   try {
@@ -92,7 +106,10 @@ export async function readPlans(): Promise<{ plans: PlanEntry[] } | { failure: R
     if (!response.ok) return { failure: { kind: 'failed', status: response.status } }
     const body = (await response.json()) as Partial<PlansResponse> | null
     // Untrusted until checked: one entry of another shape makes the whole list unreadable, never half shown.
-    return Array.isArray(body?.plans) && body.plans.every(isPlanEntry) ? { plans: body.plans } : { failure: { kind: 'failed', status: null } }
+    const starting = body?.starting ?? []
+    return Array.isArray(body?.plans) && body.plans.every(isPlanEntry) && Array.isArray(starting) && starting.every(isStartingPlan)
+      ? { plans: body.plans, starting }
+      : { failure: { kind: 'failed', status: null } }
   } catch {
     return { failure: { kind: 'failed', status: null } } // Not reachable, too slow, or not JSON.
   } finally {
@@ -102,8 +119,8 @@ export async function readPlans(): Promise<{ plans: PlanEntry[] } | { failure: R
 
 /**
  * Starts a plan, or says why Switchboard did not. Any 2xx answer means it started, whatever its body: a misread body
- * must never invite a second start. The list shows the new plan once its planner has written plan.json; until then its
- * planner is in Sessions, and Switchboard refuses a second start in the same folder (#170, option A).
+ * must never invite a second start. The list shows the new plan as starting until its planner writes plan.json (#197),
+ * and Switchboard refuses a second start in the same folder meanwhile (#170, option A).
  */
 export async function startPlan(request: StartPlanRequest): Promise<{ started: true } | { error: string }> {
   const controller = new AbortController()
@@ -171,4 +188,13 @@ function isPlanEntry(value: unknown): value is PlanEntry {
     && listOf(plan.questions, ['step', 'status']) && (plan.questions as { status: string }[]).every((q) => QuestionStatuses.includes(q.status))
     && waitingOk && workflowOk
     && (unreadable === undefined || typeof unreadable === 'boolean')
+}
+
+/** Whether a starting plan has every field the Plan tab reads, of the type it reads it as. */
+function isStartingPlan(value: unknown): value is StartingPlan {
+  if (!isObject(value) || !isObject(value.repository)) return false
+  const { repository } = value
+  return isString(value.id) && isString(value.idea) && isString(value.terminal) && isString(value.startedAt)
+    && (value.agent === 'claudeCode' || value.agent === 'codex')
+    && isString(repository.path) && isStringOrNull(repository.name) && typeof repository.isNew === 'boolean'
 }

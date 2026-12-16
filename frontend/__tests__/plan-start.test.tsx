@@ -44,7 +44,7 @@ describe('starting a plan from the Plan tab (PIX-01)', () => {
 
     expect(within(form).getByRole('textbox', { name: 'Your idea' })).toBeDefined()
     expect(within(form).getByRole('radio', { name: 'Existing folder' })).toHaveProperty('checked', true)
-    expect(within(form).getByRole('radio', { name: 'New repository' })).toHaveProperty('checked', false)
+    expect(within(form).getByRole('radio', { name: 'New project' })).toHaveProperty('checked', false)
     expect(within(form).getByRole('radio', { name: 'Claude Code' })).toHaveProperty('checked', true)
     // The Codex planner comes later (PRD D-02), so it is shown but cannot be chosen yet.
     expect(within(form).getByRole('radio', { name: /Codex/ })).toHaveProperty('disabled', true)
@@ -73,15 +73,22 @@ describe('starting a plan from the Plan tab (PIX-01)', () => {
     expect(lists(fetchMock).length).toBeGreaterThanOrEqual(2)
   })
 
-  test('a new repository is named owner/name and created in a folder Simon chooses, shown before Start', async () => {
+  // #197, B1 (Simon): a new project is a folder; naming its GitHub repository is optional and empty by default.
+  test.each([
+    ['without a GitHub repository', '', null],
+    ['with its GitHub repository named', 'simonholmes001/plant-care', 'simonholmes001/plant-care'],
+    ['with a GitHub repository whose name starts with a dot', 'acme/.github', 'acme/.github'],
+  ])('a new project is a folder created where Simon chooses, shown before Start, %s', async (_, github, name) => {
     const fetchMock = serve()
     const form = await openForm()
 
     type(within(form).getByRole('textbox', { name: 'Your idea' }), 'A plant care app.')
-    fireEvent.click(within(form).getByRole('radio', { name: 'New repository' }))
+    fireEvent.click(within(form).getByRole('radio', { name: 'New project' }))
     expect(within(form).queryByRole('textbox', { name: 'Folder' })).toBeNull()
     type(within(form).getByRole('textbox', { name: 'Create it in' }), '/Users/simon/Projects/')
-    type(within(form).getByRole('textbox', { name: 'Repository name' }), 'simonholmes001/plant-care')
+    type(within(form).getByRole('textbox', { name: 'Folder name' }), 'plant-care')
+    expect(within(form).getByRole('textbox', { name: 'GitHub repository (optional)' })).toHaveProperty('value', '')
+    type(within(form).getByRole('textbox', { name: 'GitHub repository (optional)' }), github)
     // The folder to be made is shown before anything is created (#170).
     expect(within(form).getByText('/Users/simon/Projects/plant-care').closest('p')?.textContent)
       .toBe('Switchboard creates /Users/simon/Projects/plant-care and starts the planner there.')
@@ -89,10 +96,10 @@ describe('starting a plan from the Plan tab (PIX-01)', () => {
 
     await waitFor(() => expect(posts(fetchMock)).toHaveLength(1))
     expect(JSON.parse(posts(fetchMock)[0][1]?.body as string).repository)
-      .toEqual({ path: '/Users/simon/Projects/plant-care', name: 'simonholmes001/plant-care', isNew: true })
+      .toEqual({ path: '/Users/simon/Projects/plant-care', name, isNew: true })
   })
 
-  test('the folder a new repository is created in completes with Tab, like the existing folder', async () => {
+  test('the folder a new project is created in completes with Tab, like the existing folder', async () => {
     const fetchMock = serve()
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url.startsWith('/api/folders?')) return answer(200, { folders: ['/Users/simon/Projects'] })
@@ -100,7 +107,7 @@ describe('starting a plan from the Plan tab (PIX-01)', () => {
       return (init?.method ?? 'GET') === 'POST' ? answer(201, existing) : answer(200, { plans: [existing] })
     })
     const form = await openForm()
-    fireEvent.click(within(form).getByRole('radio', { name: 'New repository' }))
+    fireEvent.click(within(form).getByRole('radio', { name: 'New project' }))
     const parent = within(form).getByRole('textbox', { name: 'Create it in' })
     type(parent, '/Users/simon/Proj')
     parent.focus()
@@ -143,20 +150,28 @@ describe('starting a plan from the Plan tab (PIX-01)', () => {
   test.each([
     ['no folder', 'Folder', '', 'Type the full path of the folder, starting with /.'],
     ['a relative folder', 'Folder', 'Projects/Voxa', 'Type the full path of the folder, starting with /.'],
-    ['a new repository without its owner', 'Repository name', 'plant-care', 'Name the new repository as owner/name.'],
-    ['a new repository named as a dot folder', 'Repository name', 'acme/..', 'Name the new repository as owner/name.'],
-    ['a new repository whose folder would be past 1,024 characters', 'Create it in', '/' + 'p'.repeat(1020), 'Choose a folder with a shorter path: at most 1,024 characters.'],
-    ['a new repository with no folder to create it in', 'Create it in', '', 'Type the full path of the folder to create it in, starting with /.'],
-    ['a new repository in a relative folder', 'Create it in', 'Projects', 'Type the full path of the folder to create it in, starting with /.'],
+    // #197 rules: the form refuses what Switchboard refuses, in the same words where it has them.
+    ['a new project with no folder name', 'Folder name', '', "Name the new project's folder, without /."],
+    ['a folder name that is a path', 'Folder name', 'games/two', "Name the new project's folder, without /."],
+    ['a folder name that is a dot folder', 'Folder name', '..', "Name the new project's folder, without /."],
+    ['a folder name starting with -', 'Folder name', '-rf', 'Choose a folder name that does not start with -.'],
+    ['a folder name past 255 bytes', 'Folder name', 'é'.repeat(128), 'Choose a shorter folder name: at most 255 bytes.'],
+    ['a GitHub repository without its owner', 'GitHub repository (optional)', 'plant-care', "Name the GitHub repository as owner/name, for example tinyrobotcompany/plant-care, or leave it empty."],
+    ['a GitHub repository named as a dot folder', 'GitHub repository (optional)', 'acme/..', "Name the GitHub repository as owner/name, for example tinyrobotcompany/plant-care, or leave it empty."],
+    ['a GitHub owner starting with -', 'GitHub repository (optional)', '-R/plant-care', "Name the GitHub repository as owner/name, for example tinyrobotcompany/plant-care, or leave it empty."],
+    ['a GitHub name starting with -', 'GitHub repository (optional)', 'acme/--help', "Name the GitHub repository as owner/name, for example tinyrobotcompany/plant-care, or leave it empty."],
+    ['a new project whose folder would be past 1,024 characters', 'Create it in', '/' + 'p'.repeat(1020), 'Choose a folder with a shorter path: at most 1,024 characters.'],
+    ['a new project with no folder to create it in', 'Create it in', '', 'Type the full path of the folder to create it in, starting with /.'],
+    ['a new project in a relative folder', 'Create it in', 'Projects', 'Type the full path of the folder to create it in, starting with /.'],
   ])('%s is refused before anything is posted', async (_, field, value, message) => {
     const fetchMock = serve()
     const form = await openForm()
 
     type(within(form).getByRole('textbox', { name: 'Your idea' }), 'A plant care app.')
     if (field !== 'Folder') {
-      fireEvent.click(within(form).getByRole('radio', { name: 'New repository' }))
+      fireEvent.click(within(form).getByRole('radio', { name: 'New project' }))
       type(within(form).getByRole('textbox', { name: 'Create it in' }), '/Users/simon/Projects')
-      type(within(form).getByRole('textbox', { name: 'Repository name' }), 'simonholmes001/plant-care')
+      type(within(form).getByRole('textbox', { name: 'Folder name' }), 'plant-care')
     }
     type(within(form).getByRole('textbox', { name: field }), value)
     fireEvent.click(within(form).getByRole('button', { name: 'Start' }))
