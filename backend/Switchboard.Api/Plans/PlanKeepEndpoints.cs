@@ -11,7 +11,7 @@ namespace Switchboard.Api.Plans;
 /// Archive, restore and delete a plan from the Plan tab (Simon, 2026-12-16; rules K1–K4). Only the plan's own folder in
 /// Switchboard's state is moved or removed: <c>&lt;state&gt;/plans/&lt;id&gt;</c> or its archived copy in
 /// <c>&lt;state&gt;/archive/plans/&lt;id&gt;</c>. Never the project folder, and never anything a link points to. Its
-/// planner is ended first when the plan is deleted, so nothing keeps writing to a plan that is gone; archiving leaves it running (R19).
+/// planner is ended first (after Simon confirms in the Plan tab), so nothing keeps writing to a plan that is gone (R26).
 /// </summary>
 public static class PlanKeepEndpoints
 {
@@ -22,7 +22,6 @@ public static class PlanKeepEndpoints
     {
         app.MapPost("/api/plans/{id}/archive", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
             ChangeAsync(id, Listed(options), terminals, folder => Move(folder, Archive(options, id), "Switchboard could not archive the plan. Try again."),
-                stopPlanner: false, // R19: the planner keeps running; only Delete ends it, after Simon confirms.
                 check: () => ArchiveIsOwn(options.Value.StateDirectory)
                     ? Taken(Archive(options, id), "Switchboard could not archive the plan. Try again.")
                     : Error(StatusCodes.Status409Conflict, "Switchboard could not archive the plan: its archive folder is not its own.")));
@@ -45,13 +44,20 @@ public static class PlanKeepEndpoints
         }
 
         var archived = new List<(string Id, string Idea)>();
-        foreach (var folder in Directory.EnumerateDirectories(archive))
+        try
         {
-            var id = Path.GetFileName(folder);
-            if (PlanId.IsValid(id) && new DirectoryInfo(folder).LinkTarget is null && IdeaOf(folder) is { } idea)
+            foreach (var folder in Directory.EnumerateDirectories(archive))
             {
-                archived.Add((id, SecretMask.Hide(idea)!));
+                var id = Path.GetFileName(folder);
+                if (PlanId.IsValid(id) && new DirectoryInfo(folder).LinkTarget is null && IdeaOf(folder) is { } idea)
+                {
+                    archived.Add((id, SecretMask.Hide(idea)!));
+                }
             }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return []; // Never fails the plan list (R25).
         }
 
         return [.. archived.OrderBy(a => a.Id, StringComparer.Ordinal).Select(a => new { id = a.Id, idea = a.Idea })];

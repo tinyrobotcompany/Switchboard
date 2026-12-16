@@ -130,7 +130,7 @@ public sealed class PlanReplyTests : IDisposable
         using var response = await SendAsync(7, Answer("Q-07", "x"), Answer("Q-08", "y"), Answer("Q-09", "z"));
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Equal("Q-08 is already answered", await ErrorOf(response));
+        Assert.Equal("Q-08 is already sent: the planner has not read it yet.", await ErrorOf(response)); // R23, checked before writing.
         Assert.Equal(["Q-08-r7.json"], Directory.EnumerateFileSystemEntries(Replies).Select(Path.GetFileName));
         Assert.Equal("{\"earlier\":true}", File.ReadAllText(earlier));
         Assert.Empty(terminals.Lines);
@@ -331,18 +331,38 @@ public sealed class PlanReplyTests : IDisposable
     // Rules R13 and R14, added after the second review (rules-173-171.md).
 
     [Fact]
-    public async Task The_plan_list_names_the_answers_saved_for_the_current_revision_so_they_are_never_offered_again() // R13
+    public async Task Answers_are_sent_until_the_planner_has_read_them_whatever_the_revision_and_never_sent_twice() // R23
     {
-        Directory.CreateDirectory(Replies);
-        File.WriteAllText(Path.Combine(Replies, "Q-10-r6.json"), "{}"); // An older revision's: read already.
+        Directory.CreateDirectory(Path.Combine(Replies, "done"));
+        File.WriteAllText(Path.Combine(Replies, "done", "Q-10-r6.json"), "{}"); // Read already.
         using var response = await SendAsync(7, Answer("Q-07", "x"), Reply("later", "Q-08", null));
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-
         Assert.Equal(["Q-07", "Q-08"], await SentAsync());
+
         var plan = state.ReadPlan(id);
-        plan["revision"] = 8; // The planner read them.
+        plan["revision"] = 8; // The planner saved its progress without reading them.
         state.WritePlan(id, plan);
-        await Eventually(() => SentAsync().Result.Count == 0);
+        await Eventually(() => RevisionAsync().Result == 8);
+        Assert.Equal(["Q-07", "Q-08"], await SentAsync());
+        using var again = await SendAsync(8, Answer("Q-07", "y"));
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Equal("Q-07 is already sent: the planner has not read it yet.", await ErrorOf(again));
+
+        foreach (var file in Directory.EnumerateFiles(Replies))
+        {
+            File.Move(file, Path.Combine(Replies, "done", Path.GetFileName(file))); // The planner read them.
+        }
+
+        Assert.Empty(await SentAsync());
+    }
+
+    private async Task<int> RevisionAsync()
+    {
+        using var client = app.CreateLocalClient();
+        var secret = await app.SignInAsync(client);
+        using var response = await client.SendAsync(SwitchboardFactory.WithCookie(new HttpRequestMessage(HttpMethod.Get, "/api/plans"), secret));
+        var entry = JsonNode.Parse(await response.Content.ReadAsStringAsync())!["plans"]!.AsArray().Single(p => (string)p!["plan"]!["id"]! == id)!;
+        return (int)entry["plan"]!["revision"]!;
     }
 
     [Fact]

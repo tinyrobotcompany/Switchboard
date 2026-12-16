@@ -19,38 +19,36 @@ internal sealed record PlanView(
     public static PlanView Of(PlanEntry entry) => new(entry.Plan, WorkflowView.Of(entry.Workflow), entry.Unreadable);
 
     /// <summary>
-    /// With <c>sent</c>: the questions with a reply file for the plan's current revision, saved and not yet read by the
-    /// planner, so the Plan tab never offers them again (R13). A replies folder that is a link is never read.
+    /// With <c>sent</c>: the questions with a reply file still in the replies folder, saved and not yet read (the planner
+    /// moves what it read to <c>replies/done/</c>), whatever their revision, so the Plan tab never offers them again (R23).
     /// </summary>
     public static PlanView Of(PlanEntry entry, string stateDirectory) => Of(entry) with { Sent = SentOf(entry.Plan, stateDirectory) };
 
-    private static IReadOnlyList<string> SentOf(JsonElement plan, string stateDirectory)
+    private static IReadOnlyList<string> SentOf(JsonElement plan, string stateDirectory) =>
+        plan.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String && id.GetString() is { } planId && PlanId.IsValid(planId)
+            ? [.. Unread(Path.Combine(stateDirectory, "plans", planId, "replies")).Order(StringComparer.Ordinal)]
+            : [];
+
+    /// <summary>The targets with a reply file in this replies folder that the planner has not read yet. A link is never read.</summary>
+    internal static IReadOnlySet<string> Unread(string repliesFolder)
     {
         try
         {
-            if (!plan.TryGetProperty("id", out var id) || id.GetString() is not { } planId || !PlanId.IsValid(planId)
-                || !plan.TryGetProperty("revision", out var revision) || !revision.TryGetInt64(out var current))
-            {
-                return [];
-            }
-
-            var folder = new DirectoryInfo(Path.Combine(stateDirectory, "plans", planId, "replies"));
+            var folder = new DirectoryInfo(repliesFolder);
             if (!folder.Exists || folder.LinkTarget is not null)
             {
-                return [];
+                return new HashSet<string>();
             }
 
-            return [.. folder.EnumerateFiles()
+            return folder.EnumerateFiles()
                 .Select(file => ReplyFile.Match(file.Name))
-                .Where(match => match.Success
-                    && long.TryParse(match.Groups["revision"].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var revisionOfFile)
-                    && revisionOfFile == current)
+                .Where(match => match.Success)
                 .Select(match => match.Groups["target"].Value)
-                .Order(StringComparer.Ordinal)];
+                .ToHashSet(StringComparer.Ordinal);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return [];
+            return new HashSet<string>();
         }
     }
 }

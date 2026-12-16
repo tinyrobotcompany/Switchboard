@@ -47,14 +47,14 @@ public sealed class PlanKeepTests : IDisposable
     }
 
     [Fact]
-    public async Task Archiving_moves_the_plan_out_of_the_list_leaves_its_planner_running_and_lists_it_as_archived()
+    public async Task Archiving_moves_the_plan_out_of_the_list_ends_its_planner_and_lists_it_as_archived()
     {
         using var response = await SendAsync(HttpMethod.Post, $"/api/plans/{id}/archive");
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.False(Directory.Exists(Live));
         Assert.True(File.Exists(Path.Combine(Archived, "plan.json")));
-        Assert.Empty(terminals.Stops); // R19: only Delete ends the planner, after Simon confirms.
+        Assert.Equal([Planner], terminals.Stops); // R26: nothing writes to an archived plan.
         await Eventually(async () => (await ListAsync())["plans"]!.AsArray().Count == 0);
         var list = await ListAsync();
         var archived = Assert.Single(list["archived"]!.AsArray())!;
@@ -148,6 +148,7 @@ public sealed class PlanKeepTests : IDisposable
     // Rules R6 and R10, added after the local review (rules-173-171.md).
 
     [Theory]
+    [InlineData("POST", "archive")]
     [InlineData("DELETE", "")]
     public async Task Only_the_terminal_Switchboard_started_the_plan_in_is_ended_never_one_the_plan_file_names(string method, string action) // R6
     {
@@ -230,6 +231,25 @@ public sealed class PlanKeepTests : IDisposable
         Assert.True(Directory.Exists(Live));
         Assert.True(Directory.Exists(Path.Combine(outside, linked == "archive" ? "plans/old" : "old")));
         Assert.Empty((await ListAsync())["archived"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task An_archive_folder_that_cannot_be_read_never_fails_the_plan_list() // R25
+    {
+        var archive = Path.Combine(state.Root, "archive", "plans");
+        Directory.CreateDirectory(Path.Combine(archive, "old"));
+        File.SetUnixFileMode(archive, UnixFileMode.None);
+        try
+        {
+            var list = await ListAsync();
+
+            Assert.Single(list["plans"]!.AsArray());
+            Assert.Empty(list["archived"]!.AsArray());
+        }
+        finally
+        {
+            File.SetUnixFileMode(archive, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
     }
 
     [Fact]

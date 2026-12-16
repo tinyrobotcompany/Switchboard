@@ -75,6 +75,13 @@ public static partial class PlanReplyEndpoint
                 return Error(StatusCodes.Status404NotFound, NotThere); // Never made again by the send (R7).
             }
 
+            // A reply the planner has not read yet is never sent again, whatever revision it was for (R23).
+            var unread = PlanView.Unread(Path.Combine(planFolder, "replies"));
+            if (send.Replies.FirstOrDefault(reply => unread.Contains(reply.Target)) is { } again)
+            {
+                return Error(StatusCodes.Status409Conflict, $"{again.Target} is already sent: the planner has not read it yet.");
+            }
+
             var written = Write(Path.Combine(planFolder, "replies"), id, send);
             if (written is not null)
             {
