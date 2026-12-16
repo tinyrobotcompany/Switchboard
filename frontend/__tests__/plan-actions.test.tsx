@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { TerminalRefreshMs } from '../app/_overview/SessionOverview'
 import { useEffect } from 'react'
 import Page from '../app/page'
 import { PlanTabs, type SessionsView } from '../app/_plan/PlanTabs'
@@ -20,7 +21,7 @@ const entry = (plan: unknown): PlanEntry => ({ plan: plan as PlanState, workflow
 const planner = 'swb-plan-plant-care' // The fixtures' planner terminal.
 const startingGame: StartingPlan = {
   id: 'game-two', idea: 'A game where LLM agents are part of the play.', agent: 'claudeCode', terminal: '0c9a2d1e-5b7f-4e3a-9c1d-2f4e6a8b0c1d',
-  repository: { path: '/Users/simon/Projects/game-two', name: null, isNew: true }, startedAt: '2026-12-16T10:01:15Z',
+  repository: { path: '/Users/simon/Projects/game-two', name: null, isNew: true }, startedAt: '2026-12-01T10:01:15Z',
 }
 
 /** A stand-in for the session overview: it reports the terminals it knows (null: not read yet) and what it was asked to open. */
@@ -31,12 +32,17 @@ function FakeOverview({ view, terminals }: { view: SessionsView; terminals: stri
   return <p data-hidden={String(view.hidden)}>Opening {view.opening?.terminal ?? 'nothing'}</p>
 }
 
-function serve(body: unknown) {
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => (url === '/api/plans' ? answer(200, body) : answer(404, {}))))
+/** The plans, and the terminals running (the fresh check before a planner opens, B4f). */
+function serve(body: unknown, terminals: string[] = [planner, startingGame.terminal]) {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url === '/api/plans') return answer(200, body)
+    if (url === '/api/terminals') return answer(200, terminals.map((id) => ({ id, agent: 'claudeCode', projectDirectory: '/p', startedAt: '2026-12-01T10:00:00Z' })))
+    return answer(404, {})
+  }))
 }
 
 async function showPlans(body: unknown, terminals: string[] | null = [planner, startingGame.terminal]) {
-  serve(body)
+  serve(body, terminals ?? [planner, startingGame.terminal])
   render(<PlanTabs sessions={(view) => <FakeOverview view={view} terminals={terminals} />} />)
   fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
   return screen.findByRole('list', { name: 'Plans' })
@@ -89,7 +95,7 @@ describe('a plan card says what to do, and leads to its planner (#197)', () => {
 
     fireEvent.click(within(list).getByRole('button', { name: 'Open its planner in Sessions' }))
 
-    expect(screen.getByRole('tab', { name: /^Sessions/ }).getAttribute('aria-selected')).toBe('true')
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Sessions/ }).getAttribute('aria-selected')).toBe('true'))
     expect(screen.getByText(`Opening ${planner}`).dataset.hidden).toBe('false')
   })
 
@@ -127,6 +133,59 @@ describe('a plan card says what to do, and leads to its planner (#197)', () => {
 })
 
 describe('Open its planner, on the real page (#197, B4)', () => {
+  const gameTerminal = { id: startingGame.terminal, agent: 'claudeCode', projectDirectory: '/Users/simon/Projects/game-two', startedAt: '2026-12-16T10:01:15+00:00' }
+
+  /** The real page, with the terminal list answering as `terminals` says on each read (null: the read fails). */
+  async function page(terminals: () => unknown[] | null, starting: StartingPlan[] = [startingGame]) {
+    vi.stubGlobal('EventSource', class { addEventListener() {} close() {} })
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/api/plans') return answer(200, { plans: [], starting })
+      if (url === '/api/terminals') {
+        const list = terminals()
+        return list === null ? answer(503, {}) : answer(200, list)
+      }
+      return answer(200, [])
+    }))
+    window.history.pushState(null, '', '/')
+    render(<Page />)
+    fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
+    return screen.findByRole('list', { name: 'Plans' })
+  }
+
+  test('a terminal list that could not be read says nothing about which planners ended (B4d)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let reads = 0
+    const list = await page(() => (reads++ === 0 ? [gameTerminal] : null))
+    await within(list).findByRole('button', { name: 'Open its planner in Sessions' })
+
+    await act(() => vi.advanceTimersByTimeAsync(TerminalRefreshMs))
+    expect(reads).toBeGreaterThan(1)
+
+    expect(within(list).queryByText('Its planner has ended.')).toBeNull()
+    expect(within(list).getByRole('button', { name: 'Open its planner in Sessions' })).toBeDefined()
+    vi.useRealTimers()
+  })
+
+  test('a planner started after the terminals were last read is not said to have ended (B4e)', async () => {
+    // The terminals were read just before the start; the plan's start file is newer than that read.
+    const list = await page(() => [], [{ ...startingGame, startedAt: new Date(Date.now() + 1000).toISOString() }])
+    await waitFor(() => expect(within(list).getByRole('button', { name: 'Open its planner in Sessions' })).toBeDefined())
+    expect(within(list).queryByText('Its planner has ended.')).toBeNull()
+  })
+
+  test('a planner that is gone is checked before opening: nothing opens, and its card says it ended (B4f)', async () => {
+    let live = true
+    const list = await page(() => (live ? [gameTerminal] : []))
+    const open = await within(list).findByRole('button', { name: 'Open its planner in Sessions' })
+    live = false
+
+    fireEvent.click(open)
+
+    expect(await within(list).findByText('Its planner has ended.')).toBeDefined()
+    expect(screen.queryByTestId(`terminal ${startingGame.terminal}`)).toBeNull()
+    expect(screen.getByRole('tab', { name: /^Plan/ }).getAttribute('aria-selected')).toBe('true')
+  })
+
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()

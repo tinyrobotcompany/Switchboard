@@ -20,7 +20,7 @@ import { readTerminals, type OwnedTerminal } from './terminals'
 import type { SessionSnapshot } from './types'
 import { readUpdate, type Update } from './update'
 
-const TerminalRefreshMs = 5000
+export const TerminalRefreshMs = 5000
 // The page asks the local server again every hour, so a long-open page learns of a release; GitHub is asked at most
 // once a day by the server itself.
 const UpdateRefreshMs = 60 * 60 * 1000
@@ -42,8 +42,10 @@ const statusText: Record<PageStatus, string> = {
 export interface OverviewSummary {
   needsYou: number
   recentProjects: string[]
-  /** The terminals running now, or null until they have been read once (#197: the Plan tab links to its planners). */
+  /** The terminals running now, or null when the latest read failed or none was made yet (#197: the Plan tab links to its planners). */
   terminals?: string[] | null
+  /** When that read began (ms since the epoch), or null with it: a planner started after it is not known to have ended. */
+  terminalsReadAt?: number | null
 }
 
 export default function SessionOverview({ hidden = false, onSummary, onShow, onSignedIn, planners, opening = null }: {
@@ -68,7 +70,8 @@ export default function SessionOverview({ hidden = false, onSummary, onShow, onS
   const [status, setStatus] = useState<PageStatus>('connecting')
   const [now, setNow] = useState(() => new Date())
   const [terminals, setTerminals] = useState<OwnedTerminal[]>([])
-  const [terminalsRead, setTerminalsRead] = useState(false)
+  // When the latest successful read of the terminals began, or null when the latest read failed (#197, B4d).
+  const [terminalsReadAt, setTerminalsReadAt] = useState<number | null>(null)
   // The terminals opened since the page loaded stay connected while another is shown. One terminal, or the details
   // of one session running elsewhere, is shown at a time; neither shows the overview.
   const [opened, setOpened] = useState<string[]>([])
@@ -93,10 +96,11 @@ export default function SessionOverview({ hidden = false, onSummary, onShow, onS
   const [update, setUpdate] = useState<Update | null>(null)
   const mounted = useRef(false)
   const refreshTerminals = useCallback(() => {
+    const began = Date.now()
     readTerminals().then((list) => {
       if (!mounted.current) return // A refresh that answers after the page closed changes nothing.
       setTerminals(list ?? [])
-      if (list !== null) setTerminalsRead(true)
+      setTerminalsReadAt(list === null ? null : began)
       // An agent that ended while its terminal was not on this page takes its own appearance with it (Codex review
       // of #153); a list that could not be read forgets nothing.
       if (list !== null) keepTerminalAppearances(list.map((terminal) => terminal.id))
@@ -195,7 +199,7 @@ export default function SessionOverview({ hidden = false, onSummary, onShow, onS
       sessions={[...sessions.values()]}
       status={status}
       terminals={terminals}
-      terminalsRead={terminalsRead}
+      terminalsReadAt={terminalsReadAt}
       onTerminalsChanged={refreshTerminals}
       opened={opened}
       selected={selected}
@@ -216,7 +220,7 @@ export default function SessionOverview({ hidden = false, onSummary, onShow, onS
 }
 
 export function OverviewView({
-  overview, now = new Date(), sessions = [], status, terminals = [], terminalsRead = true, onTerminalsChanged = () => {}, opened = [], selected = null, beside = null, details = null,
+  overview, now = new Date(), sessions = [], status, terminals = [], terminalsReadAt = 0, onTerminalsChanged = () => {}, opened = [], selected = null, beside = null, details = null,
   onOpen = () => {}, onBeside, onCloseBeside = () => {}, onDetails = () => {}, onStarted = onOpen, onEnded = () => {}, olderRemaining = 0, loadingOlder = false,
   onLoadOlder = () => {}, update = null, hidden = false, onSummary, onShow = () => {}, planners,
 }: {
@@ -257,8 +261,8 @@ export function OverviewView({
   onSummary?: (summary: OverviewSummary) => void
   /** Asks the tabs above to show the overview again. */
   onShow?: () => void
-  /** Whether the terminals have been read once, so an empty list means none run (#197). */
-  terminalsRead?: boolean
+  /** When the latest successful read of `terminals` began, or null when the latest read failed (#197). */
+  terminalsReadAt?: number | null
 }) {
   // Folders Simon worked in recently: those of the sessions on screen, then those of the terminals.
   const recentProjects = [...new Set([...overview.groups.map((g) => g.path), ...terminals.map((t) => t.projectDirectory)])].filter(Boolean)
@@ -277,13 +281,14 @@ export function OverviewView({
   // The tabs above count as the window title does.
   const needsYouCount = sidebar.needsYou.length
   const recentKey = recentProjects.join('\n')
-  const terminalKey = terminalsRead ? terminals.map((t) => t.id).join('\n') : null
+  const terminalKey = terminalsReadAt !== null ? terminals.map((t) => t.id).join('\n') : null
   useEffect(() => {
     onSummary?.({
       needsYou: needsYouCount, recentProjects: recentKey === '' ? [] : recentKey.split('\n'),
       terminals: terminalKey === null ? null : terminalKey === '' ? [] : terminalKey.split('\n'),
+      terminalsReadAt,
     })
-  }, [onSummary, needsYouCount, recentKey, terminalKey])
+  }, [onSummary, needsYouCount, recentKey, terminalKey, terminalsReadAt])
   const waiting = new Set(sidebar.needsYou.map((item) => item.terminalId))
   // A session Switchboard runs opens its terminal (Simon's test of 2026-12-07, point 3); any other, its details.
   const terminalOf = new Map(terminals.flatMap((t) => (t.sessionId ? [[t.sessionId, t.id] as const] : [])))

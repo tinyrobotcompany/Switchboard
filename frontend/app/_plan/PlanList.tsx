@@ -11,7 +11,7 @@ import { StartPlan } from './StartPlan'
  * The Plan tab's list of plans (PUI-01, WF-07, mockup screen 1) and the start form (PIX-01).
  * `plans` is null until the first answer; `failure` says why the latest read did not work.
  */
-export function PlanList({ plans, starting: startingPlans = [], failure, recentProjects = [], onChanged, liveTerminals = null, onOpenPlanner = () => {} }: {
+export function PlanList({ plans, starting: startingPlans = [], failure, recentProjects = [], onChanged, liveTerminals = null, liveReadAt = null, endedPlanners = new Set<string>(), uncheckedPlanner = null, onOpenPlanner = () => {} }: {
   plans: PlanEntry[] | null
   /** Plans started whose planner has not written plan.json yet (#197), shown at once as starting. */
   starting?: StartingPlan[]
@@ -22,6 +22,12 @@ export function PlanList({ plans, starting: startingPlans = [], failure, recentP
   onChanged: () => void
   /** The terminals running now, or null until Sessions has read them: a planner not among them has ended (#197). */
   liveTerminals?: string[] | null
+  /** When that list was read (ms since the epoch): a planner started after it is not known to have ended (#197, B4e). */
+  liveReadAt?: number | null
+  /** Planners found gone when Simon tried to open them (#197, B4f). */
+  endedPlanners?: ReadonlySet<string>
+  /** A planner whose terminal could not be checked when Simon tried to open it. */
+  uncheckedPlanner?: string | null
   /** Shows Sessions with this planner's terminal open (#197, B4). */
   onOpenPlanner?: (terminal: string) => void
 }) {
@@ -30,7 +36,7 @@ export function PlanList({ plans, starting: startingPlans = [], failure, recentP
   const listedIds = new Set((plans ?? []).map((entry) => entry.plan?.id))
   const fresh = startingPlans.filter((plan) => !listedIds.has(plan.id))
   const any = (plans !== null && plans.length > 0) || fresh.length > 0
-  const planner: PlannerLinks = { live: liveTerminals, open: onOpenPlanner }
+  const planner: PlannerLinks = { live: liveTerminals, readAt: liveReadAt, ended: endedPlanners, unchecked: uncheckedPlanner, open: onOpenPlanner }
   // Folders of the plans already listed, so the start form can offer them. Read outside the cards' boundary, so read
   // with care: nothing here may stop New plan or the form from showing.
   const folders = [...new Set([...(plans ?? []).flatMap((entry) => (entry.plan?.repository?.path ? [entry.plan.repository.path] : [])), ...recentProjects])]
@@ -89,6 +95,9 @@ export function PlanList({ plans, starting: startingPlans = [], failure, recentP
 /** What a card needs to lead to its planner: the terminals running (null: not read yet) and how to open one. */
 interface PlannerLinks {
   live: string[] | null
+  readAt: number | null
+  ended: ReadonlySet<string>
+  unchecked: string | null
   open: (terminal: string) => void
 }
 
@@ -117,23 +126,33 @@ function StartingCard({ plan, planner }: { plan: StartingPlan; planner: PlannerL
       <p className="m-0 text-[13px] text-muted">Its planner is reading your idea.</p>
       <div className="flex flex-col items-start gap-1 md:items-end md:text-right">
         <span className="whitespace-nowrap rounded-full bg-working/15 px-3 py-1 text-[13px] font-semibold text-working">Starting</span>
-        <PlannerLink terminal={plan.terminal} planner={planner} />
+        <PlannerLink terminal={plan.terminal} planner={planner} startedAt={plan.startedAt} />
       </div>
     </article>
   )
 }
 
 /** "Open its planner in Sessions", or that it has ended: never a link to a terminal that is gone (#197, B4). */
-function PlannerLink({ terminal, planner, primary = false }: { terminal: string | null; planner: PlannerLinks; primary?: boolean }) {
+function PlannerLink({ terminal, planner, primary = false, startedAt }: { terminal: string | null; planner: PlannerLinks; primary?: boolean; startedAt?: string }) {
   if (terminal === null) return null
-  if (planner.live !== null && !planner.live.includes(terminal)) return <span className="text-xs text-muted">Its planner has ended.</span>
+  // Not listed in a read made after it started: ended. Listed, not read yet, or started since: the link is offered,
+  // and checked again when used (B4d–B4f).
+  const startedSinceRead = startedAt !== undefined && planner.readAt !== null && Date.parse(startedAt) >= planner.readAt - StartGraceMs
+  const gone = planner.ended.has(terminal) || (planner.live !== null && !planner.live.includes(terminal) && !startedSinceRead)
+  if (gone) return <span className="text-xs text-muted">Its planner has ended.</span>
   return (
+    <>
     <button type="button" onClick={() => planner.open(terminal)}
       className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] ${primary ? 'bg-accent font-semibold text-bg' : 'border border-line text-text'}`}>
       Open its planner in Sessions
     </button>
+    {planner.unchecked === terminal && <span role="status" className="text-xs text-attn">Could not check its planner. Try again.</span>}
+    </>
   )
 }
+
+/** start.json is written just before its planner's terminal starts: a read this soon before it may not list it yet. */
+const StartGraceMs = 30_000
 
 function failureText(failure: ReadFailure): string {
   if (failure.kind === 'notSignedIn') return 'Switchboard could not sign this page in: the Sessions tab says why.'

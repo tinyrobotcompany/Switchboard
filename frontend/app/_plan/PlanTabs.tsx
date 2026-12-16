@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { OverviewSummary } from '../_overview/SessionOverview'
+import { readTerminals } from '../_overview/terminals'
 import { readPlans, type PlanEntry, type ReadFailure, type StartingPlan } from './api'
 import { PlanList } from './PlanList'
 import { countNeedingYou, needsYouText } from './progress'
@@ -39,8 +40,21 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
   const [signIn, setSignIn] = useState<'pending' | 'signed-in' | 'failed'>('pending')
   const { plans, starting, failure: readFailure, refresh } = usePlans(signIn === 'signed-in')
   const [opening, setOpening] = useState<{ terminal: string; seq: number } | null>(null)
-  // "Open its planner in Sessions" (#197, B4): Sessions shows, with that planner's terminal selected.
-  const openPlanner = useCallback((terminal: string) => {
+  const [ended, setEnded] = useState<ReadonlySet<string>>(new Set())
+  const [unchecked, setUnchecked] = useState<string | null>(null)
+  // "Open its planner in Sessions" (#197, B4f): checked against a fresh terminal list first. Sessions shows with that
+  // planner's terminal selected only if it is listed; one not listed has ended, and nothing opens.
+  const openPlanner = useCallback(async (terminal: string) => {
+    const list = await readTerminals()
+    if (list === null) {
+      setUnchecked(terminal)
+      return
+    }
+    setUnchecked(null)
+    if (!list.some((t) => t.id === terminal)) {
+      setEnded((current) => new Set([...current, terminal]))
+      return
+    }
     setOpening((current) => ({ terminal, seq: (current?.seq ?? 0) + 1 }))
     setTab('sessions')
   }, [])
@@ -76,7 +90,8 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
       {/* Kept mounted too, so a half-typed start form survives a look at Sessions. */}
       <div role="tabpanel" id="tabpanel-plan" aria-labelledby="tab-plan" hidden={tab !== 'plan'} className="relative min-h-0 flex-1 overflow-y-auto">
         <PlanList plans={plans} starting={starting} failure={failure} recentProjects={summary.recentProjects} onChanged={refresh}
-          liveTerminals={summary.terminals ?? null} onOpenPlanner={openPlanner} />
+          liveTerminals={summary.terminals ?? null} liveReadAt={summary.terminalsReadAt ?? null} endedPlanners={ended}
+          uncheckedPlanner={unchecked} onOpenPlanner={openPlanner} />
       </div>
     </div>
   )
