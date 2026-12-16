@@ -286,6 +286,7 @@ public sealed class PlanStartTests : IDisposable
     [InlineData("its start.json is not JSON")]
     [InlineData("its start.json is a link")]
     [InlineData("its folder is a link")]
+    [InlineData("its start.json is over 32 KiB")]
     public async Task A_start_that_is_failed_or_not_Switchboard_s_own_is_not_listed_and_the_list_still_answers(string because)
     {
         // B2 boundary: only a fresh, readable start.json of Switchboard's own is a plan starting; anything else is
@@ -301,6 +302,11 @@ public sealed class PlanStartTests : IDisposable
         {
             case var stale when stale.Contains("old", StringComparison.Ordinal):
                 File.SetLastWriteTimeUtc(start, DateTime.UtcNow.AddMinutes(-11));
+                break;
+            case var large when large.Contains("KiB", StringComparison.Ordinal):
+                var grown = JsonNode.Parse(File.ReadAllText(start))!;
+                grown["idea"] = new string('a', 32 * 1024);
+                File.WriteAllText(start, grown.ToJsonString());
                 break;
             case var broken when broken.Contains("JSON", StringComparison.Ordinal):
                 File.WriteAllText(start, "{ not json");
