@@ -24,9 +24,9 @@ public static class NewFolder
             Directory.Move(staged, path);
             return true;
         }
-        catch (IOException)
+        catch (IOException) when (File.Exists(path) || Directory.Exists(path) || new FileInfo(path).LinkTarget is not null)
         {
-            return false; // Something arrived there first.
+            return false; // Something arrived there first. Any other failure is reported as itself.
         }
         finally
         {

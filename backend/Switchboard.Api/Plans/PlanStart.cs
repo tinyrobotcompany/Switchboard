@@ -26,6 +26,7 @@ public static partial class PlanStart
     private const int MaxBodyBytes = 32 * 1024; // An idea of 4,000 characters of up to 4 bytes each, and the rest.
     private const int NameMaxLength = 200; // plan-state.schema.json, repository.name.maxLength
     private const int PathMaxLength = 1024; // plan-state.schema.json, repository.path.maxLength
+    private const int FolderNameMaxBytes = 255; // NAME_MAX on macOS and Linux: one folder name, in bytes.
     private const string TooLong = "Choose a folder with a shorter path: at most 1,024 characters.";
     private const int StartColumns = 120;
     private const int StartRows = 40;
@@ -202,6 +203,11 @@ public static partial class PlanStart
         if (parent is not null && Path.Combine(parent, leaf).Length > PathMaxLength)
         {
             return (null, Error(StatusCodes.Status400BadRequest, TooLong));
+        }
+
+        if (Encoding.UTF8.GetByteCount(leaf) > FolderNameMaxBytes)
+        {
+            return (null, Error(StatusCodes.Status400BadRequest, "Choose a shorter folder name: at most 255 bytes."));
         }
 
         return parent is null
