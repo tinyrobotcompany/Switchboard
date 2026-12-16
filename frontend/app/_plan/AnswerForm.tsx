@@ -12,14 +12,14 @@ const primary = 'rounded-lg bg-accent px-4 py-2 text-[14px] font-semibold text-b
  * Simon answers the planner's questions here, one at a time, never in its terminal (#173, #171, Simon 2026-12-16).
  * The answers are kept as a draft on this computer until he sends them all at once; the planner then reads them.
  */
-export function AnswerForm({ plan, onClose, onSent }: { plan: PlanState; onClose: () => void; onSent: () => void }) {
+export function AnswerForm({ plan, sent = [], onClose, onSent }: { plan: PlanState; sent?: string[]; onClose: () => void; onSent: () => void }) {
   return plan.waitingFor?.kind === 'followUpsDone'
     ? <FollowUpsDone plan={plan} onClose={onClose} onSent={onSent} />
-    : <Questions plan={plan} onClose={onClose} onSent={onSent} />
+    : <Questions plan={plan} sent={sent} onClose={onClose} onSent={onSent} />
 }
 
-function Questions({ plan, onClose, onSent }: { plan: PlanState; onClose: () => void; onSent: () => void }) {
-  const questions = questionsToAnswer(plan)
+function Questions({ plan, sent, onClose, onSent }: { plan: PlanState; sent: string[]; onClose: () => void; onSent: () => void }) {
+  const questions = questionsToAnswer(plan, sent)
   const [draft, setDraft] = useState<Draft>(() => loadDraft(plan.id, questions))
   // The question shown, by id: one answered meanwhile leaves, and the form stays on the question Simon was on.
   const [shownId, setShownId] = useState<string | null>(null)

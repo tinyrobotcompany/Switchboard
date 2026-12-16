@@ -14,12 +14,12 @@ export type Draft = Record<string, DraftAnswer>
  * The questions the plan waits for answers to: those of its waiting step still open or left for later. plan.json is
  * written by an agent, so a question without a text id and text is left out, and so is any option that is not text (R11).
  */
-export function questionsToAnswer(plan: PlanState): PlanQuestion[] {
+export function questionsToAnswer(plan: PlanState, sent: readonly string[] = []): PlanQuestion[] {
   const waiting = plan.waitingFor
   if (waiting?.kind !== 'answers') return []
   return plan.questions
     .filter((q) => q.step === waiting.step && (q.status === 'open' || q.status === 'later'))
-    .filter((q) => typeof q.id === 'string' && typeof q.text === 'string')
+    .filter((q) => typeof q.id === 'string' && typeof q.text === 'string' && !sent.includes(q.id)) // Saved already: never again (R13).
     .map((q) => ({ ...q, options: Array.isArray(q.options) ? q.options.filter((o): o is string => typeof o === 'string') : [] }))
 }
 

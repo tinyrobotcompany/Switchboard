@@ -245,6 +245,43 @@ describe('a question of unexpected shape never breaks the Plan tab (R11, local r
   })
 })
 
+describe('answers saved but not read yet are never offered again (R13, second review 2026-12-16)', () => {
+  beforeEach(() => localStorage.clear())
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    localStorage.clear()
+  })
+
+  test('the form leaves out what was sent, and the card says it waits for the planner', async () => {
+    serve(() => ({ plans: [{ ...entry(plan()), sent: ['Q-07'] }], starting: [] }))
+    render(<PlanTabs sessions={(view) => <Overview view={view} />} />)
+    fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
+    const list = await screen.findByRole('list', { name: 'Plans' })
+    expect(within(list).getByText('1 answer sent, waiting for the planner')).toBeDefined()
+
+    fireEvent.click(within(list).getByRole('button', { name: 'Answer questions' }))
+    const form = await screen.findByRole('form', { name: 'Answer the planner\'s questions' })
+
+    expect(within(form).getByText('Question 1 of 3')).toBeDefined()
+    expect(within(form).queryByText(plan().questions[6].text)).toBeNull()
+  })
+
+  test.each([
+    ['every question', { waitingFor: null }, ['Q-07', 'Q-08', 'Q-09', 'Q-10'], '4 answers sent, waiting for the planner', 'Answer questions'],
+    ['the end of the follow-ups', { waitingFor: { kind: 'followUpsDone', step: 'S4', approval: null, outputs: [] } }, ['S4'], 'Sent, waiting for the planner', 'Say if they are done'],
+  ])('with %s sent, nothing is offered again until the planner reads it', async (_, patch, sent, says, action) => {
+    const state = { ...plan(), ...(patch.waitingFor === null ? {} : patch) } as PlanState
+    serve(() => ({ plans: [{ ...entry(state), sent }], starting: [] }))
+    render(<PlanTabs sessions={(view) => <Overview view={view} />} />)
+    fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
+    const list = await screen.findByRole('list', { name: 'Plans' })
+
+    expect(within(list).getByText(says)).toBeDefined()
+    expect(within(list).queryByRole('button', { name: action })).toBeNull()
+  })
+})
+
 describe('keeping or deleting old plans (K1–K4)', () => {
   afterEach(() => {
     cleanup()

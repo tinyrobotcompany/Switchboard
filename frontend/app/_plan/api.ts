@@ -52,6 +52,8 @@ export interface PlanEntry {
   plan: PlanState
   workflow: WorkflowSummary | null
   unreadable?: boolean
+  /** Questions (or S4) with answers saved for the current revision, not read by the planner yet (R13). */
+  sent?: string[]
 }
 
 /**
@@ -184,7 +186,7 @@ const listOf = (value: unknown, fields: string[]) =>
  */
 function isPlanEntry(value: unknown): value is PlanEntry {
   if (!isObject(value) || !isObject(value.plan)) return false
-  const { plan, workflow, unreadable } = value
+  const { plan, workflow, unreadable, sent } = value
   const repository = plan.repository
   const waiting = plan.waitingFor
   const repositoryOk = isObject(repository) && isStringOrNull(repository.name) && isStringOrNull(repository.path) && typeof repository.isNew === 'boolean'
@@ -200,6 +202,7 @@ function isPlanEntry(value: unknown): value is PlanEntry {
     && listOf(plan.questions, ['step', 'status']) && (plan.questions as { status: string }[]).every((q) => QuestionStatuses.includes(q.status))
     && waitingOk && workflowOk
     && (unreadable === undefined || typeof unreadable === 'boolean')
+    && (sent === undefined || (Array.isArray(sent) && sent.every(isString)))
 }
 
 /** Whether a starting plan has every field the Plan tab reads, of the type it reads it as. */

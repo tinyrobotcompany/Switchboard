@@ -37,7 +37,8 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
   const [starting, setStarting] = useState(false)
   // The plan whose questions Simon is answering here (#173), shown in place of the list.
   const [answering, setAnswering] = useState<string | null>(null)
-  const answeringPlan = (plans ?? []).find((entry) => entry.plan?.id === answering)?.plan ?? null
+  const answeringEntry = (plans ?? []).find((entry) => entry.plan?.id === answering) ?? null
+  const answeringPlan = answeringEntry?.plan ?? null
   // A plan whose state has been read is shown from it, never twice.
   const listedIds = new Set((plans ?? []).map((entry) => entry.plan?.id))
   const fresh = startingPlans.filter((plan) => !listedIds.has(plan.id))
@@ -91,8 +92,8 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
       {/* Only the cards: the header, New plan, the failure banner and a half-typed form survive what a card cannot render. */}
       {answering !== null && answeringPlan && (
         // Inside the boundary too: a plan of unexpected shape breaks only the form, never the tab (R11).
-        <PlanBoundary resetKey={answeringPlan}>
-          <AnswerForm plan={answeringPlan} onClose={() => setAnswering(null)} onSent={onChanged} />
+        <PlanBoundary resetKey={answeringPlan} onBack={() => setAnswering(null)}>
+          <AnswerForm plan={answeringPlan} sent={answeringEntry?.sent ?? []} onClose={() => setAnswering(null)} onSent={onChanged} />
         </PlanBoundary>
       )}
 
@@ -239,9 +240,9 @@ function PlanBadge({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks
       <div className="flex flex-col items-start gap-1 md:items-end md:text-right">
         <span className="whitespace-nowrap rounded-full bg-attn-tint px-3 py-1 text-[13px] font-semibold text-attn">{state.label}</span>
         {state.detail && <span className="text-xs text-muted">{state.detail}</span>}
-        <span className="text-xs text-text">{state.where}</span>
+        <span className="text-xs text-text">{plan.sent ? plan.sent.text : state.where}</span>
         {state.here
-          ? (
+          ? plan.offered && (
             <button type="button" onClick={() => planner.answer(plan.id)} className="whitespace-nowrap rounded-lg bg-accent px-3 py-1.5 text-[13px] font-semibold text-bg">
               {state.label === 'Answer questions' ? 'Answer questions' : 'Say if they are done'}
             </button>

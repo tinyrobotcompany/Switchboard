@@ -1,3 +1,4 @@
+import { questionsToAnswer } from './answers'
 import type { PlanEntry, StepStatus } from './api'
 
 // Where a plan stands, as the plan list shows it (PUI-01, PUI-02, WF-07).
@@ -34,12 +35,15 @@ export interface PlanSummary {
   nextApproval: { id: string; what: string } | null
   /** The terminal its planner runs in, or null when none is recorded (#197: the card leads there). */
   planner: string | null
+  /** What Simon sent and the planner has not read yet, said on the card; and whether anything is left to answer here (R13). */
+  sent: { count: number; text: string } | null
+  offered: boolean
 }
 
 /** S11 and S12 are the Build view's steps (PRD §5.1, PUI-03). */
 const BuildSteps = new Set(['S11', 'S12'])
 
-export function summarise({ plan, workflow, unreadable = false }: PlanEntry): PlanSummary {
+export function summarise({ plan, workflow, unreadable = false, sent = [] }: PlanEntry): PlanSummary {
   // An approval closes its step, so the next one is the first whose step is not finished. The history cannot say:
   // it may hold only the latest entries.
   const finished = new Set(plan.steps.filter((s) => s.status === 'done' || s.status === 'notApplicable').map((s) => s.id))
@@ -59,6 +63,7 @@ export function summarise({ plan, workflow, unreadable = false }: PlanEntry): Pl
     unreadable,
     nextApproval: next ? { id: next.id, what: next.what } : null,
     planner: plan.planner?.terminal ?? null,
+    ...sentOf(plan, sent),
     steps,
     current,
     // A plan whose file cannot be read takes no reply, so it does not wait for Simon whatever its last state said.
@@ -122,4 +127,16 @@ export function stepTitle(step: StepMark): string {
 /** "1 needs you", "2 need you". */
 export function needsYouText(count: number): string {
   return `${count} ${count === 1 ? 'needs' : 'need'} you`
+}
+
+function sentOf(plan: PlanEntry['plan'], sent: string[]): Pick<PlanSummary, 'sent' | 'offered'> {
+  const waiting = plan.waitingFor
+  if (waiting?.kind === 'followUpsDone') {
+    return sent.includes(waiting.step) ? { sent: { count: 1, text: 'Sent, waiting for the planner' }, offered: false } : { sent: null, offered: true }
+  }
+  const answers = sent.filter((id) => plan.questions.some((q) => q.id === id)).length
+  return {
+    sent: answers === 0 ? null : { count: answers, text: `${answers} ${answers === 1 ? 'answer' : 'answers'} sent, waiting for the planner` },
+    offered: questionsToAnswer(plan, sent).length > 0,
+  }
 }
