@@ -17,6 +17,28 @@ public abstract record PlanRead
     public sealed record Missing : PlanRead;
 }
 
+/// <summary>What reading one of a plan's outputs gave (APB1 to APB4).</summary>
+public abstract record OutputRead
+{
+    /// <summary>A sound stack review, with its secrets hidden but its fixed values as written, and the output that holds it.</summary>
+    public sealed record Good(JsonElement Output, JsonElement Review) : OutputRead;
+
+    /// <summary>The plan is not there or was refused (a missing review breaks the plan's own rules).</summary>
+    public sealed record PlanNotThere : OutputRead;
+
+    /// <summary>The plan holds no output with that id.</summary>
+    public sealed record NotThere : OutputRead;
+
+    /// <summary>The output is not a stack review.</summary>
+    public sealed record OtherKind : OutputRead;
+
+    /// <summary>The file is a link, a folder, too large or not valid JSON. The reason is for the log, never shown.</summary>
+    public sealed record Unreadable(string Reason) : OutputRead;
+
+    /// <summary>The schema or the rules refuse the review: the first problem, shown as it is.</summary>
+    public sealed record Refused(string Problem) : OutputRead;
+}
+
 /// <summary>
 /// Reads plans from <c>&lt;state&gt;/plans/</c> as untrusted files (PSEC-05, ADR-0011): only
 /// <c>plans/&lt;id&gt;/plan.json</c> with a valid <see cref="PlanId"/>, never through a symbolic link, within its size
@@ -29,7 +51,17 @@ public sealed class PlanFolder(string stateDirectory)
     public const long PlanFileLimit = 1024 * 1024;
     public const long WorkflowFileLimit = 256 * 1024;
 
+    public const long OutputFileLimit = 1024 * 1024; // LIMITS.outputFile in .github/scripts/plan-contracts.mjs
+
     private static readonly JsonSchemaLite PlanSchema = LoadSchema("plan-state.schema.json");
+    private static readonly JsonSchemaLite StackReviewSchema = LoadSchema("stack-review.schema.json");
+
+    /// <summary>The values stack-review.schema.json fixes to a pattern or a list: shown as written, never masked (APB4).</summary>
+    private static readonly HashSet<string> StackReviewFixed =
+    [
+        "/planId", "/standard/readAt", "/standard/sha256", "/layers/*/id", "/layers/*/proposal", "/layers/*/basedOn/*",
+        "/facts/*/layer", "/facts/*/checkedAt", "/standardChanges/*/layer",
+    ];
     private static readonly JsonDocumentOptions Strict = new() { MaxDepth = 64 };
 
     private string Plans { get; } = Path.Combine(stateDirectory, "plans");
@@ -168,6 +200,74 @@ public sealed class PlanFolder(string stateDirectory)
         {
             // Whatever a hostile file makes the checks throw, the plan is refused and the reader's caller goes on.
             return new PlanRead.Refused("could not be checked");
+        }
+    }
+
+    /// <summary>
+    /// Reads a plan's stack review (APB1 to APB4): the plan as it stands now, the output it names, and that output's own
+    /// file in the plan's folder, never a name from the request. Opened once and read only through that handle, refused
+    /// when the path is a link or not a plain file, and read no further than its limit plus one byte. Then checked by
+    /// its schema and, only if the schema accepts it, by the stack review rules. Nothing is written.
+    /// </summary>
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public OutputRead ReadOutput(string id, string outputId)
+    {
+        if (Read(id) is not PlanRead.Good good)
+        {
+            return new OutputRead.PlanNotThere();
+        }
+
+        var output = good.Plan.GetProperty("outputs").EnumerateArray().FirstOrDefault(o => o.GetProperty("id").GetString() == outputId);
+        if (output.ValueKind == JsonValueKind.Undefined)
+        {
+            return new OutputRead.NotThere();
+        }
+
+        if (output.GetProperty("kind").GetString() != "stackReview")
+        {
+            return new OutputRead.OtherKind();
+        }
+
+        // Opened natively, never through a link and never waiting on a pipe; read only through that handle (APB2, APB19).
+        var opened = NoFollowFile.Read(Path.Combine(Plans, id, output.GetProperty("file").GetString()!), OutputFileLimit);
+        switch (opened.Outcome)
+        {
+            case NoFollowFile.Outcome.Missing:
+                return new OutputRead.PlanNotThere(); // Gone since the plan was read: the plan breaks its own rules now.
+            case NoFollowFile.Outcome.NotPlain:
+                return new OutputRead.Unreadable("not a plain file");
+            case NoFollowFile.Outcome.TooLarge:
+                return new OutputRead.Unreadable("too large");
+            case NoFollowFile.Outcome.Failed:
+                return new OutputRead.Unreadable("could not be read");
+        }
+
+        var bytes = opened.Bytes!;
+        try
+        {
+            using var document = JsonDocument.Parse(bytes, Strict);
+            ValidateStrings(document.RootElement);
+            var review = document.RootElement;
+            if (StackReviewSchema.Problems(review).FirstOrDefault() is { } shape)
+            {
+                return new OutputRead.Refused(SecretMask.Hide(shape) ?? ""); // A message can quote a name from the file (APB4).
+            }
+
+            if (StackReviewRules.Problems(review, good.Plan, output).FirstOrDefault() is { } rule)
+            {
+                return new OutputRead.Refused(SecretMask.Hide(rule) ?? "");
+            }
+
+            return new OutputRead.Good(output.Clone(), PlanText.Masked(review, StackReviewFixed));
+        }
+        catch (Exception exception) when (exception is JsonException)
+        {
+            return new OutputRead.Unreadable("not valid JSON");
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Whatever a hostile file makes the checks throw, the review is refused, as plan reads are (Read).
+            return new OutputRead.Unreadable("could not be checked");
         }
     }
 

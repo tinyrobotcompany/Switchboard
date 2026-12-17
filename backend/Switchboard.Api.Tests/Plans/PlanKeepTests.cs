@@ -466,6 +466,35 @@ public sealed class PlanKeepTests : IDisposable
         finally { File.SetUnixFileMode(parent, permissions); }
     }
 
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_record_deletion_failure_keeps_the_plan_available_for_retry(bool archived) // PF4
+    {
+        if (archived)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Archived)!);
+            Directory.Move(Live, Archived);
+        }
+        WriteRecord(archived);
+        var records = Path.GetDirectoryName(Record(archived))!;
+        var permissions = File.GetUnixFileMode(records);
+        var path = archived ? $"/api/plans/archived/{id}" : $"/api/plans/{id}";
+        File.SetUnixFileMode(records, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            using var refused = await SendAsync(HttpMethod.Delete, path);
+            Assert.Equal(HttpStatusCode.InternalServerError, refused.StatusCode);
+            Assert.True(Directory.Exists(archived ? Archived : Live));
+            Assert.Equal("record to keep", File.ReadAllText(Record(archived)));
+        }
+        finally { File.SetUnixFileMode(records, permissions); }
+        using var retried = await SendAsync(HttpMethod.Delete, path);
+        Assert.Equal(HttpStatusCode.NoContent, retried.StatusCode);
+        Assert.False(File.Exists(Record(archived)));
+    }
+
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path)
     {
         using var client = app.CreateLocalClient();

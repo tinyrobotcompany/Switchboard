@@ -197,3 +197,23 @@ test('the contract docs describe the file, its schema, its limit and how readers
   const doc = readFileSync(path.join(repo, 'docs/contracts/stack-review.md'), 'utf8');
   for (const needed of ['stack-review.json', 'stackReviewProblems', 'TCH-02', 'as text', '~/.codex/AGENTS.md']) assert.ok(doc.includes(needed), needed);
 });
+
+// APB3, APB5: the shared table the backend's StackReviewRules runs too, so both refuse the same reviews in the same words.
+const pointerSet = (root, pointer, value) => {
+  const keys = pointer.split('/').slice(1);
+  const last = keys.pop();
+  keys.reduce((node, key) => node[key], root)[last] = value;
+};
+
+test('APB3 APB5: every shared stack review case gets the first problem it names, or none, after the schema accepts it', () => {
+  const { cases } = read('test/fixtures/plan/stack-review-cases.json');
+  assert.ok(cases.length > 0);
+  for (const c of cases) {
+    const review = structuredClone(good);
+    const forOutput = structuredClone(output);
+    for (const [pointer, value] of c.review ?? []) pointerSet(review, pointer, value);
+    for (const [pointer, value] of c.output ?? []) pointerSet(forOutput, pointer, value);
+    assert.deepEqual(validate(schema, review), [], `${c.name}: every shared case passes the schema`);
+    assert.equal(stackReviewProblems(review, plan, forOutput)[0] ?? null, c.problem, c.name);
+  }
+});

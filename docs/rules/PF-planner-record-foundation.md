@@ -11,7 +11,8 @@ panel arrive together in the subsequent release. Existing plans continue to use 
 - PF4 Archive and restore move a record with its plan; delete removes only that plan's record in the selected list.
   Existing plans without records remain usable. Linked record directories are never followed; linked records are
   refused on moves (including dangling links), and deletion removes the link only. Record destinations cannot silently overwrite
-  another record. A failed record move leaves the plan and source record together and reports failure.
+  another record. Record removal must succeed before deleting the plan, so a failed removal can be retried.
+  A subsequent plan-deletion failure may leave partial plan files but never a stale record. A failed record move leaves the plan and source record together and reports failure.
 - PF5 The foundation does not change planner selection: sends and archive/delete retain existing behavior even when
   a record names another terminal. No connect endpoint or frontend behavior is introduced.
 - PF6 Existing per-plan locks serialize record lifecycle changes with archive, restore and delete. Distinct listed

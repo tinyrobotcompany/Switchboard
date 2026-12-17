@@ -168,12 +168,11 @@ public static class PlanKeepEndpoints
 
     private static IResult? DeleteWithRecord(string state, string id, string folder, bool archived)
     {
-        var result = Delete(folder);
-        if (result is not null) return result;
         try
         {
+            // Keep the plan available for retry if its record cannot be removed (PF4).
             PlanLocks.RemoveRecord(state, id, archived);
-            return null;
+            return Delete(folder);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
