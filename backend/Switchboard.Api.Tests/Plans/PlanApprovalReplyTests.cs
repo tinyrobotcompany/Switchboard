@@ -3,6 +3,7 @@ using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Switchboard.Api.Plans;
 using Switchboard.Api.Tests.Security;
 using Switchboard.Api.Tests.Terminals;
 using Switchboard.Application.Terminals;
@@ -116,6 +117,10 @@ public sealed class PlanApprovalReplyTests : IDisposable
         { "APB15 an output id that is a path", """[{"kind":"comment","target":"A1","text":"x","part":{"output":"../plan","id":"backend"}}]""", HttpStatusCode.BadRequest, Unreadable },
         { "APB15 a part with another field", """[{"kind":"comment","target":"A1","text":"x","part":{"output":"stack-review","id":"backend","file":"plan.json"}}]""", HttpStatusCode.BadRequest, Unreadable },
         { "APB9 two decisions", """[{"kind":"approve","target":"A1","text":null},{"kind":"requestChanges","target":"A1","text":"x"}]""", HttpStatusCode.BadRequest, "Send one decision at a time." },
+        { "APB9 two decisions for different approvals", """[{"kind":"approve","target":"A1","text":null},{"kind":"requestChanges","target":"A2","text":"x"}]""", HttpStatusCode.BadRequest, "Send one decision at a time." },
+        { "APB15 a part without its output", """[{"kind":"comment","target":"A1","text":"x","part":{"foo":"stack-review","id":"backend"}}]""", HttpStatusCode.BadRequest, Unreadable },
+        { "APB15 a part without its id", """[{"kind":"comment","target":"A1","text":"x","part":{"output":"stack-review","foo":"backend"}}]""", HttpStatusCode.BadRequest, Unreadable },
+        { "APB15 a part id that is not text", """[{"kind":"comment","target":"A1","text":"x","part":{"output":"stack-review","id":7}}]""", HttpStatusCode.BadRequest, Unreadable },
         { "APB9 a decision with answers", """[{"kind":"approve","target":"A1","text":null},{"kind":"answer","target":"Q-07","text":"x"}]""", HttpStatusCode.BadRequest, "Send the approval on its own, without answers." },
         { "APB7 APB9 a comment for another approval beside one for A1", """[{"kind":"comment","target":"A1","text":"x"},{"kind":"comment","target":"A2","text":"y"}]""", HttpStatusCode.Conflict, "the plan is not waiting for A2" },
     };
@@ -190,6 +195,38 @@ public sealed class PlanApprovalReplyTests : IDisposable
         {
             response.Dispose();
         }
+    }
+
+    [Fact]
+    public async Task A_send_checks_and_writes_only_while_it_holds_the_plans_lock() // APB9, APB14, APB19
+    {
+        // Another send holds the plan: this one, a decision with comments, writes nothing until it ends.
+        var gate = PlanLocks.For(id);
+        await gate.WaitAsync();
+        Task<HttpResponseMessage> waiting;
+        try
+        {
+            var part = new JsonObject { ["output"] = "stack-review", ["id"] = "data-storage" };
+            waiting = SendAsync(
+                Reply("comment", "A1", "Losing comment one", part),
+                Reply("comment", "A1", "Losing comment two", part.DeepClone().AsObject()),
+                Reply("requestChanges", "A1", "Keep Cosmos DB"));
+            await Task.WhenAny(waiting, Task.Delay(TimeSpan.FromMilliseconds(500)));
+            Assert.False(waiting.IsCompleted);
+            Assert.Empty(Files);
+
+            // The other send decided A1 meanwhile.
+            Directory.CreateDirectory(Replies);
+            File.WriteAllText(Path.Combine(Replies, "A1-r31.json"), """{"kind":"approve"}""");
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        using var refused = await waiting;
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal(["A1-r31.json"], Files); // None of its comments was ever written.
     }
 
     [Fact]
