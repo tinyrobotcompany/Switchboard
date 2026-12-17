@@ -66,6 +66,22 @@ public sealed class PlanFolderTests : IDisposable
         Assert.IsType<OutputRead.Changed>(read);
     }
 
+    [Theory]
+    [InlineData("31.0")]
+    [InlineData("1e20")]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void A_revision_that_is_not_a_whole_64_bit_number_is_refused_never_thrown_out_of_the_review_read(string revision) // APB20
+    {
+        var id = state.AddFixture("good/plant-care-a1");
+        var text = System.Text.RegularExpressions.Regex.Replace(state.ReadPlan(id).ToJsonString(), "\"revision\":[0-9]+", $"\"revision\":{revision}");
+        Assert.Contains($"\"revision\":{revision}", text, StringComparison.Ordinal);
+        state.WritePlan(id, text);
+
+        var read = Folder.ReadOutput(id, "stack-review");
+
+        Assert.IsNotType<OutputRead.Good>(read);
+    }
+
     [Fact]
     public void The_hostile_plan_is_read_as_it_is_written_for_the_view_to_show_as_text()
     {
