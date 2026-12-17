@@ -19,7 +19,7 @@ Files are 0600. `<state>` is `~/.switchboard` unless `Switchboard__StateDirector
 |---|---|---|
 | `plan.json` | [`plan-state.schema.json`](plan-state.schema.json) | 1 MiB |
 | A workflow version | `plan/workflow.schema.json` in `custom-skills` | 256 KiB |
-| An output file | Markdown for `document`; `stackReview`, `backlog` and `files` formats come with PL3 | 1 MiB |
+| An output file | Markdown for `document`; for `stackReview`, [`stack-review.schema.json`](stack-review.schema.json), see [stack-review.md](stack-review.md); `backlog` and `files` formats come with PL3 | 1 MiB |
 | A reply | [`plan-reply.schema.json`](plan-reply.schema.json) | 16 KiB |
 | `board.json` | [`board-copy.schema.json`](board-copy.schema.json), see [board-copy.md](board-copy.md) | 4 MiB |
 

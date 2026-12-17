@@ -1,0 +1,230 @@
+{
+  "schemaVersion": 1,
+  "planId": "plant-care",
+  "standard": {
+    "file": "~/.codex/AGENTS.md",
+    "section": "11. Preferred technology stack",
+    "readAt": "2026-12-14T10:20:00Z",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "layers": [
+    {
+      "id": "language-runtime",
+      "label": "Language and runtime",
+      "standard": "Swift; C# on .NET 10; TypeScript",
+      "proposal": "keep",
+      "choice": "Swift for the app, C# on .NET 10 for the backend",
+      "reason": "An iPhone app with a small backend (Q-07, Q-13)",
+      "basedOn": [
+        "Q-07",
+        "Q-13"
+      ],
+      "alternatives": [
+        {
+          "name": "Kotlin Multiplatform",
+          "for": "Familiar to many developers",
+          "against": "Outside the standard; a second toolchain to maintain"
+        }
+      ],
+      "adr": null
+    },
+    {
+      "id": "backend",
+      "label": "Backend",
+      "standard": ".NET 10 modular monolith on Azure Functions",
+      "proposal": "keep",
+      "choice": ".NET 10 on Azure Functions (Flex Consumption)",
+      "reason": "Reminders need a scheduled job; cost must stay minimal (Q-12, Q-15)",
+      "basedOn": [
+        "Q-12",
+        "Q-15"
+      ],
+      "alternatives": [
+        {
+          "name": "Node.js Azure Functions",
+          "for": "Familiar to many developers",
+          "against": "Outside the standard; a second toolchain to maintain"
+        }
+      ],
+      "adr": null
+    },
+    {
+      "id": "frontend-mobile",
+      "label": "Frontend or mobile",
+      "standard": "SwiftUI; Next.js for web",
+      "proposal": "change",
+      "choice": "SwiftUI only",
+      "reason": "No web front end is wanted (Q-07)",
+      "basedOn": [
+        "Q-07"
+      ],
+      "alternatives": [
+        {
+          "name": "SwiftUI plus a Next.js web view",
+          "for": "Familiar to many developers",
+          "against": "Outside the standard; a second toolchain to maintain"
+        }
+      ],
+      "adr": "Plant care ships no web front end"
+    },
+    {
+      "id": "data-storage",
+      "label": "Data and storage",
+      "standard": "Cosmos DB Serverless, off by default",
+      "proposal": "keep",
+      "choice": "Azure Table Storage",
+      "reason": "Few records per user (Q-12)",
+      "basedOn": [
+        "Q-12"
+      ],
+      "alternatives": [
+        {
+          "name": "Cosmos DB Serverless",
+          "for": "Familiar to many developers",
+          "against": "Outside the standard; a second toolchain to maintain"
+        }
+      ],
+      "adr": null
+    },
+    {
+      "id": "hosting-iac",
+      "label": "Hosting and infrastructure (IaC)",
+      "standard": "Azure, Bicep, francecentral",
+      "proposal": "keep",
+      "choice": "Azure in francecentral, Bicep",
+      "reason": "No other region is needed (Q-13)",
+      "basedOn": [
+        "Q-13"
+      ],
+      "alternatives": [
+        {
+          "name": "Terraform",
+          "for": "Familiar to many developers",
+          "against": "Outside the standard; a second toolchain to maintain"
+        }
+      ],
+      "adr": null
+    },
+    {
+      "id": "ci-cd",
+      "label": "CI/CD",
+      "standard": "GitHub Actions with OIDC; TestFlight through Fastlane",
+      "proposal": "keep",
+      "choice": "GitHub Actions, Fastlane, TestFlight",
+      "reason": "The standard delivery path fits (Q-18)",
+      "basedOn": [
+        "Q-18"
+      ],
+      "alternatives": [
+        {
+          "name": "Xcode Cloud",
+          "for": "Familiar to many developers",
+          "against": "Outside the standard; a second toolchain to maintain"
+        }
+      ],
+      "adr": null
+    },
+    {
+      "id": "testing",
+      "label": "Testing",
+      "standard": "Unit, integration and contract tests; 80% coverage",
+      "proposal": "keep",
+      "choice": "XCTest and xUnit, 80% line coverage",
+      "reason": "No constraint differs from the standard (Q-12)",
+      "basedOn": [
+        "Q-12"
+      ],
+      "alternatives": [
+        {
+          "name": "Swift Testing only",
+          "for": "Familiar to many developers",
+          "against": "Outside the standard; a second toolchain to maintain"
+        }
+      ],
+      "adr": null
+    },
+    {
+      "id": "identity-security",
+      "label": "Identity and security",
+      "standard": "Managed identity, Key Vault, private networking",
+      "proposal": "keep",
+      "choice": "Sign in with Apple, managed identity, Key Vault",
+      "reason": "Accounts are per user (Q-16)",
+      "basedOn": [
+        "Q-16"
+      ],
+      "alternatives": [
+        {
+          "name": "Entra External ID",
+          "for": "Familiar to many developers",
+          "against": "Outside the standard; a second toolchain to maintain"
+        }
+      ],
+      "adr": null
+    },
+    {
+      "id": "ai-agents",
+      "label": "AI and agent frameworks",
+      "standard": "OpenAI server-side; Microsoft Agent Framework (.NET)",
+      "proposal": "notApplicable",
+      "choice": null,
+      "reason": "The app uses no AI (Q-14)",
+      "basedOn": [
+        "Q-14"
+      ],
+      "alternatives": [],
+      "adr": null
+    }
+  ],
+  "facts": [
+    {
+      "layer": "language-runtime",
+      "fact": ".NET 10 is supported until November 2028",
+      "source": "https://learn.microsoft.com/dotnet/core/releases-and-support",
+      "checkedAt": "2026-12-14"
+    },
+    {
+      "layer": "backend",
+      "fact": ".NET 10 is supported until November 2028",
+      "source": "https://learn.microsoft.com/dotnet/core/releases-and-support",
+      "checkedAt": "2026-12-14"
+    },
+    {
+      "layer": "frontend-mobile",
+      "fact": ".NET 10 is supported until November 2028",
+      "source": "https://learn.microsoft.com/dotnet/core/releases-and-support",
+      "checkedAt": "2026-12-14"
+    },
+    {
+      "layer": "data-storage",
+      "fact": ".NET 10 is supported until November 2028",
+      "source": "https://learn.microsoft.com/dotnet/core/releases-and-support",
+      "checkedAt": "2026-12-14"
+    },
+    {
+      "layer": "hosting-iac",
+      "fact": ".NET 10 is supported until November 2028",
+      "source": "https://learn.microsoft.com/dotnet/core/releases-and-support",
+      "checkedAt": "2026-12-14"
+    },
+    {
+      "layer": "ci-cd",
+      "fact": ".NET 10 is supported until November 2028",
+      "source": "https://learn.microsoft.com/dotnet/core/releases-and-support",
+      "checkedAt": "2026-12-14"
+    },
+    {
+      "layer": "testing",
+      "fact": ".NET 10 is supported until November 2028",
+      "source": "https://learn.microsoft.com/dotnet/core/releases-and-support",
+      "checkedAt": "2026-12-14"
+    },
+    {
+      "layer": "identity-security",
+      "fact": ".NET 10 is supported until November 2028",
+      "source": "https://learn.microsoft.com/dotnet/core/releases-and-support",
+      "checkedAt": "2026-12-14"
+    }
+  ],
+  "standardChanges": []
+}

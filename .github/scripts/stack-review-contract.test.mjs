@@ -1,0 +1,131 @@
+// The stack review contract (Plan PRD TCH-01 to TCH-07, PIX-05): the file a planner writes in S5 for
+// approval A1, checked by docs/contracts/stack-review.schema.json and stackReviewProblems. Rules and
+// boundary checklist: docs/contracts/stack-review.md.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { validate } from './json-schema-lite.mjs';
+import { stackReviewProblems, STACK_LAYERS } from './plan-contracts.mjs';
+
+const repo = fileURLToPath(new URL('../../', import.meta.url));
+const read = (file) => JSON.parse(readFileSync(path.join(repo, file), 'utf8'));
+const schema = read('docs/contracts/stack-review.schema.json');
+const plan = read('test/fixtures/plan/good/plant-care-a1/plan.json');
+const good = read('test/fixtures/plan/good/plant-care-a1/stack-review.json');
+const output = plan.outputs.find((o) => o.kind === 'stackReview');
+const problemsOf = (review, forPlan = plan, forOutput = output) => [...validate(schema, review), ...stackReviewProblems(review, forPlan, forOutput)];
+
+test('the nine layers are the ones TCH-02 names, in its order', () => {
+  assert.deepEqual(STACK_LAYERS.map((l) => l.id), ['language-runtime', 'backend', 'frontend-mobile', 'data-storage', 'hosting-iac', 'ci-cd', 'testing', 'identity-security', 'ai-agents']);
+});
+
+test('the good review and the hostile review are sound, so every reader must show their text as text', () => {
+  assert.deepEqual(problemsOf(good), []);
+  const hostile = read('test/fixtures/plan/stack-review/hostile.json');
+  assert.deepEqual(problemsOf(hostile), []);
+  assert.ok(hostile.layers[0].reason.includes('<script>'));
+});
+
+const change = (edit) => { const review = structuredClone(good); edit(review); return review; };
+const layer = (review, id) => review.layers.find((l) => l.id === id);
+const badReviews = [
+  ['a layer is missing', (r) => r.layers.pop(), 'fewer than 9'],
+  ['a layer is extra', (r) => r.layers.push(structuredClone(r.layers[0])), 'more than 9'],
+  ['a layer appears twice', (r) => { r.layers[1] = structuredClone(r.layers[0]); }, 'layers must be language-runtime, backend'],
+  ['layers are out of order', (r) => r.layers.reverse(), 'layers must be language-runtime, backend'],
+  ['an unknown layer', (r) => { r.layers[0].id = 'mainframe'; }, '/layers/0/id: must be one of'],
+  ['an unknown proposal', (r) => { r.layers[0].proposal = 'maybe'; }, '/layers/0/proposal: must be one of'],
+  ['an extra field', (r) => { r.token = 'x'; }, '/token: is not allowed'],
+  ['keep without an alternative', (r) => { r.layers[0].alternatives = []; }, 'language-runtime: keep and change need an alternative'],
+  ['change without an alternative', (r) => { layer(r, 'frontend-mobile').alternatives = []; }, 'frontend-mobile: keep and change need an alternative'],
+  ['change without an ADR', (r) => { layer(r, 'frontend-mobile').adr = null; }, 'frontend-mobile: a change names its ADR'],
+  ['keep with an ADR', (r) => { r.layers[0].adr = 'Use Swift'; }, 'language-runtime: only a change names an ADR'],
+  ['not applicable with a choice', (r) => { layer(r, 'ai-agents').choice = 'OpenAI'; }, 'ai-agents: a layer that is not applicable has no choice'],
+  ['keep without a choice', (r) => { r.layers[0].choice = null; }, 'language-runtime: keep and change name the choice'],
+  ['a keep layer without a fact', (r) => { r.facts = r.facts.filter((f) => f.layer !== 'testing'); }, 'testing: needs a fact checked'],
+  ['a fact on a layer that is not applicable', (r) => { r.facts.push({ ...r.facts[0], layer: 'ai-agents' }); }, 'a fact names ai-agents, which is not applicable'],
+  ['a fact on an unknown layer', (r) => { r.facts[0].layer = 'mainframe'; }, '/facts/0/layer: must be one of'],
+  ['a standard change on an unknown layer', (r) => { r.standardChanges.push({ layer: 'mainframe', proposal: 'x' }); }, '/standardChanges/0/layer: must be one of'],
+  ['a reason based on no question', (r) => { r.layers[0].basedOn = []; }, '/layers/0/basedOn: has fewer than 1'],
+  ['a reason based on an unknown question', (r) => { r.layers[0].basedOn = ['F-09']; }, 'language-runtime: question F-09 is not in the plan'],
+  ['a reason based on a question still open', (r) => { r.layers[0].basedOn = ['Q-99']; }, 'language-runtime: question Q-99 is not in the plan'],
+  ['a review for another plan', (r) => { r.planId = 'another-plan'; }, 'the stack review is for another-plan, not plant-care'],
+  ['an impossible date', (r) => { r.facts[0].checkedAt = '2026-02-30'; }, '/facts/0/checkedAt: must be a real date'],
+  ['a date in another format', (r) => { r.facts[0].checkedAt = '14/12/2026'; }, '/facts/0/checkedAt: must match'],
+  ['a read time that is not a date-time', (r) => { r.standard.readAt = 'today'; }, '/standard/readAt: must be a date-time'],
+  ['a fingerprint that is not SHA-256', (r) => { r.standard.sha256 = 'abc'; }, '/standard/sha256: must match'],
+  ['a standard file with a control character', (r) => { r.standard.file = '~/.codex/AGENTS.md\n'; }, '/standard/file: must match'],
+];
+for (const scheme of ['http://example.com', 'javascript:alert(1)', 'https://exa mple.com', 'https://example.com/"x', "https://example.com/'x", 'https://example.com/<x>', 'https://example.com/\u0007', 'https://example.com/\u007f', 'ftp://example.com', 'https://']) {
+  badReviews.push([`a source ${JSON.stringify(scheme)}`, (r) => { r.facts[0].source = scheme; }, '/facts/0/source: must match']);
+}
+
+for (const [name, edit, reason] of badReviews) {
+  test(`a stack review is refused when ${name}`, () => {
+    const problems = problemsOf(change(edit));
+    assert.ok(problems.some((p) => p.includes(reason)), `expected "${reason}" in:\n${problems.join('\n')}`);
+  });
+}
+
+test('the output parts must be the nine layers with their labels, in order, so Simon can comment on one row', () => {
+  for (const [name, edit] of [
+    ['a part missing', (o) => o.parts.pop()],
+    ['parts out of order', (o) => o.parts.reverse()],
+    ['a label that differs from the layer', (o) => { o.parts[0].label = 'Language'; }],
+  ]) {
+    const other = structuredClone(output);
+    edit(other);
+    assert.ok(stackReviewProblems(good, plan, other).some((p) => p.includes('the output parts must be the nine layers')), name);
+  }
+});
+
+test('a question left for later cannot be what a reason is based on', () => {
+  const later = structuredClone(plan);
+  later.questions.find((q) => q.id === 'Q-07').status = 'later';
+  assert.ok(stackReviewProblems(good, later, output).some((p) => p.includes('language-runtime: question Q-07 is not answered')));
+});
+
+// Limits (boundary rule c): every string and every list in the schema has a limit, and a value over it is refused.
+function walk(node, at, visit) {
+  const resolved = node.$ref ? schema.$defs[node.$ref.split('/').pop()] : node;
+  visit(resolved, at);
+  for (const [key, child] of Object.entries(resolved.properties ?? {})) walk(child, `${at}/${key}`, visit);
+  if (resolved.items) walk(resolved.items, `${at}/*`, visit);
+  for (const option of resolved.oneOf ?? []) walk(option, at, visit);
+}
+
+test('every string in the schema has a length limit or a fixed set of values, and every list a maximum', () => {
+  const unbounded = [];
+  walk(schema, '', (node, at) => {
+    const types = [].concat(node.type ?? []);
+    if (types.includes('string') && node.maxLength === undefined && !node.enum && node.const === undefined) unbounded.push(`${at} (string)`);
+    if (types.includes('array') && node.maxItems === undefined) unbounded.push(`${at} (list)`);
+  });
+  assert.deepEqual(unbounded, []);
+});
+
+function leaves(value, at = '') {
+  if (Array.isArray(value)) return [[at, value], ...value.flatMap((v, i) => leaves(v, `${at}/${i}`))];
+  if (value && typeof value === 'object') return Object.entries(value).flatMap(([k, v]) => leaves(v, `${at}/${k}`));
+  return [[at, value]];
+}
+const setAt = (root, at, next) => { const keys = at.split('/').slice(1); const last = keys.pop(); keys.reduce((o, k) => o[k], root)[last] = next; };
+
+test('every string and list in a review is refused once it is over its limit', () => {
+  const review = change((r) => { r.standardChanges = [{ layer: 'frontend-mobile', proposal: 'Drop Next.js' }]; });
+  for (const [at, value] of leaves(review)) {
+    if (typeof value !== 'string' && !Array.isArray(value)) continue;
+    const over = typeof value === 'string' ? 'x'.repeat(5000) : Array.from({ length: 501 }, () => structuredClone(value[0] ?? 'Q-01'));
+    const problems = validate(schema, change((r) => { r.standardChanges = structuredClone(review.standardChanges); setAt(r, at, over); }));
+    assert.ok(problems.some((p) => p.startsWith(`${at}:`)), `${at} over its limit is not refused`);
+  }
+});
+
+test('the contract docs describe the file, its schema, its limit and how readers show it', () => {
+  const state = readFileSync(path.join(repo, 'docs/contracts/plan-state.md'), 'utf8');
+  assert.match(state, /\| An output file \|[^\n]*\[`stack-review\.schema\.json`\]\(stack-review\.schema\.json\)[^\n]*\| 1 MiB \|/);
+  const doc = readFileSync(path.join(repo, 'docs/contracts/stack-review.md'), 'utf8');
+  for (const needed of ['stack-review.json', 'stackReviewProblems', 'TCH-02', 'as text', '~/.codex/AGENTS.md']) assert.ok(doc.includes(needed), needed);
+});

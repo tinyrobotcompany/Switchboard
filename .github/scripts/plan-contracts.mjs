@@ -115,3 +115,54 @@ export function boardProblems(board, plan) {
   }
   return problems;
 }
+
+/** The layers of a stack review, in the order TCH-02 names them; the output's parts are these rows (PIX-05). */
+export const STACK_LAYERS = [
+  { id: 'language-runtime', label: 'Language and runtime' },
+  { id: 'backend', label: 'Backend' },
+  { id: 'frontend-mobile', label: 'Frontend or mobile' },
+  { id: 'data-storage', label: 'Data and storage' },
+  { id: 'hosting-iac', label: 'Hosting and infrastructure (IaC)' },
+  { id: 'ci-cd', label: 'CI/CD' },
+  { id: 'testing', label: 'Testing' },
+  { id: 'identity-security', label: 'Identity and security' },
+  { id: 'ai-agents', label: 'AI and agent frameworks' },
+];
+
+const isRealDate = (text) => {
+  const [year, month, day] = text.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+};
+
+/** Problems with a stack review (docs/contracts/stack-review.md), for the plan and output that hold it.
+ * Run after the schema: it relies on the shapes the schema checks. */
+export function stackReviewProblems(review, plan, output) {
+  const problems = [];
+  if (review.planId !== plan.id) problems.push(`the stack review is for ${review.planId}, not ${plan.id}`);
+  const order = STACK_LAYERS.map((l) => l.id).join(', ');
+  if (review.layers.map((l) => l.id).join(', ') !== order) problems.push(`layers must be ${order}, once each, in that order`);
+  const parts = output.parts.map((p) => `${p.id}=${p.label}`).join(', ');
+  if (parts !== review.layers.map((l) => `${l.id}=${l.label}`).join(', ') || output.parts.length !== STACK_LAYERS.length) problems.push('the output parts must be the nine layers with their labels, in order');
+  const applicable = new Set();
+  for (const layer of review.layers) {
+    const inUse = layer.proposal !== 'notApplicable';
+    if (inUse) applicable.add(layer.id);
+    if (inUse && layer.alternatives.length === 0) problems.push(`${layer.id}: keep and change need an alternative`);
+    if (inUse && layer.choice === null) problems.push(`${layer.id}: keep and change name the choice`);
+    if (!inUse && layer.choice !== null) problems.push(`${layer.id}: a layer that is not applicable has no choice`);
+    if (layer.proposal === 'change' && layer.adr === null) problems.push(`${layer.id}: a change names its ADR`);
+    if (layer.proposal !== 'change' && layer.adr !== null) problems.push(`${layer.id}: only a change names an ADR`);
+    for (const id of layer.basedOn) {
+      const question = plan.questions.find((q) => q.id === id);
+      if (!question) problems.push(`${layer.id}: question ${id} is not in the plan`);
+      else if (question.status !== 'answered' && question.status !== 'notApplicable') problems.push(`${layer.id}: question ${id} is not answered`);
+    }
+  }
+  review.facts.forEach((fact, index) => {
+    if (!isRealDate(fact.checkedAt)) problems.push(`/facts/${index}/checkedAt: must be a real date`);
+    if (!applicable.has(fact.layer) && review.layers.some((l) => l.id === fact.layer)) problems.push(`a fact names ${fact.layer}, which is not applicable`);
+  });
+  for (const id of applicable) if (!review.facts.some((f) => f.layer === id)) problems.push(`${id}: needs a fact checked (TCH-04)`);
+  return problems;
+}
