@@ -84,6 +84,14 @@ public static partial class PlanReplyEndpoint
                 return Error(StatusCodes.Status409Conflict, $"{again.Target} is already sent: the planner has not read it yet.");
             }
 
+            // Read but not yet recorded: the planner moves a reply to done/ only after writing the next revision, but a
+            // decision for this revision is never given twice either way (APB10).
+            if (send.Replies.FirstOrDefault(reply => reply.Kind != "comment"
+                    && File.Exists(Path.Combine(planFolder, "replies", "done", $"{reply.Target}-r{send.Revision}.json"))) is { } done)
+            {
+                return Error(StatusCodes.Status409Conflict, $"{done.Target} is already answered");
+            }
+
             var written = Write(Path.Combine(planFolder, "replies"), id, send);
             if (written is not null)
             {

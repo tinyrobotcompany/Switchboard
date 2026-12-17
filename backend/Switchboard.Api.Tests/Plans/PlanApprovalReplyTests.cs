@@ -179,6 +179,24 @@ public sealed class PlanApprovalReplyTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task A_decision_the_planner_has_read_but_not_yet_recorded_is_not_given_again() // APB10
+    {
+        using (var first = await SendAsync(Reply("approve", "A1", null)))
+        {
+            Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        }
+
+        Directory.CreateDirectory(Path.Combine(Replies, "done"));
+        File.Move(Path.Combine(Replies, "A1-r31.json"), Path.Combine(Replies, "done", "A1-r31.json")); // Read; plan.json is still at 31.
+
+        using var again = await SendAsync(Reply("requestChanges", "A1", "On second thoughts"));
+
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Equal("A1 is already answered", await ErrorOf(again));
+        Assert.Equal(["done"], Files);
+    }
+
     private JsonObject Written(string name) => JsonNode.Parse(File.ReadAllText(Path.Combine(Replies, name)))!.AsObject();
 
     private static JsonObject Reply(string kind, string target, string? text, JsonObject? part = null)

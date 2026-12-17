@@ -10,9 +10,10 @@ the UI part (APU). Contract: `docs/contracts/stack-review.md`, `docs/contracts/p
   of kind `stackReview` listed in the plan's `outputs`. An unknown plan or output, an id not matching its pattern, or
   an output of another kind answers 404 with a sentence, and nothing else.
 - APB2 The file is found only by the output's own `file` name from the checked `plan.json`, never by anything in the
-  request, inside the plan folder Switchboard lists. It is opened once without following a link, refused if it is not
-  a regular file, and read no further than 1 MiB + 1 byte; a link, a folder or one over 1 MiB answers 409 "This stack
-  review could not be read." and the reason is logged, never shown. A missing review breaks the plan's own rules ("output
+  request, inside the plan folder Switchboard lists. It is opened once by the system's own `open`, never following a
+  link and never waiting (`O_NOFOLLOW | O_NONBLOCK`; Simon, 2026-12-17), refused if it is not a plain file, and read
+  only through that handle, no further than 1 MiB + 1 byte; a link, a folder, a named pipe or one over 1 MiB answers
+  409 "This stack review could not be read." and the reason is logged, never shown. A missing review breaks the plan's own rules ("output
   file ... is missing"), so it answers as every refused plan does: 404 "This plan is no longer there. Reload the page."
   (Simon, 2026-12-17).
 - APB3 The review is checked with `stack-review.schema.json`, then, only if the schema accepts it, by

@@ -37,41 +37,49 @@ public static class PlanReplyFiles
             return (ReplyFilesOutcome.Failed, null);
         }
 
+        // Every file is written first, under a hidden name the planner never reads; only then are they moved in, comments
+        // before the reply that acts, so the planner never finds a decision whose comments are not all in place (APB18).
+        var staged = new List<(string Name, string Temporary)>();
         var made = new List<string>();
         (ReplyFilesOutcome, string?) result = (ReplyFilesOutcome.Written, null);
-        foreach (var (name, json) in files)
+        try
         {
-            var final = Path.Combine(folder, name);
-            var temporary = Path.Combine(folder, $".{Guid.NewGuid():N}.tmp");
-            try
+            foreach (var (name, json) in files)
             {
-                using (var stream = new FileStream(temporary, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = PrivateFile }))
+                var temporary = Path.Combine(folder, $".{Guid.NewGuid():N}.tmp");
+                staged.Add((name, temporary));
+                using var stream = new FileStream(temporary, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = PrivateFile });
+                stream.Write(System.Text.Encoding.UTF8.GetBytes(json));
+                stream.Flush(flushToDisk: true);
+            }
+
+            foreach (var (name, temporary) in staged.OrderBy(file => file.Name.StartsWith("comment-", StringComparison.Ordinal) ? 0 : 1))
+            {
+                var final = Path.Combine(folder, name);
+                try
                 {
-                    stream.Write(System.Text.Encoding.UTF8.GetBytes(json));
-                    stream.Flush(flushToDisk: true);
+                    move(temporary, final);
+                    made.Add(final);
                 }
+                catch (IOException) when (File.Exists(final))
+                {
+                    result = (ReplyFilesOutcome.AlreadyThere, name); // Sent before, from this or another tab.
+                    break;
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            result = (ReplyFilesOutcome.Failed, null);
+        }
+        finally
+        {
+            staged.ForEach(file => Remove(file.Temporary));
+        }
 
-                move(temporary, final);
-                made.Add(final);
-            }
-            catch (IOException) when (File.Exists(final))
-            {
-                result = (ReplyFilesOutcome.AlreadyThere, name); // Sent before, from this or another tab.
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                result = (ReplyFilesOutcome.Failed, null);
-            }
-            finally
-            {
-                Remove(temporary);
-            }
-
-            if (result.Item1 != ReplyFilesOutcome.Written)
-            {
-                made.ForEach(Remove);
-                break;
-            }
+        if (result.Item1 != ReplyFilesOutcome.Written)
+        {
+            made.ForEach(Remove);
         }
 
         return result;

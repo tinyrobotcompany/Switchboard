@@ -54,6 +54,28 @@ public sealed class PlanReplyFilesTests : IDisposable
     }
 
     [Fact]
+    public void Every_file_is_written_before_any_is_moved_and_a_decision_is_moved_last() // APB18: the planner may read meanwhile
+    {
+        var moved = new List<string>();
+        void Move(string from, string to)
+        {
+            if (moved.Count == 0)
+            {
+                Assert.Equal(3, Directory.EnumerateFiles(folder, ".*.tmp").Count()); // All staged, none in place.
+            }
+
+            File.Move(from, to, overwrite: false);
+            moved.Add(Path.GetFileName(to));
+        }
+
+        var result = PlanReplyFiles.Write(folder, [("A1-r31.json", "{}"), ("comment-1-0000000a.json", "{}"), ("comment-1-0000000b.json", "{}")], Move);
+
+        Assert.Equal(ReplyFilesOutcome.Written, result.Outcome);
+        Assert.Equal(["comment-1-0000000a.json", "comment-1-0000000b.json", "A1-r31.json"], moved);
+        Assert.Empty(Directory.EnumerateFiles(folder, ".*.tmp"));
+    }
+
+    [Fact]
     public void A_name_already_taken_is_never_overwritten_and_the_send_is_undone() // APB10, APB18
     {
         Directory.CreateDirectory(folder);

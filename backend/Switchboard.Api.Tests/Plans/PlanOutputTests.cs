@@ -85,7 +85,7 @@ public sealed class PlanOutputTests : IDisposable
         Assert.Equal("Only stack reviews are shown here for now.", await ErrorOf(response));
     }
 
-    public static TheoryData<string> Unreadable() => ["a link", "a folder", "over 1 MiB"];
+    public static TheoryData<string> Unreadable() => ["a link", "a folder", "a named pipe", "over 1 MiB"];
 
     [Theory]
     [MemberData(nameof(Unreadable))]
@@ -101,6 +101,14 @@ public sealed class PlanOutputTests : IDisposable
                 break;
             case "a folder":
                 Directory.CreateDirectory(ReviewFile);
+                break;
+            case "a named pipe": // Opening it for reading would wait for a writer for ever.
+                using (var make = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("mkfifo", [ReviewFile]) { UseShellExecute = false })!)
+                {
+                    await make.WaitForExitAsync();
+                    Assert.Equal(0, make.ExitCode);
+                }
+
                 break;
             case "over 1 MiB":
                 var review = JsonNode.Parse(File.ReadAllText(elsewhere))!;
@@ -210,6 +218,23 @@ public sealed class PlanOutputTests : IDisposable
     }
 
     [Fact]
+    public async Task A_refusal_never_shows_a_secret_from_the_file() // APB4: refusal messages quote names from the file
+    {
+        await AssertServedAsync(id);
+        var key = "sk" + "-proj-" + string.Concat(Enumerable.Repeat("aB3xK9qZ7m", 5));
+        var review = JsonNode.Parse(File.ReadAllText(ReviewFile))!.AsObject();
+        review[key] = 1; // The schema refuses a property it does not know, by name.
+        File.WriteAllText(ReviewFile, review.ToJsonString());
+
+        using var response = await GetAsync($"/api/plans/{id}/outputs/stack-review");
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.DoesNotContain(key, body, StringComparison.Ordinal);
+        Assert.Contains("[hidden]", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Without_the_session_cookie_nothing_is_served() // APB6
     {
         using var client = factory.CreateLocalClient();
@@ -257,6 +282,7 @@ public sealed class PlanOutputTests : IDisposable
     private async Task<HttpResponseMessage> GetAsync(string path)
     {
         using var client = factory.CreateLocalClient();
+        client.Timeout = TimeSpan.FromSeconds(10); // A read that hangs fails here, never stalls the suite.
         var secret = await factory.SignInAsync(client);
         return await client.SendAsync(SwitchboardFactory.WithCookie(new HttpRequestMessage(HttpMethod.Get, path), secret));
     }

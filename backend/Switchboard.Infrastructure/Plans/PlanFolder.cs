@@ -205,6 +205,7 @@ public sealed class PlanFolder(string stateDirectory)
     /// when the path is a link or not a plain file, and read no further than its limit plus one byte. Then checked by
     /// its schema and, only if the schema accepts it, by the stack review rules. Nothing is written.
     /// </summary>
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public OutputRead ReadOutput(string id, string outputId)
     {
         if (Read(id) is not PlanRead.Good good)
@@ -223,41 +224,21 @@ public sealed class PlanFolder(string stateDirectory)
             return new OutputRead.OtherKind();
         }
 
-        var path = Path.Combine(Plans, id, output.GetProperty("file").GetString()!);
-        byte[] bytes;
-        try
+        // Opened natively, never through a link and never waiting on a pipe; read only through that handle (APB2, APB19).
+        var opened = NoFollowFile.Read(Path.Combine(Plans, id, output.GetProperty("file").GetString()!), OutputFileLimit);
+        switch (opened.Outcome)
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            // Checked after opening: whatever is put there later, only this handle is read.
-            if (KindOf(path) != EntryKind.File)
-            {
+            case NoFollowFile.Outcome.Missing:
+                return new OutputRead.PlanNotThere(); // Gone since the plan was read: the plan breaks its own rules now.
+            case NoFollowFile.Outcome.NotPlain:
                 return new OutputRead.Unreadable("not a plain file");
-            }
-
-            var buffer = new MemoryStream();
-            var chunk = new byte[81920];
-            int read;
-            while (buffer.Length <= OutputFileLimit && (read = stream.Read(chunk, 0, chunk.Length)) > 0)
-            {
-                buffer.Write(chunk, 0, read);
-            }
-
-            if (buffer.Length > OutputFileLimit)
-            {
+            case NoFollowFile.Outcome.TooLarge:
                 return new OutputRead.Unreadable("too large");
-            }
-
-            bytes = buffer.ToArray();
-        }
-        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return new OutputRead.PlanNotThere(); // Gone since the plan was read: the plan breaks its own rules now.
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return new OutputRead.Unreadable("could not be opened"); // A folder is refused here on macOS and Linux.
+            case NoFollowFile.Outcome.Failed:
+                return new OutputRead.Unreadable("could not be read");
         }
 
+        var bytes = opened.Bytes!;
         try
         {
             using var document = JsonDocument.Parse(bytes, Strict);
@@ -265,12 +246,12 @@ public sealed class PlanFolder(string stateDirectory)
             var review = document.RootElement;
             if (StackReviewSchema.Problems(review).FirstOrDefault() is { } shape)
             {
-                return new OutputRead.Refused(shape);
+                return new OutputRead.Refused(SecretMask.Hide(shape) ?? ""); // A message can quote a name from the file (APB4).
             }
 
             if (StackReviewRules.Problems(review, good.Plan, output).FirstOrDefault() is { } rule)
             {
-                return new OutputRead.Refused(rule);
+                return new OutputRead.Refused(SecretMask.Hide(rule) ?? "");
             }
 
             return new OutputRead.Good(output.Clone(), PlanText.Masked(review, StackReviewFixed));

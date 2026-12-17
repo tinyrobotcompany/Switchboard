@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- NoFollowFile calls the system's open through a function pointer (APB2; Simon, 2026-12-17). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Switchboard.Application/Switchboard.Application.csproj" />
   </ItemGroup>
