@@ -11,9 +11,8 @@ const LIMIT = 1024 * 1024; // RT12
 const SKIPPED = new Set(['.git', '.artifacts', '.worktrees', 'node_modules', 'bin', 'obj', '.next', 'out', 'TestResults']);
 const SOURCE = /\.(cs|ts|tsx|js|mjs|sh)$/; // RT2
 const FILE_NAME = /^([A-Z]{2,4})-(.+)\.md$/; // RT4
-const RULE_ITEM = /^- ([A-Z]{2,4}[0-9]+)(?= |$)/; // RT5
-// RT18: anything that looks like a rule item but is not written "- <ID> ": never silently skipped.
-const LOOKS_LIKE_RULE = /^\s*(?:[-*+]|[0-9]+[.)])\s+\**[A-Z]{2,4}[0-9]+(?![A-Za-z0-9_])/;
+// RT5, RT6: a line starting "- <letters><digits> " is a rule item; its letters must be the file's code.
+const RULE_ITEM = /^- ([A-Z]{2,4})([0-9]+)(?= |$)/;
 
 /** RT2: a source file under __tests__/ or a *.Tests/ folder, or named *.test.<source extension>. */
 function isTestFile(relative) {
@@ -36,14 +35,17 @@ function walk(root) {
       return;
     }
     for (const entry of entries) {
-      if (SKIPPED.has(entry.name)) continue;
       const child = relative ? `${relative}/${entry.name}` : entry.name;
+      // RT16: nothing is skipped inside docs/rules/.
+      const rules = child === RULES_FOLDER || child.startsWith(`${RULES_FOLDER}/`);
+      if (SKIPPED.has(entry.name) && !rules) continue;
       if (entry.isSymbolicLink()) {
         files.push({ path: child, link: true });
         continue;
       }
       if (entry.isDirectory()) visit(child);
       else if (entry.isFile()) files.push({ path: child, link: false });
+      else if (rules) problems.push(`${child}: is not a file`);
     }
   };
   visit('');
@@ -120,28 +122,30 @@ export function checkRuleTests(root, { fixtures = false } = {}) {
       problems.push(problem);
       continue;
     }
-    const seen = new Set();
-    let fenced = false;
+    // RT5: every whole word of the file's code and digits is a rule, wherever it stands; no Markdown is parsed.
+    const word = new RegExp(`(?<![A-Za-z0-9_])${code}([0-9]+)(?![A-Za-z0-9_])`, 'g');
+    const first = new Map(); // ID -> where it first appears
+    const items = new Set(); // IDs that start a "- <ID> " line (RT6)
+    const malformed = new Set();
+    const before = problems.length;
     text.split(/\r?\n/).forEach((line, index) => {
-      if (line.startsWith('```')) fenced = !fenced;
-      if (fenced || line.startsWith('```')) return;
-      const item = RULE_ITEM.exec(line);
-      if (!item) {
-        if (LOOKS_LIKE_RULE.test(line)) problems.push(`${file}:${index + 1}: looks like a rule but is not written '- <ID> ...'`);
-        return;
-      }
-      const id = item[1];
-      const [, letters, digits] = /^([A-Z]+)([0-9]+)$/.exec(id);
       const at = `${file}:${index + 1}`;
-      if (letters !== code) problems.push(`${at}: ${id} does not start with this file's code ${code}`);
-      else if (digits.length > 3) problems.push(`${at}: ${id} is not ${code} followed by 1 to 3 digits`);
-      else if (seen.has(id)) problems.push(`${at}: ${id} is declared twice`);
-      else {
-        seen.add(id);
-        declared.push({ at, id });
+      const item = RULE_ITEM.exec(line);
+      if (item && item[1] !== code) problems.push(`${at}: ${item[1]}${item[2]} does not start with this file's code ${code}`);
+      else if (item && item[2].length <= 3) {
+        const id = `${code}${item[2]}`;
+        if (items.has(id)) problems.push(`${at}: ${id} is declared twice`);
+        items.add(id);
+      }
+      for (const [id, digits] of line.matchAll(word)) {
+        if (digits.length > 3) {
+          if (!malformed.has(id)) problems.push(`${at}: ${id} is not ${code} followed by 1 to 3 digits`);
+          malformed.add(id);
+        } else if (!first.has(id)) first.set(id, at);
       }
     });
-    if (seen.size === 0 && !problems.some((p) => p.startsWith(`${file}:`))) problems.push(`${file}: declares no rules`);
+    for (const [id, at] of first) declared.push({ at, id });
+    if (first.size === 0 && problems.length === before) problems.push(`${file}: declares no rules`); // RT18
   }
 
   for (const { at, id } of declared) {

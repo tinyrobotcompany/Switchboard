@@ -14,22 +14,24 @@ code, and a hook that refuses a commit when a rule has no test.
 - RT4 A rules file is named `<CODE>-<topic>.md` with CODE 2 to 4 capital letters, directly in `docs/rules/`. Every
   other file under `docs/rules/`, at any depth and whatever its extension or case (`.MD`, `.txt`, a subfolder), fails
   with "the name is not <CODE>-<topic>.md", except `docs/rules/README.md`, which declares no rules.
-- RT5 A rule item is a line that starts, at its first column and outside a fenced code block, with `- ` and a token of
-  2 to 4 capital letters and digits (`[A-Z]{2,4}[0-9]+`) followed by a space or the line's end. Every other line,
-  indented items and prose bullets included, declares nothing. A rule item whose letters are not the file's CODE, or
-  whose number has more than 3 digits, fails.
-- RT6 An ID is declared once in its file, and a CODE belongs to one file only.
+- RT5 Every whole word in a rules file made of the file's CODE and digits (`RT7`) is a rule, wherever it stands: a list
+  item, backticks, a heading, a table, a quote or a code fence. No Markdown shape can hide a rule (design after review
+  round 2, Simon 2026-12-17). A rule's number has 1 to 3 digits; more fails. A line starting `- <letters><digits> ` whose
+  letters are not the file's CODE fails, as a mistyped rule.
+- RT6 An ID starts at most one `- <ID> ` line in its file (mentions elsewhere are fine), and a CODE belongs to one file
+  only.
 - RT7 `node .github/scripts/check-rule-tests.mjs` checks the current folder, exits 1 on any problem and 0 otherwise.
   `scripts/test.sh` runs it as its own line, unconditionally, under `set -e`, so the pre-commit hook (staged snapshot)
   and CI both fail on it. No rules files at all is a pass.
 - RT8 The failure lists every problem at once, never only the first.
 - RT9 The way of working is written down in `docs/rules/README.md`: rules first, shown to Simon; then the tests; then a
   review of the rules and tests (`/code-review medium`) before any production code; then the code.
-- RT16 The scan skips, at any depth, `.git`, `.artifacts`, `.worktrees`, `node_modules`, `bin`, `obj`, `.next`, `out`
-  and `TestResults`: no snapshot, fixture, package or build output is ever read.
-- RT18 Never silently pass (local review, 2026-12-17). A line outside a code fence that looks like a rule but is not
-  written `- <ID> ` (a colon or tab after the ID, `*` or `1.` bullets, indented, or the ID in bold) fails with
-  "looks like a rule but is not written '- <ID> ...'"; a rules file that declares no rule fails with "declares no rules".
+- RT16 The scan skips, at any depth outside `docs/rules/`, `.git`, `.artifacts`, `.worktrees`, `node_modules`, `bin`,
+  `obj`, `.next`, `out` and `TestResults`: no snapshot, fixture, package or build output is ever read. Inside
+  `docs/rules/` nothing is skipped: every entry there is a rules file, README.md, or a problem (a folder of any name,
+  a link, or something that is not a file).
+- RT18 Never silently pass: a rules file in which no word is a rule fails with "declares no rules"; the untested message
+  names the first line where the ID appears.
 - RT19 The command line always runs the check: it is a thin file that imports the check and runs it, with no condition
   that could make it exit 0 without checking (a link, another letter case or another path to it).
 - RT17 Codes starting with `Z` are reserved for the check's own test fixtures: a rules file with such a code fails, so

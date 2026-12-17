@@ -78,6 +78,13 @@ for (const skipped of ['.git', '.artifacts', '.worktrees', 'node_modules', 'bin'
   });
 }
 
+test('RT16: inside docs/rules/, something that is not a file or folder fails instead of being skipped', () => {
+  inRepo({ [RULES]: rules('ZQ1'), [TEST]: '// ZQ1' }, (root) => {
+    assert.equal(spawnSync('mkfifo', [path.join(root, 'docs/rules/pipe')]).status, 0);
+    assert.deepEqual(checkRuleTests(root, FIXTURES), ['docs/rules/pipe: is not a file']);
+  });
+});
+
 test('RT2, RT16: build output under a *.Tests/ project is never read, however big', () => {
   assert.deepEqual(check({ [RULES]: rules('ZQ1'), [TEST]: '// ZQ1', 'backend/A.Tests/bin/Release/A.dll': 'x'.repeat(2 * 1024 * 1024), 'backend/A.Tests/data.bin': 'x'.repeat(2 * 1024 * 1024) }), []);
 });
@@ -88,7 +95,9 @@ for (const [text, found] of [['(ZQ1)', true], ['ZQ1,', true], ['ZQ1', true], ['Z
   });
 }
 
-for (const name of ['Z-flow.md', 'ZQRST-flow.md', 'zq-flow.md', 'flow.md', 'ZQ_flow.md', 'ZQ-.md', 'ZQ-flow.MD', 'ZQ-flow.Md', 'ZQ-flow.txt', 'ZQ-flow', 'sub/ZQ-flow.md', 'sub/README.md', 'notes.txt']) {
+for (const name of ['Z-flow.md', 'ZQRST-flow.md', 'zq-flow.md', 'flow.md', 'ZQ_flow.md', 'ZQ-.md', 'ZQ-flow.MD', 'ZQ-flow.Md', 'ZQ-flow.txt', 'ZQ-flow', 'sub/ZQ-flow.md', 'sub/README.md', 'notes.txt',
+  // RT16: inside docs/rules/ no folder name is skipped.
+  ...['.git', '.artifacts', '.worktrees', 'node_modules', 'bin', 'obj', '.next', 'out', 'TestResults'].map((d) => `${d}/ZQ-flow.md`)]) {
   test(`RT4: a file named docs/rules/${name} is refused for its name`, () => {
     assert.deepEqual(check({ [`docs/rules/${name}`]: '- ZQ1 a rule.\n', [TEST]: '// ZQ1' }), [`docs/rules/${name}: the name is not <CODE>-<topic>.md`]);
   });
@@ -99,35 +108,37 @@ test('RT4: ZQRS-flow.md is accepted, and README.md declares nothing', () => {
   assert.deepEqual(check({ 'docs/rules/README.md': '# How\n\n- ZQ1 an example only.\n', [TEST]: '// nothing' }), []);
 });
 
-test('RT5: only a first-column "- <ID> " line declares a rule; prose bullets and fenced examples declare nothing', () => {
-  const text = [
-    '# ZQ', '',
-    '- See ADR-0006 for why.',
-    '- NOTE a prose bullet in capitals.',
-    '```', '- ZQ6 an example inside a fence.', '  - ZQ5 indented, inside a fence.', '```',
-    '- ZQ1 the one rule.',
-    '- ZQ2',
-  ].join('\n');
-  assert.deepEqual(check({ [RULES]: text, [TEST]: '// nothing' }), [untested('ZQ1', 9), untested('ZQ2', 10)]);
-});
-
+// RT5: every whole word made of the file's code and digits is a rule, whatever the Markdown around it.
 for (const [form, line] of [
-  ['colon', '- ZQ2: a rule.'],
-  ['tab', '- ZQ2\ta rule.'],
+  ['a list item', '- ZQ2 a rule.'],
+  ['a colon after it', '- ZQ2: a rule.'],
+  ['a tab after it', '- ZQ2\ta rule.'],
   ['bold', '- **ZQ2** a rule.'],
-  ['star bullet', '* ZQ2 a rule.'],
-  ['plus bullet', '+ ZQ2 a rule.'],
-  ['numbered', '1. ZQ2 a rule.'],
-  ['numbered with a parenthesis', '1) ZQ2 a rule.'],
-  ['indented', '  - ZQ2 a rule.'],
+  ['backticks', '- `ZQ2` a rule.'],
+  ['a star bullet', '* ZQ2 a rule.'],
+  ['a numbered item', '1. ZQ2 a rule.'],
+  ['an indented item', '  - ZQ2 a rule.'],
+  ['a quote', '> - ZQ2 a rule.'],
+  ['a heading', '## ZQ2'],
+  ['a table row', '| ZQ2 | a rule |'],
+  ['prose', 'As ZQ2 says, a rule.'],
+  ['an unclosed fence', '```\n- ZQ2 a rule.'],
+  ['a fence inside a longer fence', '````\n```\n````\n- ZQ2 a rule.'],
+  ['a closed fence', '```\n- ZQ2 a rule.\n```'],
 ]) {
-  test(`RT18: a rule written in the ${form} form fails instead of passing silently`, () => {
-    assert.deepEqual(check({ [RULES]: `- ZQ1 a rule.\n${line}\n`, [TEST]: '// ZQ1 ZQ2' }),
-      [`${RULES}:2: looks like a rule but is not written '- <ID> ...'`]);
+  test(`RT5: a rule in ${form} is declared, so it needs a test`, () => {
+    const text = `- ZQ1 a rule.\n${line}\n`;
+    const at = text.split('\n').findIndex((l) => /\bZQ2\b/.test(l)) + 1;
+    assert.deepEqual(check({ [RULES]: text, [TEST]: '// ZQ1' }), [untested('ZQ2', at)]);
+    assert.deepEqual(check({ [RULES]: text, [TEST]: '// ZQ1 ZQ2' }), []);
   });
 }
 
-test('RT18: a rules file that declares no rule fails', () => {
+test('RT5: capitals-and-digits words of no rules file in prose are not rules of this one', () => {
+  assert.deepEqual(check({ [RULES]: '- ZQ1 uses SHA256 and UTF8, see ADR-0006.\n', [TEST]: '// ZQ1' }), []);
+});
+
+test('RT18: a rules file in which no word is a rule fails', () => {
   assert.deepEqual(check({ [RULES]: '# ZQ\n\nOnly prose.\n', [TEST]: '// nothing' }), [`${RULES}: declares no rules`]);
 });
 
@@ -136,8 +147,9 @@ test('RT5: a rule item with another code, or more than 3 digits, fails', () => {
   assert.deepEqual(check({ [RULES]: rules('ZQ1234'), [TEST]: '// ZQ1234' }), [`${RULES}:3: ZQ1234 is not ZQ followed by 1 to 3 digits`]);
 });
 
-test('RT6: an ID declared twice in a file, or a CODE used by two files, fails', () => {
+test('RT6: an ID starting two rule items, or a CODE used by two files, fails; mentions elsewhere are fine', () => {
   assert.deepEqual(check({ [RULES]: rules('ZQ1', 'ZQ1'), [TEST]: '// ZQ1' }), [`${RULES}:4: ZQ1 is declared twice`]);
+  assert.deepEqual(check({ [RULES]: '- ZQ1 a rule.\n- ZQ2 unlike ZQ1, another.\n', [TEST]: '// ZQ1 ZQ2' }), []);
   assert.deepEqual(check({ [RULES]: rules('ZQ1'), 'docs/rules/ZQ-other.md': rules('ZQ2'), [TEST]: '// ZQ1 ZQ2' }),
     ['docs/rules/ZQ-other.md: the code ZQ is already used by docs/rules/ZQ-flow.md']);
 });
