@@ -674,4 +674,37 @@ describe('the answer form shows the way (F1–F7)', () => {
     fireEvent.click(screen.getByTestId('send-confirm-backdrop'))
     expect(screen.getByRole('dialog', { name: 'Send your answers to the planner?' })).toBeDefined()
   })
+
+  test('a question answered elsewhere while the confirmation is open: it follows, and closes when nothing is left (F13, boundary f)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let current = plan()
+    const sent = serve(() => ({ plans: [entry(current)], starting: [] }))
+    const form = await openForm()
+    fireEvent.change(field(form), { target: { value: 'Web' } })
+    fireEvent.click(sendButton(form))
+    expect(screen.getByRole('dialog', { name: 'Send your answers to the planner?' })).toBeDefined()
+
+    current = plan()
+    current.questions.find((q) => q.id === 'Q-07')!.status = 'answered'
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.queryByRole('button', { name: /^Send 0 answers?$/ })).toBeNull()
+    expect(sent).toEqual([])
+    vi.useRealTimers()
+  })
+
+  test('the confirmation\'s "Send N answers" sends exactly those N replies (F5)', async () => {
+    const sent = serve(() => ({ plans: [entry(plan())], starting: [] }))
+    const form = await openForm()
+    fireEvent.change(field(form), { target: { value: 'Web' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Next' }))
+    fireEvent.click(within(form).getByRole('button', { name: 'Later' }))
+    fireEvent.click(sendButton(form))
+
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Send your answers to the planner?' })).getByRole('button', { name: 'Send 2 answers' }))
+
+    await screen.findByText('Sent. The planner is reading your answers.')
+    expect(sent[0].body).toEqual({ revision: 7, replies: [{ kind: 'answer', target: 'Q-07', text: 'Web' }, { kind: 'later', target: 'Q-08', text: null }] })
+  })
 })

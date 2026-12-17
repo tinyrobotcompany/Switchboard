@@ -44,6 +44,11 @@ function Questions({ plan, sent, onClose, onSent }: { plan: PlanState; sent: str
   const found = questions.findIndex((q) => q.id === shownId)
   const at = found >= 0 ? found : 0
   const question = questions[at]
+  // The confirmation follows the plan's refresh: nothing (sendable) left, and it closes (F13).
+  const sendable = repliesOf(questions, current).length > 0
+    && questions.every((q) => !current[q.id] || problemOf(q.id, current[q.id]) === null)
+  // Adjusted while rendering, as React documents for state that follows new data.
+  if (confirming && !sending && !sendable) setConfirming(false)
 
   if (result && !('error' in result)) return <Done result={result} onClose={onClose} />
   if (!question) {
@@ -97,7 +102,7 @@ function Questions({ plan, sent, onClose, onSent }: { plan: PlanState; sent: str
     if (first) setShownId(first.id)
   }
   const send = async (items: PlanReplyItem[]) => {
-    if (sending) return // Sent once, whatever the clicks (boundary f).
+    if (sending || items.length === 0) return // Sent once, and never an empty list (boundary f, F13).
     if (changed()) return // Checked again on the confirmation's Send (F9).
     setSending(true)
     setError(null)
