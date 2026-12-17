@@ -26,6 +26,9 @@ the UI part (APU). Contract: `docs/contracts/stack-review.md`, `docs/contracts/p
   last label of digits only) is refused, in `stackReviewProblems` and `StackReviewRules` alike (the nit left open on #205).
 - APB6 The read endpoint needs the session cookie and Switchboard's Host, like every plan read; as a GET it does not
   check Origin and sends no CORS headers.
+- APB20 The read answers with the plan's `revision` too, read before and again after the review file; when they differ
+  it answers 409 "The plan changed while it was read. Try again." The Plan tab sends that revision with a decision, and the
+  planner writes the review file before it records the revision that names it (Simon, 2026-12-17).
 
 ## Approval replies
 

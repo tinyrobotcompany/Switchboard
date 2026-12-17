@@ -42,6 +42,31 @@ public sealed class PlanFolderTests : IDisposable
     }
 
     [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void A_stack_review_carries_the_revision_it_was_read_at() // APB20
+    {
+        var id = state.AddFixture("good/plant-care-a1");
+
+        var good = Assert.IsType<OutputRead.Good>(Folder.ReadOutput(id, "stack-review"));
+
+        Assert.Equal(31, good.Revision);
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void A_plan_that_moves_to_another_revision_while_its_review_is_read_is_refused() // APB20
+    {
+        var id = state.AddFixture("good/plant-care-a1");
+        Assert.IsType<OutputRead.Good>(Folder.ReadOutput(id, "stack-review")); // Precondition: served when it stays still.
+        var plan = state.ReadPlan(id);
+        plan["revision"] = 32;
+
+        var read = Folder.ReadOutput(id, "stack-review", afterFileRead: () => state.WritePlan(id, plan.ToJsonString()));
+
+        Assert.IsType<OutputRead.Changed>(read);
+    }
+
+    [Fact]
     public void The_hostile_plan_is_read_as_it_is_written_for_the_view_to_show_as_text()
     {
         var id = state.AddFixture("hostile");

@@ -61,13 +61,13 @@ ADR-0004 rule 4 requires only of state-changing requests; no CORS headers are se
 |---|---|
 | `GET /api/plans` | `{ "plans": [ entry ] }` |
 | `GET /api/plans/{id}` | one `entry`, or `404` for an invalid or unknown id |
-| `GET /api/plans/{id}/outputs/{output}` | `{ "output": { id, title, kind, parts }, "review" }` for an output of kind `stackReview` |
+| `GET /api/plans/{id}/outputs/{output}` | `{ "output": { id, title, kind, parts }, "revision", "review" }` for an output of kind `stackReview` |
 
 An `entry` is `{ "plan": <plan.json, masked>, "workflow": { name, version, steps: [{id, name}], approvals: [{id, step,
 what}] } | null, "unreadable"?: true }`; `workflow` is `null` when the copy cannot be read. Changes reach the event
 stream as `plan` and `planRemoved` events (session-model.md).
 
-**A stack review (APB1 to APB6).** `GET /api/plans/{id}/outputs/{output}` serves the output named in the checked
+**A stack review (APB1 to APB6, APB20).** `GET /api/plans/{id}/outputs/{output}` serves the output named in the checked
 `plan.json`, read from that plan's folder by its own `file` name, never by anything in the request: opened once by the system's
 own `open`, never following a link and never waiting on a pipe, and read only through that handle, a plain file of at
 most 1 MiB. It is checked with `stack-review.schema.json` and then by the
@@ -75,7 +75,9 @@ stack review rules (shared cases in `test/fixtures/plan/stack-review-cases.json`
 plan reads. An unknown plan or output is `404`; an output of another kind is `404` ("Only stack reviews are shown
 here for now."); a review that is a link, a folder, a named pipe, over 1 MiB, or refused by its schema or rules is `409` with the
 first problem, never shown in part. A missing review makes the plan break its own rules, so it is `404` like any
-refused plan.
+refused plan. `revision` is the plan's revision, read before and again after the review file; when the two differ the answer is
+409 "The plan changed while it was read. Try again." A decision on the review is sent for that revision. The planner
+writes the review file before it records the revision that names it, so an equal revision means this review.
 
 ## Starting a plan (#170, #197)
 
