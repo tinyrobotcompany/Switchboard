@@ -133,14 +133,14 @@ export function needsYouText(count: number): string {
 }
 
 /**
- * The stack review the plan's approval wait names, by its kind, never by its id or the approval's; null unless every
- * output the approval names is a stack review, so nothing is approved here unseen (APU1).
+ * The stack review the plan's approval wait names, by its kind, never by its id or the approval's; null unless the
+ * approval names exactly one output and it is a stack review, since the view shows one review (APU1).
  */
 export function reviewOutputOf(plan: PlanEntry['plan']): string | null {
   const waiting = plan.waitingFor
-  if (waiting?.kind !== 'approval' || waiting.outputs.length === 0) return null
-  const isReview = (id: string) => plan.outputs?.some((output) => output.id === id && output.kind === 'stackReview') ?? false
-  return waiting.outputs.every(isReview) ? waiting.outputs[0] : null
+  if (waiting?.kind !== 'approval' || waiting.outputs.length !== 1) return null
+  const [only] = waiting.outputs
+  return plan.outputs?.some((output) => output.id === only && output.kind === 'stackReview') ? only : null
 }
 
 function sentOf(plan: PlanEntry['plan'], sent: string[]): Pick<PlanSummary, 'sent' | 'offered'> {

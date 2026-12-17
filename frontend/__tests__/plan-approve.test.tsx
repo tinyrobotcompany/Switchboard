@@ -130,6 +130,21 @@ describe('opening the review (APU1, APU2)', () => {
     expect(within(card).queryByRole('button', { name: /^Review/ })).toBeNull()
   })
 
+  test('an approval that names two stack reviews cannot be given here: only one is ever shown (APU1)', async () => {
+    const plan = a1()
+    const loose = plan as unknown as { outputs: { id: string; kind: string; step: string }[]; waitingFor: { approval: string; outputs: string[] } }
+    loose.outputs.push({ ...loose.outputs[0], id: 'stack-review-2', title: 'Second stack review' } as never)
+    loose.waitingFor = { ...loose.waitingFor, outputs: ['stack-review', 'stack-review-2'] }
+    serve(() => [entry(plan)])
+    const list = await showList()
+    const card = within(list).getAllByRole('article').find((item) => within(item).queryByText('Approval A1') !== null)!
+    expect(card).toBeDefined() // Precondition: shown, waiting at A1.
+    expect(loose.outputs.filter((output) => output.kind === 'stackReview')).toHaveLength(2) // Both are stack reviews.
+
+    expect(within(card).getByText('This approval cannot be given here yet.')).toBeDefined()
+    expect(within(card).queryByRole('button', { name: /^Review/ })).toBeNull()
+  })
+
   test('the review is read from the server when it opens, and says it is loading meanwhile (APU2)', async () => {
     let release: () => void = () => {}
     const { reads } = serve(() => [entry(a1())], { review: () => new Promise((done) => { release = () => done(answer(200, reviewOf())) }) })
