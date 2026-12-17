@@ -149,7 +149,8 @@ function useTabShortcuts(choose: (tab: Tab) => void) {
     const down = (event: KeyboardEvent) => {
       setArmed(modifiersHeld(event, isMac))
       const tab = tabShortcut(event, isMac)
-      if (tab === null) return
+      // A modal question is open: nothing behind it, the tabs included, takes a key (APU11).
+      if (tab === null || document.querySelector('[aria-modal="true"]') !== null) return
       event.preventDefault()
       event.stopPropagation()
       choose(tab)
