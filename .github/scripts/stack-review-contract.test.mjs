@@ -43,7 +43,8 @@ const badReviews = [
   ['change without an ADR', (r) => { layer(r, 'frontend-mobile').adr = null; }, 'frontend-mobile: a change names its ADR'],
   ['keep with an ADR', (r) => { r.layers[0].adr = 'Use Swift'; }, 'language-runtime: only a change names an ADR'],
   ['not applicable with a choice', (r) => { layer(r, 'ai-agents').choice = 'OpenAI'; }, 'ai-agents: a layer that is not applicable has no choice'],
-  ['keep without a choice', (r) => { r.layers[0].choice = null; }, 'language-runtime: keep and change name the choice'],
+  ['change without a choice', (r) => { layer(r, 'frontend-mobile').choice = null; }, 'frontend-mobile: a change names its choice'],
+  ['keep with a choice of its own', (r) => { r.layers[0].choice = 'Swift only'; }, 'language-runtime: keep is the standard as it stands, so it names no choice'],
   ['a keep layer without a fact', (r) => { r.facts = r.facts.filter((f) => f.layer !== 'testing'); }, 'testing: needs a fact checked'],
   ['a fact on a layer that is not applicable', (r) => { r.facts.push({ ...r.facts[0], layer: 'ai-agents' }); }, 'a fact names ai-agents, which is not applicable'],
   ['a fact on an unknown layer', (r) => { r.facts[0].layer = 'mainframe'; }, '/facts/0/layer: must be one of'],
@@ -58,6 +59,11 @@ const badReviews = [
   ['a fingerprint that is not SHA-256', (r) => { r.standard.sha256 = 'abc'; }, '/standard/sha256: must match'],
   ['a standard file with a control character', (r) => { r.standard.file = '~/.codex/AGENTS.md\n'; }, '/standard/file: must match'],
 ];
+const hidden = ['\u061c', '\u200b', '\u200c', '\u200d', '\ufeff', '\u00ad', '\u2060', '\u180e', '\u{e0001}'];
+for (const char of hidden) {
+  badReviews.push([`a standard file holding hidden U+${char.codePointAt(0).toString(16).padStart(4, '0')}`, (r) => { r.standard.file = `~/.codex/${char}AGENTS.md`; }, '/standard/file: holds a hidden or control character']);
+  badReviews.push([`a source holding hidden U+${char.codePointAt(0).toString(16).padStart(4, '0')}`, (r) => { r.facts[0].source = `https://example.com/${char}x`; }, '/facts/0/source']);
+}
 const invisible = ['\u0085', '\u009f', '\u2028', '\u2029', '\u200e', '\u200f', '\u202a', '\u202e', '\u2066', '\u2069'];
 for (const char of invisible) {
   badReviews.push([`a source holding U+${char.codePointAt(0).toString(16).padStart(4, '0')}`, (r) => { r.facts[0].source = `https://evil.example/${char}moc.elgoog`; }, '/facts/0/source: must match']);
@@ -65,8 +71,8 @@ for (const char of invisible) {
 }
 badReviews.push(['a source with a non-ASCII host', (r) => { r.facts[0].source = 'https://exämple.com'; }, '/facts/0/source: must match']);
 badReviews.push(['a layer label that is not its layer, in the review and the output alike', (r) => { r.layers[1].label = 'Frontend or mobile'; }, 'backend: its label must be "Backend"']);
-for (const scheme of ['http://example.com', 'javascript:alert(1)', 'https://exa mple.com', 'https://example.com/"x', "https://example.com/'x", 'https://example.com/<x>', 'https://example.com/\u0007', 'https://example.com/\u007f', 'ftp://example.com', 'https://']) {
-  badReviews.push([`a source ${JSON.stringify(scheme)}`, (r) => { r.facts[0].source = scheme; }, '/facts/0/source: must match']);
+for (const scheme of ['https://learn.microsoft.com@evil.example/', 'https://user:pw@example.com/', 'https://evil.example\\@learn.microsoft.com/', 'https://evil.example\\learn.microsoft.com', 'https://#x', 'https:///path', 'https://?q', 'https://:443/', 'https://localhost/', 'https://exa_mple.com/', 'http://example.com', 'javascript:alert(1)', 'https://exa mple.com', 'https://example.com/"x', "https://example.com/'x", 'https://example.com/<x>', 'https://example.com/\u0007', 'https://example.com/\u007f', 'ftp://example.com', 'https://']) {
+  badReviews.push([`a source ${JSON.stringify(scheme)}`, (r) => { r.facts[0].source = scheme; }, '/facts/0/source: ']);
 }
 
 for (const [name, edit, reason] of badReviews) {
@@ -86,6 +92,25 @@ test('the output parts must be the nine layers with their labels, in order, so S
     const other = structuredClone(output);
     edit(other);
     assert.ok(stackReviewProblems(good, plan, other).some((p) => p.includes('the output parts must be the nine layers')), name);
+  }
+});
+
+test('a source with a port, path, query, fragment or percent-encoding is accepted', () => {
+  for (const source of ['https://example.com', 'https://example.com:8443/a/b?x=1&y=%C3%A9#part', 'https://sub.example-site.co.uk/path_(1)/~x']) {
+    assert.deepEqual(problemsOf(change((r) => { r.facts[0].source = source; })), [], source);
+  }
+});
+
+test('the output must be the plan\'s S5 stack review, and a missing one is a problem, not a crash', () => {
+  assert.deepEqual(stackReviewProblems(good, plan, undefined), ['the stack review has no output in the plan']);
+  for (const [name, edit, reason] of [
+    ['another kind', (o) => { o.kind = 'document'; }, 'the stack review output must be of kind stackReview'],
+    ['another step', (o) => { o.step = 'S7'; }, 'the stack review output belongs to S5'],
+    ['another file', (o) => { o.file = 'review.json'; }, 'the stack review output file must be stack-review.json'],
+  ]) {
+    const other = structuredClone(output);
+    edit(other);
+    assert.ok(stackReviewProblems(good, plan, other).some((p) => p.includes(reason)), name);
   }
 });
 

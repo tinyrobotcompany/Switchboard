@@ -21,11 +21,18 @@ which checks it the same way before recording the output.
 ## Rules (`stackReviewProblems`)
 
 - The layers are the nine above, once each, in that order, each with the label the contract gives it (`STACK_LAYERS`).
-- A `keep` or `change` layer names its `choice` and at least one alternative; a `notApplicable` layer has no `choice` (TCH-03).
+- `keep` means the standard as it stands, so a keep layer names no `choice`. Any departure, a narrower choice included
+  ("Swift only" from "Swift and Next.js"), is a `change` that names its `choice`. A `notApplicable` layer has no `choice`.
+- A `keep` or `change` layer has at least one alternative (TCH-03).
 - A `change` names the ADR to write in S7; `keep` and `notApplicable` name none (TCH-05).
 - Every `keep` or `change` layer has at least one fact checked, and no fact names a layer that is not applicable (TCH-04).
 - Every question a layer is based on is in the plan and answered or not applicable.
 - Every `checkedAt` is a date that exists.
+- Every `source` is parsed as a URL: `https`, a host with at least one dot, no user name or password, and the host
+  shown in the text is the host it opens (`https://learn.microsoft.com@evil.example/` is refused).
+- `standard.file` and every `source` hold no control, format (bidi marks, zero-width characters, BOM), line or paragraph
+  separator character (Unicode categories Cc, Cf, Zl, Zp).
+- The output is the plan's S5 output of kind `stackReview` in `stack-review.json`; a missing output is a problem.
 - The output's `parts` in `plan.json` are `STACK_LAYERS`, the same ids and labels in the same order, so Simon
   can comment on one row (PIX-05) and the Plan tab can show the table (TCH-07).
 

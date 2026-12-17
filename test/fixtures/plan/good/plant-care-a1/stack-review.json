@@ -13,7 +13,7 @@
       "label": "Language and runtime",
       "standard": "Swift; C# on .NET 10; TypeScript",
       "proposal": "keep",
-      "choice": "Swift for the app, C# on .NET 10 for the backend",
+      "choice": null,
       "reason": "An iPhone app with a small backend (Q-07, Q-13)",
       "basedOn": [
         "Q-07",
@@ -33,7 +33,7 @@
       "label": "Backend",
       "standard": ".NET 10 modular monolith on Azure Functions",
       "proposal": "keep",
-      "choice": ".NET 10 on Azure Functions (Flex Consumption)",
+      "choice": null,
       "reason": "Reminders need a scheduled job; cost must stay minimal (Q-12, Q-15)",
       "basedOn": [
         "Q-12",
@@ -71,9 +71,9 @@
       "id": "data-storage",
       "label": "Data and storage",
       "standard": "Cosmos DB Serverless, off by default",
-      "proposal": "keep",
+      "proposal": "change",
       "choice": "Azure Table Storage",
-      "reason": "Few records per user (Q-12)",
+      "reason": "Few records per user; Table Storage costs less than Cosmos DB Serverless (Q-12)",
       "basedOn": [
         "Q-12"
       ],
@@ -84,14 +84,14 @@
           "against": "Outside the standard; a second toolchain to maintain"
         }
       ],
-      "adr": null
+      "adr": "Store plants in Azure Table Storage"
     },
     {
       "id": "hosting-iac",
       "label": "Hosting and infrastructure (IaC)",
       "standard": "Azure, Bicep, francecentral",
       "proposal": "keep",
-      "choice": "Azure in francecentral, Bicep",
+      "choice": null,
       "reason": "No other region is needed (Q-13)",
       "basedOn": [
         "Q-13"
@@ -110,7 +110,7 @@
       "label": "CI/CD",
       "standard": "GitHub Actions with OIDC; TestFlight through Fastlane",
       "proposal": "keep",
-      "choice": "GitHub Actions, Fastlane, TestFlight",
+      "choice": null,
       "reason": "The standard delivery path fits (Q-18)",
       "basedOn": [
         "Q-18"
@@ -129,7 +129,7 @@
       "label": "Testing",
       "standard": "Unit, integration and contract tests; 80% coverage",
       "proposal": "keep",
-      "choice": "XCTest and xUnit, 80% line coverage",
+      "choice": null,
       "reason": "No constraint differs from the standard (Q-12)",
       "basedOn": [
         "Q-12"
@@ -148,7 +148,7 @@
       "label": "Identity and security",
       "standard": "Managed identity, Key Vault, private networking",
       "proposal": "keep",
-      "choice": "Sign in with Apple, managed identity, Key Vault",
+      "choice": null,
       "reason": "Accounts are per user (Q-16)",
       "basedOn": [
         "Q-16"

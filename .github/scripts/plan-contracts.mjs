@@ -129,6 +129,21 @@ export const STACK_LAYERS = [
   { id: 'ai-agents', label: 'AI and agent frameworks' },
 ];
 
+// Controls, format characters (bidi marks, zero-width characters, the BOM) and line or paragraph separators.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
+/** Why a fact's source is not a plain https link to the host it shows, or null. Parsed, never only pattern-matched. */
+function sourceProblemOf(source) {
+  if (HIDDEN.test(source)) return 'holds a hidden or control character';
+  let url;
+  try { url = new URL(source); } catch { return 'is not a URL'; }
+  if (url.protocol !== 'https:') return 'must be https';
+  if (url.username || url.password) return 'must not hold a user name or password';
+  const shown = /^https:\/\/([^/?#:]*)/i.exec(source)?.[1].toLowerCase() ?? '';
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(url.hostname) || url.hostname !== shown) return 'must open the host it shows';
+  return null;
+}
+
 const isRealDate = (text) => {
   const [year, month, day] = text.split('-').map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
@@ -138,7 +153,12 @@ const isRealDate = (text) => {
 /** Problems with a stack review (docs/contracts/stack-review.md), for the plan and output that hold it.
  * Run after the schema: it relies on the shapes the schema checks. */
 export function stackReviewProblems(review, plan, output) {
+  if (!output) return ['the stack review has no output in the plan'];
   const problems = [];
+  if (output.kind !== 'stackReview') problems.push('the stack review output must be of kind stackReview');
+  if (output.step !== 'S5') problems.push('the stack review output belongs to S5');
+  if (output.file !== 'stack-review.json') problems.push('the stack review output file must be stack-review.json');
+  if (HIDDEN.test(review.standard.file)) problems.push('/standard/file: holds a hidden or control character');
   if (review.planId !== plan.id) problems.push(`the stack review is for ${review.planId}, not ${plan.id}`);
   const order = STACK_LAYERS.map((l) => l.id).join(', ');
   if (review.layers.map((l) => l.id).join(', ') !== order) problems.push(`layers must be ${order}, once each, in that order`);
@@ -154,7 +174,9 @@ export function stackReviewProblems(review, plan, output) {
     const inUse = layer.proposal !== 'notApplicable';
     if (inUse) applicable.add(layer.id);
     if (inUse && layer.alternatives.length === 0) problems.push(`${layer.id}: keep and change need an alternative`);
-    if (inUse && layer.choice === null) problems.push(`${layer.id}: keep and change name the choice`);
+    // Keep is the standard as it stands; any departure, a narrower choice included, is a change (TCH-05).
+    if (layer.proposal === 'keep' && layer.choice !== null) problems.push(`${layer.id}: keep is the standard as it stands, so it names no choice`);
+    if (layer.proposal === 'change' && layer.choice === null) problems.push(`${layer.id}: a change names its choice`);
     if (!inUse && layer.choice !== null) problems.push(`${layer.id}: a layer that is not applicable has no choice`);
     if (layer.proposal === 'change' && layer.adr === null) problems.push(`${layer.id}: a change names its ADR`);
     if (layer.proposal !== 'change' && layer.adr !== null) problems.push(`${layer.id}: only a change names an ADR`);
@@ -166,6 +188,8 @@ export function stackReviewProblems(review, plan, output) {
   }
   review.facts.forEach((fact, index) => {
     if (!isRealDate(fact.checkedAt)) problems.push(`/facts/${index}/checkedAt: must be a real date`);
+    const sourceProblem = sourceProblemOf(fact.source);
+    if (sourceProblem) problems.push(`/facts/${index}/source: ${sourceProblem}`);
     if (!applicable.has(fact.layer) && review.layers.some((l) => l.id === fact.layer)) problems.push(`a fact names ${fact.layer}, which is not applicable`);
   });
   for (const id of applicable) if (!review.facts.some((f) => f.layer === id)) problems.push(`${id}: needs a fact checked (TCH-04)`);
