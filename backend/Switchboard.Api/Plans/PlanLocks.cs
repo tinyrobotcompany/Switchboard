@@ -29,12 +29,27 @@ public static class PlanLocks
     public static SemaphoreSlim For(string planId) => Locks.GetOrAdd(planId, _ => new SemaphoreSlim(1, 1));
 
     /// <summary>
-    /// The terminal Switchboard started the plan's planner in, as it recorded it in the plan's start.json (rule R6).
-    /// plan.json's <c>planner.terminal</c> is written by the agent, so it is never used to choose where to type or what to end.
+    /// Every connect, across all plans, one at a time (CP14): the check that a terminal is no other plan's planner and the
+    /// write that records it are never interleaved with another connect.
     /// </summary>
-    public static string? PlannerTerminal(string planFolder)
+    public static SemaphoreSlim Connects { get; } = new(1, 1);
+
+    /// <summary>Switchboard's own record of the terminal Simon connected as a plan's planner (CP4): outside the plan folder.</summary>
+    public static string ConnectionFile(string stateDirectory, string planId) =>
+        FolderIn(Path.Combine(stateDirectory, "planners"), planId) + ".json";
+
+    /// <summary>
+    /// The plan's recorded planner (CP1, CP5): the terminal Simon connected it to, or else the one Switchboard started it in, as
+    /// recorded in start.json (rule R6). Both are written by Switchboard only. plan.json's <c>planner.terminal</c>, or any
+    /// other file the agent writes in its plan folder, is never used to choose where to type or what to end.
+    /// </summary>
+    public static string? RecordedPlanner(string stateDirectory, string planId, string planFolder) =>
+        TerminalIn(ConnectionFile(stateDirectory, planId)) ?? TerminalIn(Path.Combine(planFolder, "start.json"));
+
+    /// <summary>The terminal a small JSON file of Switchboard's names; null for a link, a file over 32 KiB or anything unreadable (CP11).</summary>
+    private static string? TerminalIn(string path)
     {
-        var file = new FileInfo(Path.Combine(planFolder, "start.json"));
+        var file = new FileInfo(path);
         if (!file.Exists || file.LinkTarget is not null || file.Length > 32 * 1024)
         {
             return null;
@@ -43,7 +58,8 @@ public static class PlanLocks
         try
         {
             using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(file.FullName));
-            return document.RootElement.TryGetProperty("terminal", out var terminal) && terminal.ValueKind == System.Text.Json.JsonValueKind.String
+            return document.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                && document.RootElement.TryGetProperty("terminal", out var terminal) && terminal.ValueKind == System.Text.Json.JsonValueKind.String
                 ? terminal.GetString()
                 : null;
         }

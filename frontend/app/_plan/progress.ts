@@ -33,8 +33,10 @@ export interface PlanSummary {
   unreadable: boolean
   /** The next approval the plan will wait for, when it is not waiting at one now (WF-07); null when none is left. */
   nextApproval: { id: string; what: string } | null
-  /** The terminal its planner runs in, or null when none is recorded (#197: the card leads there). */
+  /** The planner Switchboard recorded (CP1), or null: the card leads there, never to what plan.json names (CP5). */
   planner: string | null
+  /** The terminal the agent wrote in plan.json: only listed first when Simon connects its planner, never chosen (CP3). */
+  named: string | null
   /** What Simon sent and the planner has not read yet, said on the card; and whether anything is left to answer here (R13). */
   sent: { count: number; text: string } | null
   offered: boolean
@@ -43,7 +45,7 @@ export interface PlanSummary {
 /** S11 and S12 are the Build view's steps (PRD §5.1, PUI-03). */
 const BuildSteps = new Set(['S11', 'S12'])
 
-export function summarise({ plan, workflow, unreadable = false, sent = [] }: PlanEntry): PlanSummary {
+export function summarise({ plan, workflow, unreadable = false, sent = [], plannerTerminal = null }: PlanEntry): PlanSummary {
   // An approval closes its step, so the next one is the first whose step is not finished. The history cannot say:
   // it may hold only the latest entries.
   const finished = new Set(plan.steps.filter((s) => s.status === 'done' || s.status === 'notApplicable').map((s) => s.id))
@@ -62,7 +64,8 @@ export function summarise({ plan, workflow, unreadable = false, sent = [] }: Pla
     },
     unreadable,
     nextApproval: next ? { id: next.id, what: next.what } : null,
-    planner: plan.planner?.terminal ?? null,
+    planner: plannerTerminal,
+    named: plan.planner?.terminal ?? null,
     ...sentOf(plan, sent),
     steps,
     current,

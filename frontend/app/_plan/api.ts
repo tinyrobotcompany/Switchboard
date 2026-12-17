@@ -54,6 +54,12 @@ export interface PlanEntry {
   unreadable?: boolean
   /** Questions (or S4) with answers saved for the current revision, not read by the planner yet (R13). */
   sent?: string[]
+  /**
+   * The planner Switchboard recorded for the plan (CP1): the terminal Simon connected, or the one Switchboard started it in,
+   * even when it has ended; null for none. Missing from an older Switchboard, which means the same as null. Never what the
+   * agent wrote in plan.json.
+   */
+  plannerTerminal?: string | null
 }
 
 /**
@@ -203,6 +209,7 @@ function isPlanEntry(value: unknown): value is PlanEntry {
     && waitingOk && workflowOk
     && (unreadable === undefined || typeof unreadable === 'boolean')
     && (sent === undefined || (Array.isArray(sent) && sent.every(isString)))
+    && (value.plannerTerminal === undefined || isStringOrNull(value.plannerTerminal)) // CP1
 }
 
 /** Whether a starting plan has every field the Plan tab reads, of the type it reads it as. */
@@ -222,7 +229,7 @@ export interface PlanReplyItem {
 }
 
 /** What became of a send: told the planner now, once it waits, or saved for a planner that has ended. */
-export type SendResult = { notice: 'sent' | 'waiting' } | { notice: 'plannerEnded'; message: string } | { error: string }
+export type SendResult = { notice: 'sent' | 'waiting' } | { notice: 'plannerEnded' | 'plannerUnknown'; message: string } | { error: string }
 
 /** POST /api/plans/{id}/replies (#171): every reply at once, for the revision Simon saw. */
 export async function sendReplies(planId: string, revision: number, replies: PlanReplyItem[]): Promise<SendResult> {
@@ -238,9 +245,27 @@ export async function sendReplies(planId: string, revision: number, replies: Pla
     if (body?.notice === 'plannerEnded') {
       return { notice: 'plannerEnded', message: typeof body.message === 'string' ? body.message : 'Saved. Its planner has ended: start it again to read them.' }
     }
+    if (body?.notice === 'plannerUnknown') { // CP7
+      return { notice: 'plannerUnknown', message: typeof body.message === 'string' ? body.message : "Saved. Switchboard does not know this plan's planner: connect it from the plan's card." }
+    }
     return { notice: body?.notice === 'waiting' ? 'waiting' : 'sent' }
   } catch {
     return { error: 'Could not reach Switchboard. Your answers are kept: try again.' }
+  }
+}
+
+/** POST /api/plans/{id}/planner (CP4): records the running terminal Simon chose as the plan's planner, or says why not. */
+export async function connectPlanner(planId: string, terminal: string): Promise<{ done: true } | { error: string }> {
+  try {
+    const response = await fetch(`/api/plans/${encodeURIComponent(planId)}/planner`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ terminal }),
+      credentials: 'same-origin',
+    })
+    return response.ok ? { done: true } : { error: await reasonFor(response, 'connect the planner') }
+  } catch {
+    return { error: 'Could not reach Switchboard. Try again.' }
   }
 }
 
