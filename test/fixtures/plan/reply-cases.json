@@ -14,6 +14,18 @@
     { "name": "a question of a step the plan is not waiting for", "plan": "plant-care-s3", "patch": { "waitingFor": { "kind": "followUpsDone", "step": "S4", "approval": null, "outputs": [] } }, "reply": { "kind": "answer", "target": "Q-07", "text": "x" }, "problem": "the plan is not waiting for an answer to Q-07" },
     { "name": "follow-ups done while answers are awaited", "plan": "plant-care-s3", "reply": { "kind": "followUpsDone", "target": "S4", "text": null }, "problem": "the plan is not waiting for the follow-up questions to end" },
     { "name": "follow-ups done when asked", "plan": "plant-care-s3", "patch": { "waitingFor": { "kind": "followUpsDone", "step": "S4", "approval": null, "outputs": [] } }, "reply": { "kind": "followUpsDone", "target": "S4", "text": null }, "problem": null },
-    { "name": "one more follow-up question when asked", "plan": "plant-care-s3", "patch": { "waitingFor": { "kind": "followUpsDone", "step": "S4", "approval": null, "outputs": [] } }, "reply": { "kind": "moreFollowUps", "target": "S4", "text": "What about offline play?" }, "problem": null }
+    { "name": "one more follow-up question when asked", "plan": "plant-care-s3", "patch": { "waitingFor": { "kind": "followUpsDone", "step": "S4", "approval": null, "outputs": [] } }, "reply": { "kind": "moreFollowUps", "target": "S4", "text": "What about offline play?" }, "problem": null },
+    { "name": "APB7: approve the approval the plan waits for", "plan": "plant-care-a1", "reply": {"kind": "approve", "target": "A1", "text": null}, "problem": null },
+    { "name": "APB7: approve with a note", "plan": "plant-care-a1", "reply": {"kind": "approve", "target": "A1", "text": "Good stack"}, "problem": null },
+    { "name": "APB7: request changes", "plan": "plant-care-a1", "reply": {"kind": "requestChanges", "target": "A1", "text": "Keep Cosmos DB"}, "problem": null },
+    { "name": "APB7: approve another approval", "plan": "plant-care-a1", "reply": {"kind": "approve", "target": "A2", "text": null}, "problem": "the plan is not waiting for A2" },
+    { "name": "APB7: approve while the plan waits for answers", "plan": "plant-care-s3", "reply": {"kind": "approve", "target": "A1", "text": null}, "problem": "the plan is not waiting for A1" },
+    { "name": "APB7: approve an old revision", "plan": "plant-care-a1", "reply": {"kind": "approve", "target": "A1", "text": null, "revision": 30}, "problem": "the plan has moved on: reload it" },
+    { "name": "APB8: a comment on the whole review", "plan": "plant-care-a1", "reply": {"kind": "comment", "target": "A1", "text": "Looks right"}, "problem": null },
+    { "name": "APB8: a comment on one row", "plan": "plant-care-a1", "reply": {"kind": "comment", "target": "A1", "text": "Why not Cosmos DB?", "part": {"output": "stack-review", "id": "data-storage"}}, "problem": null },
+    { "name": "APB8: a comment on an output that is not there", "plan": "plant-care-a1", "reply": {"kind": "comment", "target": "A1", "text": "x", "part": {"output": "prd", "id": "G-02"}}, "problem": "there is no output prd" },
+    { "name": "APB8: a comment on a row that is not there", "plan": "plant-care-a1", "reply": {"kind": "comment", "target": "A1", "text": "x", "part": {"output": "stack-review", "id": "mainframe"}}, "problem": "there is no part mainframe in stack-review" },
+    { "name": "APB8: a comment on another approval", "plan": "plant-care-a1", "reply": {"kind": "comment", "target": "A2", "text": "x"}, "problem": "the plan is not waiting for A2" },
+    { "name": "APB8: a comment on an output this approval is not for", "plan": "plant-care-a1", "patch": { "waitingFor": { "kind": "approval", "step": "S5", "approval": "A1", "outputs": [] } }, "reply": { "kind": "comment", "target": "A1", "text": "x", "part": { "output": "stack-review", "id": "backend" } }, "problem": "A1 is not for output stack-review" }
   ]
 }

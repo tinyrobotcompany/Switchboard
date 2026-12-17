@@ -134,7 +134,7 @@ definition file, a new workflow version, and an ADR if it changes an approval po
 | WF-02 | The planner follows the steps in order and does not start a step before the previous one's exit is met. |
 | WF-03 | A step marked "not applicable" records who decided it and why. |
 | WF-04 | All base questions are asked in every project. Follow-up questions are asked only after all base questions are answered. |
-| WF-05 | The planner never passes an approval point (A1 to A7) without Simon's explicit approval, given in the Plan tab (PIX-04) or in the planner's terminal. Both count the same, and the first one given wins. |
+| WF-05 | The planner never passes an approval point (A1 to A7) without Simon's explicit approval, given only in the Plan tab (PIX-04; Simon, 2026-12-17). |
 | WF-06 | Each plan's PRD header records the workflow version it followed and the date each approval was given. |
 | WF-07 | The Plan tab shows each plan's current step and the next approval it waits for. A plan waiting at an approval point or for answers counts as "needs Simon" (UI-02). |
 | WF-08 | An approved plan or instruction change in S12 goes back through the steps from the earliest one it affects (§5.1). |
@@ -257,7 +257,7 @@ Screens 1, 4 and 5 of the mockups.
 | PUI-01 | Plan is its own top-level tab in Switchboard, beside Sessions. It opens on a list of all plans, each showing its repository, current workflow step (WF-07), gate progress and whether it needs Simon. Selecting a plan opens it. |
 | PUI-02 | The Plan tab shows how many plans need Simon, the same way sessions that need him are flagged, so a waiting approval is seen from either tab. |
 | PUI-03 | Each plan has two views, **Planning** (S1–S10: questions, drafts and approvals, PIX) and **Build** (S11–S12: the board, ready issues, agent starts and feedback). A plan opens on Planning until its backlog is on the board (S10), then on Build. Simon can switch between the two at any time. The builder agents themselves, with their cards and terminals, stay in Sessions. |
-| PUI-04 | The planner's own session is listed in Sessions, marked "Planner" with the plan's name. Simon answers and approves it in the Planning view; its terminal is there for anything else. |
+| PUI-04 | The planner's own session is listed in Sessions, marked "Planner" with the plan's name. Simon answers, approves, requests changes and comments only in the Planning view (Simon, 2026-12-17). |
 | PUI-05 | The Build view shows the epics and issues from the board copy (ADR-0010) with status, priority, gate and dependencies. |
 | PUI-06 | Issues whose dependencies are all closed are shown as **ready**. Where this disagrees with the board's own Status field, both are shown. |
 | PUI-07 | An issue that an agent session is working on shows that session's state (working, waiting for Simon, finished), using Switchboard's existing state and attention signals. A waiting session is highlighted on its issue, too. |

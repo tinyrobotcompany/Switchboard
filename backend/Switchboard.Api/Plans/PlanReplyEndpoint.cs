@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 using Switchboard.Api.Security;
@@ -62,7 +63,7 @@ public static partial class PlanReplyEndpoint
             }
 
             var problem = send.Replies
-                .Select(reply => PlanReplies.Problems(new PlanReply(id, send.Revision, reply.Kind, reply.Target, reply.Text), good.Plan).FirstOrDefault())
+                .Select(reply => PlanReplies.Problems(new PlanReply(id, send.Revision, reply.Kind, reply.Target, reply.Text, reply.Part), good.Plan).FirstOrDefault())
                 .FirstOrDefault(p => p is not null);
             if (problem is not null)
             {
@@ -75,11 +76,20 @@ public static partial class PlanReplyEndpoint
                 return Error(StatusCodes.Status404NotFound, NotThere); // Never made again by the send (R7).
             }
 
-            // A reply the planner has not read yet is never sent again, whatever revision it was for (R23).
+            // A reply the planner has not read yet is never sent again, whatever revision it was for (R23, APB11);
+            // comments are never held back by it.
             var unread = PlanView.Unread(Path.Combine(planFolder, "replies"));
-            if (send.Replies.FirstOrDefault(reply => unread.Contains(reply.Target)) is { } again)
+            if (send.Replies.FirstOrDefault(reply => reply.Kind != "comment" && unread.Contains(reply.Target)) is { } again)
             {
                 return Error(StatusCodes.Status409Conflict, $"{again.Target} is already sent: the planner has not read it yet.");
+            }
+
+            // Read but not yet recorded: the planner moves a reply to done/ only after writing the next revision, but a
+            // decision for this revision is never given twice either way (APB10).
+            if (send.Replies.FirstOrDefault(reply => reply.Kind != "comment"
+                    && File.Exists(Path.Combine(planFolder, "replies", "done", $"{reply.Target}-r{send.Revision}.json"))) is { } done)
+            {
+                return Error(StatusCodes.Status409Conflict, $"{done.Target} is already answered");
             }
 
             var written = Write(Path.Combine(planFolder, "replies"), id, send);
@@ -119,74 +129,44 @@ public static partial class PlanReplyEndpoint
             return Error(StatusCodes.Status500InternalServerError, "Switchboard could not save the answers. Try again.");
         }
 
-        var at = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
-        var made = new List<string>();
-        IResult? failure = null;
+        // The planner reads replies in the order of at: a send's comments come a millisecond before its decision, so they
+        // are read at the revision they were written for, never refused as old once the decision moves the plan on (APB9).
+        var now = DateTimeOffset.UtcNow;
+        string Stamp(DateTimeOffset at) => at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
+        var files = new List<(string Name, string Json)>();
+        var targets = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var reply in send.Replies)
         {
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(new JsonObject
+            var stamp = Stamp(reply.Kind == "comment" ? now : now.AddMilliseconds(1));
+            var json = JsonSerializer.Serialize(new JsonObject
             {
-                ["schemaVersion"] = 1, ["planId"] = id, ["revision"] = send.Revision, ["at"] = at, ["source"] = "tab",
-                ["kind"] = reply.Kind, ["target"] = reply.Target, ["text"] = reply.Text, ["part"] = null,
+                ["schemaVersion"] = 1, ["planId"] = id, ["revision"] = send.Revision, ["at"] = stamp, ["source"] = "tab",
+                ["kind"] = reply.Kind, ["target"] = reply.Target, ["text"] = reply.Text,
+                ["part"] = reply.Part is { } part ? new JsonObject { ["output"] = part.Output, ["id"] = part.Id } : null,
             }, FileJson);
-            if (bytes.Length > ReplyFileLimit)
+            if (System.Text.Encoding.UTF8.GetByteCount(json) > ReplyFileLimit)
             {
-                failure = Error(StatusCodes.Status400BadRequest, $"Keep the answer to {reply.Target} shorter.");
-                break;
+                return Error(StatusCodes.Status400BadRequest, $"Keep the answer to {reply.Target} shorter.");
             }
 
-            var final = Path.Combine(folder, $"{reply.Target}-r{send.Revision}.json");
-            var temporary = Path.Combine(folder, $".{Guid.NewGuid():N}.tmp");
-            try
-            {
-                using (var stream = new FileStream(temporary, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = PrivateFile }))
-                {
-                    stream.Write(bytes);
-                    stream.Flush(flushToDisk: true);
-                }
-
-                // Never replaces a file: one already there was sent before, from this or another tab.
-                File.Move(temporary, final, overwrite: false);
-                made.Add(final);
-            }
-            catch (IOException) when (File.Exists(final))
-            {
-                failure = Error(StatusCodes.Status409Conflict, $"{reply.Target} is already answered");
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                failure = Error(StatusCodes.Status500InternalServerError, "Switchboard could not save the answers. Try again.");
-            }
-            finally
-            {
-                Remove(temporary);
-            }
-
-            if (failure is not null)
-            {
-                break;
-            }
+            // A reply that acts has one fixed name for the revision, so it acts once (APB10); comments may be many.
+            var name = reply.Kind == "comment" ? CommentName(stamp) : $"{reply.Target}-r{send.Revision}.json";
+            files.Add((name, json));
+            targets[name] = reply.Target;
         }
 
-        if (failure is not null)
+        var (outcome, taken) = PlanReplyFiles.Write(folder, files);
+        return outcome switch
         {
-            made.ForEach(Remove);
-        }
-
-        return failure;
+            ReplyFilesOutcome.Written => null,
+            ReplyFilesOutcome.AlreadyThere when taken is not null => Error(StatusCodes.Status409Conflict, $"{targets[taken]} is already answered"),
+            _ => Error(StatusCodes.Status500InternalServerError, "Switchboard could not save the answers. Try again."),
+        };
     }
 
-    private static void Remove(string file)
-    {
-        try
-        {
-            File.Delete(file);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            // Best effort: the first failure is the one reported.
-        }
-    }
+    /// <summary><c>comment-&lt;at, digits only&gt;-&lt;8 random hex digits&gt;.json</c> (contract "Replies").</summary>
+    private static string CommentName(string at) =>
+        $"comment-{new string([.. at.Where(char.IsAsciiDigit)])}-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4))}.json";
 
     private static (Send? Send, IResult? Refusal) Parse(byte[]? body)
     {
@@ -221,9 +201,18 @@ public static partial class PlanReplyEndpoint
                     return (null, Error(StatusCodes.Status400BadRequest, Unreadable));
                 }
 
-                if (kind is "approve" or "requestChanges" or "comment")
+                // Only a comment names a part: { output, id } of the contract's patterns, nothing else (APB8, APB15).
+                PlanReplyPart? part = null;
+                if (item.TryGetProperty("part", out var given) && given.ValueKind != JsonValueKind.Null)
                 {
-                    return (null, Error(StatusCodes.Status400BadRequest, "Approve it in the planner's terminal.")); // ADR-0005
+                    if (kind != "comment" || given.ValueKind != JsonValueKind.Object || given.EnumerateObject().Count() != 2
+                        || given.GetProperty("output").GetString() is not { } output || !OutputId().IsMatch(output)
+                        || given.GetProperty("id").GetString() is not { } partId || !PartId().IsMatch(partId))
+                    {
+                        return (null, Error(StatusCodes.Status400BadRequest, Unreadable));
+                    }
+
+                    part = new PlanReplyPart(output, partId);
                 }
 
                 var problem = Problem(kind, target, text);
@@ -232,12 +221,24 @@ public static partial class PlanReplyEndpoint
                     return (null, Error(StatusCodes.Status400BadRequest, problem));
                 }
 
-                if (replies.Any(r => r.Target == target))
+                // At most one decision a send, whichever approval it names (APB9); an answer once per question.
+                if (IsDecision(kind) && replies.Any(r => IsDecision(r.Kind)))
+                {
+                    return (null, Error(StatusCodes.Status400BadRequest, "Send one decision at a time."));
+                }
+
+                if (kind != "comment" && replies.Any(r => r.Kind != "comment" && r.Target == target))
                 {
                     return (null, Error(StatusCodes.Status400BadRequest, $"{target} is in this send twice."));
                 }
 
-                replies.Add(new Reply(kind, target, text));
+                replies.Add(new Reply(kind, target, text, part));
+            }
+
+            // A send about an approval holds at most one decision and its comments, never answers (APB9).
+            if (replies.Any(r => IsApproval(r.Kind)) && replies.Any(r => !IsApproval(r.Kind)))
+            {
+                return (null, Error(StatusCodes.Status400BadRequest, "Send the approval on its own, without answers."));
             }
 
             return (new Send(revision, replies), null);
@@ -252,20 +253,23 @@ public static partial class PlanReplyEndpoint
     private static string? Problem(string kind, string target, string? text)
     {
         var question = QuestionId().IsMatch(target);
+        var approval = ApprovalId().IsMatch(target);
         var (targetFits, needsText) = kind switch
         {
-            "answer" or "notApplicable" => (question, true),
+            "answer" or "notApplicable" => (question, (bool?)true),
             "later" => (question, false),
             "followUpsDone" => (target == "S4", false),
             "moreFollowUps" => (target == "S4", true),
+            "approve" => (approval, null), // A note is optional (APB7).
+            "requestChanges" or "comment" => (approval, true),
             _ => (false, false),
         };
-        if (!targetFits || (!needsText && text is not null))
+        if (!targetFits || (needsText == false && text is not null))
         {
             return Unreadable;
         }
 
-        if (!needsText)
+        if (needsText != true && text is null)
         {
             return null;
         }
@@ -276,11 +280,19 @@ public static partial class PlanReplyEndpoint
             {
                 "answer" => $"Type an answer to {target} first.",
                 "notApplicable" => $"Say why {target} does not apply.",
+                "requestChanges" => "Say what should change.",
+                "comment" or "approve" => "Type a comment first.",
                 _ => "Type the question you want asked.",
             };
         }
 
-        var about = kind == "moreFollowUps" ? "the question" : $"the answer to {target}";
+        var about = kind switch
+        {
+            "moreFollowUps" => "the question",
+            "approve" => "the note",
+            "requestChanges" or "comment" => "the comment",
+            _ => $"the answer to {target}",
+        };
         if (text.Length > TextMaxLength)
         {
             return $"Keep {about} to 4,000 characters.";
@@ -313,7 +325,20 @@ public static partial class PlanReplyEndpoint
     [GeneratedRegex("^[QF]-[0-9]{2}$")]
     private static partial Regex QuestionId();
 
-    private sealed record Reply(string Kind, string Target, string? Text);
+    [GeneratedRegex("^A[0-9]{1,2}$")]
+    private static partial Regex ApprovalId();
+
+    [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,63}$")]
+    private static partial Regex OutputId(); // plan-state.schema.json, $defs/name
+
+    [GeneratedRegex("^[A-Za-z0-9_.-]{1,64}$")]
+    private static partial Regex PartId(); // plan-state.schema.json, an output part's id
+
+    private static bool IsDecision(string kind) => kind is "approve" or "requestChanges";
+
+    private static bool IsApproval(string kind) => kind is "approve" or "requestChanges" or "comment";
+
+    private sealed record Reply(string Kind, string Target, string? Text, PlanReplyPart? Part);
 
     private sealed record Send(long Revision, IReadOnlyList<Reply> Replies);
 }

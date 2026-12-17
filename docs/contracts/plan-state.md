@@ -153,8 +153,12 @@ with `followUpsDone`, so only one of the two is given for a revision. The planne
 (`moreFollowUps` in `history`), ends the wait, so S4 is `working` again, and asks the question.
 
 **Sending from the Plan tab (#171).** `POST /api/plans/{id}/replies` takes
-`{ "revision", "replies": [{ "kind", "target", "text" }] }`: at most 64 replies, answers, "later", "not applicable",
-"follow-ups done" and "more follow-ups" (approvals stay in the terminal, ADR-0005). Every reply is checked against
+`{ "revision", "replies": [{ "kind", "target", "text", "part"? }] }`: at most 64 replies, answers, "later", "not
+applicable", "follow-ups done", "more follow-ups", and for the approval the plan waits for, "approve", "request
+changes" and comments. Approvals are given only in the Plan tab (Simon, 2026-12-17). A send holds at most one decision
+(`approve` or `requestChanges`) and any number of comments, all for that approval, never mixed with answers; only a
+comment carries a `part`. A send's comments are stamped a millisecond before its decision, so the planner, reading
+by `at`, reads them at the revision they were written for. Every reply is checked against
 `plan.json` as read in the same request before any file is written, with the same rules and sentences as
 `replyProblems` (shared cases in `test/fixtures/plan/reply-cases.json`), so a send is written whole or not at all.
 Texts are at most 4,000 characters, without control characters other than line breaks and tabs. A refusal is
@@ -171,8 +175,9 @@ where Enter would pick an answer. A planner that is not waiting, or that could n
 it waits, one notice at a time, however many sends arrived meanwhile, since it reads every reply. Saved answers are
 always answered as saved (201 or 202), whatever happens to the notice. After typing the line, Switchboard types it into that
 planner again only after a session update newer than the line. `GET /api/plans` gives each plan `sent`: the
-questions (or `S4`) with a reply file still in `replies/`, saved and not yet read, whatever its revision; the Plan
-tab never offers them again, and a send for one is refused (409).
+questions (or `S4`, or the approval) with a reply file still in `replies/`, saved and not yet read, whatever its
+revision; the Plan tab never offers them again, and a send for one is refused (409). Comments are never held back
+by it.
 
 ## Archiving and deleting plans (Simon, 2026-12-16)
 

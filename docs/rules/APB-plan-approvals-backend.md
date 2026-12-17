@@ -29,8 +29,22 @@ the UI part (APU). Contract: `docs/contracts/stack-review.md`, `docs/contracts/p
 
 ## Approval replies
 
-The approval replies, rules 7 to 13 of this file, follow in the next PR (the backend part is split in two to stay under the PR
-size limit).
+- APB7 `POST /api/plans/{id}/replies` accepts `approve`, `requestChanges` and `comment` for the approval the plan waits
+  for, with the same rules and sentences as `replyProblems`: another approval, or a plan not waiting for one, is
+  refused. `approve` may carry a note; `requestChanges` and `comment` need text; text is at most 4,000 characters.
+- APB8 A comment's `part` is `null` (the whole output) or `{ output, id }` naming an output that approval is for and one
+  of its parts; anything else is refused. Answers, approve and request changes never carry a part.
+- APB9 One send holds at most one decision (`approve` or `requestChanges`) and any number of comments, all for the same
+  approval, within the existing limit of 64 replies; a send that mixes an approval with answers, or holds two
+  decisions, is refused whole.
+- APB10 A decision is written once, as `<approval>-r<revision>.json` by exclusive create, so a double click, a reload or
+  a second tab gets "already answered", and approve and request changes can never both act on one revision. Each
+  comment is written as `comment-<at, digits only>-<8 random hex digits>.json`, so many can be sent.
+- APB11 A decision the planner has not read yet is never sent again for that approval ("A1 is already sent: the planner
+  has not read it yet"); comments are not held back by it.
+- APB12 After a send, the planner is told with the existing fixed notice line, as for answers.
+- APB13 The docs say it: `plan-state.md` (Replies, and the read endpoint), and the Plan PRD's WF-05 and PUI-04 say
+  approvals are given only in the Plan tab (Simon, 2026-12-17).
 
 ## Boundaries (checklist a to f)
 

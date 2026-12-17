@@ -217,3 +217,15 @@ test('APB3 APB5: every shared stack review case gets the first problem it names,
     assert.equal(stackReviewProblems(review, plan, forOutput)[0] ?? null, c.problem, c.name);
   }
 });
+
+test('APB13: the docs say approvals are given only in the Plan tab, how the tab reads a review, and how comments are named', () => {
+  const prd = readFileSync(path.join(repo, 'docs/plan/PRD.md'), 'utf8');
+  const row = (id) => prd.split('\n').find((line) => line.startsWith(`| ${id} |`)) ?? '';
+  assert.match(row('WF-05'), /only in the Plan tab/);
+  assert.doesNotMatch(row('WF-05'), /terminal/);
+  assert.doesNotMatch(row('PUI-04'), /approves it in the|its terminal is there for anything else/);
+  const state = readFileSync(path.join(repo, 'docs/contracts/plan-state.md'), 'utf8');
+  assert.match(state, /`GET \/api\/plans\/\{id\}\/outputs\/\{output\}`/);
+  assert.match(state, /comment-<at, digits only>-<8 random hex digits>\.json/);
+  assert.match(state, /at most one decision/);
+});
