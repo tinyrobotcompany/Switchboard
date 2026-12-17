@@ -52,11 +52,10 @@ export type Given = 'answered' | 'notApplicable' | 'later' | 'open'
  * Only the draft counts, never the plan's own status, so the counts add up with what Send sends (F8).
  */
 export function givenOf(question: PlanQuestion, draft: Draft): Given {
-  const given = draft[question.id]
-  if (given?.kind === 'answer' && given.text.trim() !== '') return 'answered'
-  if (given?.kind === 'notApplicable' && given.text.trim() !== '') return 'notApplicable'
-  if (given?.kind === 'later') return 'later'
-  return 'open'
+  // One source: what Send would send for this question (F8, audit after review round 2).
+  const [reply] = repliesOf([question], draft)
+  if (!reply) return 'open'
+  return reply.kind === 'answer' ? 'answered' : reply.kind === 'notApplicable' ? 'notApplicable' : 'later'
 }
 
 export function countsOf(questions: PlanQuestion[], draft: Draft): Record<Given, number> {
