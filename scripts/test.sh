@@ -41,6 +41,11 @@ mkdir -p "$CACHE"
 
 command -v node >/dev/null 2>&1 || { echo "node is required (see README)." >&2; exit 1; }
 
+# Every rule in docs/rules/ has a test that names it (docs/rules/README.md).
+echo ""
+echo "== Rules have tests"
+node .github/scripts/check-rule-tests.mjs
+
 # Runs node --test and fails when it discovers zero tests.
 node_suite() {
   label="$1"; shift
