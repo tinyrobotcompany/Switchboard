@@ -191,6 +191,8 @@ backend step restores from the NuGet lock files with `--locked-mode`. The fronte
 once with its 80% line threshold. Package caches live in `.artifacts/cache/`.
 Repository automation under `.github/scripts/` is tested on every run but is not a coverage-gated
 component.
+First of all, it checks that every rule in `docs/rules/` has a test that names its ID
+(`.github/scripts/check-rule-tests.mjs`); the way of working is in `docs/rules/README.md`.
 
 ## Pre-commit hook
 

@@ -13,6 +13,7 @@ fixture() {
   mkdir -p "$dir/.githooks" "$dir/scripts" "$dir/.github/scripts"
   cp "$ROOT/.githooks/pre-commit" "$dir/.githooks/pre-commit"
   cp "$ROOT/scripts/test.sh" "$ROOT/scripts/setup-hooks.sh" "$dir/scripts/"
+  cp "$ROOT/.github/scripts/check-rule-tests.mjs" "$ROOT/.github/scripts/check-rule-tests-core.mjs" "$dir/.github/scripts/"
   printf '.artifacts/\n.worktrees/\n' > "$dir/.gitignore"
   cat > "$dir/.github/scripts/ok.test.mjs" <<'JS'
 import test from 'node:test';
@@ -31,6 +32,17 @@ JS
 commit() { git -C "$1" commit -q -m "$2" >/dev/null 2>&1; }
 
 repo="$(fixture)"
+
+# RT7 end to end: the hook refuses a commit while a rule in docs/rules/ has no test, and accepts it once one names it.
+# The code is built at run time, so this file never names a real rule.
+code="$(printf 'A%s' B)"
+mkdir -p "$repo/docs/rules"
+printf -- '- %s1 a rule.\n' "$code" > "$repo/docs/rules/$code-x.md"
+git -C "$repo" add docs/rules
+if git -C "$repo" commit -q -m "untested rule" >/dev/null 2>&1; then fail "a rule with no test should be refused by the hook"; fi
+printf "import test from 'node:test';\ntest('%s1', () => {});\n" "$code" > "$repo/.github/scripts/rule.test.mjs"
+git -C "$repo" add .github/scripts/rule.test.mjs
+git -C "$repo" commit -q -m "rule with a test" >/dev/null 2>&1 || fail "a rule with a test should commit"
 [[ "$(git -C "$repo" config core.hooksPath)" == ".githooks" ]] || fail "setup-hooks must set core.hooksPath"
 (cd "$repo" && sh scripts/setup-hooks.sh >/dev/null) || fail "setup-hooks must be safe to repeat"
 
