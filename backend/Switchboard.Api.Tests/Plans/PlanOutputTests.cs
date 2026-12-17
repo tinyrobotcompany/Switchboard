@@ -34,14 +34,15 @@ public sealed class PlanOutputTests : IDisposable
     }
 
     [Fact]
-    public async Task The_stack_review_is_served_with_its_output_and_rows() // APB1
+    public async Task The_stack_review_is_served_with_its_output_rows_and_the_revision_it_was_read_at() // APB1, APB20
     {
         await AssertServedAsync(id);
         using var response = await GetAsync($"/api/plans/{id}/outputs/stack-review");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsObject();
-        Assert.Equal(["output", "review"], body.Select(p => p.Key));
+        Assert.Equal(["output", "revision", "review"], body.Select(p => p.Key));
+        Assert.Equal(31, (int)body["revision"]!); // plant-care-a1 is at revision 31.
         var output = body["output"]!.AsObject();
         Assert.Equal(["id", "title", "kind", "parts"], output.Select(p => p.Key));
         Assert.Equal(("stack-review", "stackReview"), ((string)output["id"]!, (string)output["kind"]!));

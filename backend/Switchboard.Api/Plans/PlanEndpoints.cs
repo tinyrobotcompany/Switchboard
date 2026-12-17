@@ -61,7 +61,7 @@ public static partial class PlanEndpoints
                     kind = good.Output.GetProperty("kind"),
                     parts = good.Output.GetProperty("parts"),
                 };
-                return Results.Json(new { output = shown, review = good.Review }, SessionContract.JsonOptions);
+                return Results.Json(new { output = shown, revision = good.Revision, review = good.Review }, SessionContract.JsonOptions);
             case OutputRead.NotThere:
                 return Error(StatusCodes.Status404NotFound, OutputNotThere);
             case OutputRead.OtherKind:
@@ -69,6 +69,8 @@ public static partial class PlanEndpoints
             case OutputRead.Unreadable unreadable:
                 logs.CreateLogger("Switchboard.Plans").LogWarning("The stack review of plan {Plan} could not be read: {Reason}.", id, unreadable.Reason);
                 return Error(StatusCodes.Status409Conflict, "This stack review could not be read.");
+            case OutputRead.Changed:
+                return Error(StatusCodes.Status409Conflict, "The plan changed while it was read. Try again.");
             case OutputRead.Refused refused:
                 return Error(StatusCodes.Status409Conflict, refused.Problem);
             default:
