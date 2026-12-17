@@ -92,7 +92,8 @@ public static partial class PlanRules
         bool RecordedAnew(string? output)
         {
             var before = recordings.LastOrDefault(r => r.Output == output && r.Index < asked);
-            return recordings.Any(r => r.Output == output && r.Index > asked && r.Sha256 != before.Sha256);
+            var latest = recordings.LastOrDefault(r => r.Output == output);
+            return latest.Output is not null && latest.Index > asked && latest.Sha256 != before.Sha256; // The output as it now is.
         }
 
         if (!waiting.GetProperty("outputs").EnumerateArray().All(o => RecordedAnew(o.GetString())))

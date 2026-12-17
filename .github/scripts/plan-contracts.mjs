@@ -86,7 +86,8 @@ function historyProblems(plan) {
   if (asked < 0) return problems;
   const recordedAnew = (output) => {
     const before = recordings.findLast((r) => r.output === output && r.index < asked);
-    return recordings.some((r) => r.output === output && r.index > asked && r.sha256 !== before?.sha256);
+    const latest = recordings.findLast((r) => r.output === output);
+    return latest !== undefined && latest.index > asked && latest.sha256 !== before?.sha256; // The output as it now is.
   };
   if (!waiting.outputs.every(recordedAnew)) problems.push(`${waiting.approval} waits again after Simon asked for changes, but no output of ${waiting.step} was recorded since`);
   return problems;

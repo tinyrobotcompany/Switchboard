@@ -25,6 +25,10 @@ in a file beside it (custom-skills #60, its local reviews of 6e9fbf3 and 499bbbf
 - RR5 RR3 holds whatever was said in between: comments, refused replies, other steps' recordings, entries that fail RR2
   or RR11, a recording before the request, and a recording with the same sha256 as before the request do not count.
   With several outputs, recording only some of them does not count.
+- RR13 What counts is each output's latest recording: it comes after the request and differs from the output's last
+  recording before it, so a review changed and then put back is refused. An output with no recording before the request
+  has nothing to compare: any recording after it counts. The planner's writer records every output it writes
+  (custom-skills #60), so only a plan written before that could be in this case, and none is.
 - RR12 The planner records Simon's `changesRequested` and ends the wait in the same write: `waitingFor` becomes `null`
   and the step `working`, so a plan is never read in between waiting on a rejected output (RR3 would refuse it).
 - RR6 A plan without any `changesRequested` entry, or one not waiting for an approval, is unaffected: every good plan
