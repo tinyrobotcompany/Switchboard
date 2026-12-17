@@ -13,7 +13,7 @@ fixture() {
   mkdir -p "$dir/.githooks" "$dir/scripts" "$dir/.github/scripts"
   cp "$ROOT/.githooks/pre-commit" "$dir/.githooks/pre-commit"
   cp "$ROOT/scripts/test.sh" "$ROOT/scripts/setup-hooks.sh" "$dir/scripts/"
-  cp "$ROOT/.github/scripts/check-rule-tests.mjs" "$dir/.github/scripts/"
+  cp "$ROOT/.github/scripts/check-rule-tests.mjs" "$ROOT/.github/scripts/check-rule-tests-core.mjs" "$dir/.github/scripts/"
   printf '.artifacts/\n.worktrees/\n' > "$dir/.gitignore"
   cat > "$dir/.github/scripts/ok.test.mjs" <<'JS'
 import test from 'node:test';

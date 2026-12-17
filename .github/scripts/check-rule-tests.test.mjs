@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { checkRuleTests } from './check-rule-tests.mjs';
+import { checkRuleTests } from './check-rule-tests-core.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./check-rule-tests.mjs', import.meta.url));
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -88,9 +88,9 @@ for (const [text, found] of [['(ZQ1)', true], ['ZQ1,', true], ['ZQ1', true], ['Z
   });
 }
 
-for (const name of ['Z-flow.md', 'ZQRST-flow.md', 'zq-flow.md', 'flow.md', 'ZQ_flow.md', 'ZQ-.md']) {
-  test(`RT4: a rules file named ${name} is refused for its name`, () => {
-    assert.deepEqual(check({ [`docs/rules/${name}`]: '# A rules file\n', [TEST]: '// nothing' }), [`docs/rules/${name}: the name is not <CODE>-<topic>.md`]);
+for (const name of ['Z-flow.md', 'ZQRST-flow.md', 'zq-flow.md', 'flow.md', 'ZQ_flow.md', 'ZQ-.md', 'ZQ-flow.MD', 'ZQ-flow.Md', 'ZQ-flow.txt', 'ZQ-flow', 'sub/ZQ-flow.md', 'sub/README.md', 'notes.txt']) {
+  test(`RT4: a file named docs/rules/${name} is refused for its name`, () => {
+    assert.deepEqual(check({ [`docs/rules/${name}`]: '- ZQ1 a rule.\n', [TEST]: '// ZQ1' }), [`docs/rules/${name}: the name is not <CODE>-<topic>.md`]);
   });
 }
 
@@ -99,19 +99,36 @@ test('RT4: ZQRS-flow.md is accepted, and README.md declares nothing', () => {
   assert.deepEqual(check({ 'docs/rules/README.md': '# How\n\n- ZQ1 an example only.\n', [TEST]: '// nothing' }), []);
 });
 
-test('RT5: only a first-column "- <ID> " line outside a code fence declares a rule', () => {
+test('RT5: only a first-column "- <ID> " line declares a rule; prose bullets and fenced examples declare nothing', () => {
   const text = [
     '# ZQ', '',
     '- See ADR-0006 for why.',
     '- NOTE a prose bullet in capitals.',
-    '  - ZQ9 an indented item.',
-    '* ZQ8 another bullet style.',
-    '1. ZQ7 a numbered item.',
-    '```', '- ZQ6 an example inside a fence.', '```',
+    '```', '- ZQ6 an example inside a fence.', '  - ZQ5 indented, inside a fence.', '```',
     '- ZQ1 the one rule.',
     '- ZQ2',
   ].join('\n');
-  assert.deepEqual(check({ [RULES]: text, [TEST]: '// nothing' }), [untested('ZQ1', 11), untested('ZQ2', 12)]);
+  assert.deepEqual(check({ [RULES]: text, [TEST]: '// nothing' }), [untested('ZQ1', 9), untested('ZQ2', 10)]);
+});
+
+for (const [form, line] of [
+  ['colon', '- ZQ2: a rule.'],
+  ['tab', '- ZQ2\ta rule.'],
+  ['bold', '- **ZQ2** a rule.'],
+  ['star bullet', '* ZQ2 a rule.'],
+  ['plus bullet', '+ ZQ2 a rule.'],
+  ['numbered', '1. ZQ2 a rule.'],
+  ['numbered with a parenthesis', '1) ZQ2 a rule.'],
+  ['indented', '  - ZQ2 a rule.'],
+]) {
+  test(`RT18: a rule written in the ${form} form fails instead of passing silently`, () => {
+    assert.deepEqual(check({ [RULES]: `- ZQ1 a rule.\n${line}\n`, [TEST]: '// ZQ1 ZQ2' }),
+      [`${RULES}:2: looks like a rule but is not written '- <ID> ...'`]);
+  });
+}
+
+test('RT18: a rules file that declares no rule fails', () => {
+  assert.deepEqual(check({ [RULES]: '# ZQ\n\nOnly prose.\n', [TEST]: '// nothing' }), [`${RULES}: declares no rules`]);
 });
 
 test('RT5: a rule item with another code, or more than 3 digits, fails', () => {
@@ -158,6 +175,25 @@ test('RT7: scripts/test.sh runs it as its own unconditional line, under set -e, 
 test('RT9: docs/rules/README.md describes the way of working, in order', () => {
   const text = readFileSync(path.join(ROOT, 'docs', 'rules', 'README.md'), 'utf8').replace(/\s+/g, ' ');
   assert.match(text, /rules first[^.]*shown to Simon.*tests.*\/code-review medium.*before any production code.*then the code/i);
+});
+
+test('RT19: the command line checks even when reached through a link or another letter case', () => {
+  inRepo({ [`docs/rules/${AB}-flow.md`]: `- ${AB}1 x\n`, [TEST]: '// nothing' }, (root) => {
+    const link = path.join(root, 'linked-check.mjs');
+    symlinkSync(SCRIPT, link);
+    assert.equal(spawnSync(process.execPath, [link], { cwd: root, encoding: 'utf8' }).status, 1);
+    const otherCase = SCRIPT.replace('/.github/', '/.GITHUB/');
+    if (spawnSync('test', ['-f', otherCase]).status === 0) { // Only on a case-insensitive disk, as Macs have by default.
+      assert.equal(spawnSync(process.execPath, [otherCase], { cwd: root, encoding: 'utf8' }).status, 1);
+    }
+  });
+});
+
+test('RT19: the command-line file holds no condition: it imports the check and runs it', () => {
+  const text = readFileSync(SCRIPT, 'utf8');
+  assert.match(text, /from '\.\/check-rule-tests-core\.mjs'/);
+  assert.doesNotMatch(text, /\bif\s*\(\s*process\.argv/);
+  assert.doesNotMatch(text, /import\.meta\.url/);
 });
 
 /** Every path under root with its size and modification time. */

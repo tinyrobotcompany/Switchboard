@@ -11,8 +11,9 @@ code, and a hook that refuses a commit when a rule has no test.
   `*.Tests/` folder, or named `*.test.<one of those>`. A mention anywhere else (rules files, docs, production code, build
   output, binaries) never counts, and such files are never read.
 - RT3 A whole word only: an ID is not found inside a longer word (`<ID>0`, `x<ID>`, `<ID>a`, `<ID>_`).
-- RT4 A rules file is named `<CODE>-<topic>.md` with CODE 2 to 4 capital letters. Any other Markdown file in
-  `docs/rules/` fails with "the name is not <CODE>-<topic>.md", except `README.md`, which declares no rules.
+- RT4 A rules file is named `<CODE>-<topic>.md` with CODE 2 to 4 capital letters, directly in `docs/rules/`. Every
+  other file under `docs/rules/`, at any depth and whatever its extension or case (`.MD`, `.txt`, a subfolder), fails
+  with "the name is not <CODE>-<topic>.md", except `docs/rules/README.md`, which declares no rules.
 - RT5 A rule item is a line that starts, at its first column and outside a fenced code block, with `- ` and a token of
   2 to 4 capital letters and digits (`[A-Z]{2,4}[0-9]+`) followed by a space or the line's end. Every other line,
   indented items and prose bullets included, declares nothing. A rule item whose letters are not the file's CODE, or
@@ -26,6 +27,11 @@ code, and a hook that refuses a commit when a rule has no test.
   review of the rules and tests (`/code-review medium`) before any production code; then the code.
 - RT16 The scan skips, at any depth, `.git`, `.artifacts`, `.worktrees`, `node_modules`, `bin`, `obj`, `.next`, `out`
   and `TestResults`: no snapshot, fixture, package or build output is ever read.
+- RT18 Never silently pass (local review, 2026-12-17). A line outside a code fence that looks like a rule but is not
+  written `- <ID> ` (a colon or tab after the ID, `*` or `1.` bullets, indented, or the ID in bold) fails with
+  "looks like a rule but is not written '- <ID> ...'"; a rules file that declares no rule fails with "declares no rules".
+- RT19 The command line always runs the check: it is a thin file that imports the check and runs it, with no condition
+  that could make it exit 0 without checking (a link, another letter case or another path to it).
 - RT17 Codes starting with `Z` are reserved for the check's own test fixtures: a rules file with such a code fails, so
   fixture text can never count as a test of a real rule.
 
