@@ -7,11 +7,11 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validate } from './json-schema-lite.mjs';
-import { LIMITS, planProblems, replyFileName, replyProblems, boardProblems, workflowFileName } from './plan-contracts.mjs';
+import { LIMITS, planProblems, replyFileName, replyProblems, boardProblems, stackReviewProblems, workflowFileName } from './plan-contracts.mjs';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const read = (file) => JSON.parse(readFileSync(path.join(repo, file), 'utf8'));
-const schema = { plan: read('docs/contracts/plan-state.schema.json'), reply: read('docs/contracts/plan-reply.schema.json'), board: read('docs/contracts/board-copy.schema.json') };
+const schema = { plan: read('docs/contracts/plan-state.schema.json'), reply: read('docs/contracts/plan-reply.schema.json'), board: read('docs/contracts/board-copy.schema.json'), stackReview: read('docs/contracts/stack-review.schema.json') };
 const fixtures = path.join(repo, 'test/fixtures/plan');
 const workflow = read('test/fixtures/plan/workflows/standard-1.json');
 const goodPlans = readdirSync(path.join(fixtures, 'good'));
@@ -31,8 +31,8 @@ test('the fixture copy of the workflow is the one in docs/plan/PRD.md, word for 
     rows('### 5.2 Base questions', 'Changing the base questions').map(([id, group, text]) => [id, group, clean(text)]));
 });
 
-test('there are good fixtures for a plan answering questions, one waiting for an approval, and one building', () => {
-  assert.deepEqual(goodPlans.sort(), ['plant-care-a2', 'plant-care-s3', 'switchboard-build']);
+test('there are good fixtures for a plan answering questions, one waiting for A1 with its stack review, one waiting for A2, and one building', () => {
+  assert.deepEqual(goodPlans.sort(), ['plant-care-a1', 'plant-care-a2', 'plant-care-s3', 'switchboard-build']);
 });
 
 for (const name of goodPlans) {
@@ -43,6 +43,10 @@ for (const name of goodPlans) {
     assert.deepEqual(planProblems(plan, workflow, readdirSync(folder)), []);
     assert.ok(statSync(path.join(folder, 'plan.json')).size <= LIMITS.planFile);
     for (const output of plan.outputs) assert.ok(statSync(path.join(folder, output.file)).size <= LIMITS.outputFile);
+    for (const output of plan.outputs.filter((o) => o.kind === 'stackReview')) {
+      const review = JSON.parse(readFileSync(path.join(folder, output.file), 'utf8'));
+      assert.deepEqual([...validate(schema.stackReview, review), ...stackReviewProblems(review, plan, output)], [], output.file);
+    }
     if (existsSync(path.join(folder, 'board.json'))) {
       const board = JSON.parse(readFileSync(path.join(folder, 'board.json'), 'utf8'));
       assert.deepEqual(validate(schema.board, board), []);

@@ -1,0 +1,436 @@
+{
+  "schemaVersion": 1,
+  "workflow": {
+    "name": "standard",
+    "version": 1
+  },
+  "id": "plant-care",
+  "revision": 31,
+  "updatedAt": "2026-12-14T10:30:00Z",
+  "idea": "A small iOS app that reminds me to water my plants, with a photo of each plant.",
+  "repository": {
+    "path": null,
+    "name": "example/plant-care",
+    "isNew": true
+  },
+  "planner": {
+    "agent": "claudeCode",
+    "terminal": "swb-plan-plant-care"
+  },
+  "steps": [
+    {
+      "id": "S1",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S2",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S3",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S4",
+      "status": "done",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S5",
+      "status": "waitingForSimon",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S6",
+      "status": "notStarted",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S7",
+      "status": "notStarted",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S8",
+      "status": "notStarted",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S9",
+      "status": "notStarted",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S10",
+      "status": "notStarted",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S11",
+      "status": "notStarted",
+      "notApplicableReason": null,
+      "decidedBy": null
+    },
+    {
+      "id": "S12",
+      "status": "notStarted",
+      "notApplicableReason": null,
+      "decidedBy": null
+    }
+  ],
+  "waitingFor": {
+    "kind": "approval",
+    "step": "S5",
+    "approval": "A1",
+    "outputs": [
+      "stack-review"
+    ]
+  },
+  "questions": [
+    {
+      "id": "Q-01",
+      "step": "S3",
+      "text": "What problem does this solve, and for whom?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Simon forgets to water his plants; the app reminds him",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-02",
+      "step": "S3",
+      "text": "Who are the users: Simon only, a customer, the public?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Simon only",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-03",
+      "step": "S3",
+      "text": "Who is the customer or owner, if not Simon? Is there a contract or quote behind it?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Simon; no contract",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-04",
+      "step": "S3",
+      "text": "What does \"done\" look like for the first version? How will Simon know it works?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "A reminder arrives on the due day for each plant",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-05",
+      "step": "S3",
+      "text": "What is explicitly out of scope?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Sharing, accounts, a web version",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-06",
+      "step": "S3",
+      "text": "Is there a fixed date or event it must meet? (Gates stay milestones; a date is recorded as a constraint.)",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "No fixed date",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-07",
+      "step": "S3",
+      "text": "Which platforms and devices: web, iOS, Android, desktop, command line, hardware?",
+      "proposed": null,
+      "options": [
+        "iPhone only",
+        "iPhone and iPad",
+        "iPhone, iPad and web"
+      ],
+      "blocking": true,
+      "status": "answered",
+      "answer": "iPhone only",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-08",
+      "step": "S3",
+      "text": "New repository or existing one? Under which GitHub organisation?",
+      "proposed": "New repository (no repository called plant-care exists yet)",
+      "options": [
+        "New repository",
+        "Existing repository"
+      ],
+      "blocking": true,
+      "status": "answered",
+      "answer": "New repository",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-09",
+      "step": "S3",
+      "text": "Does the standard stack in `AGENTS.md` fit this project as it is? If not, which layers don't fit, and why?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Yes",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-10",
+      "step": "S3",
+      "text": "Does the customer or the target platform impose any technology (language, cloud, database, identity provider, app stores)?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "notApplicable",
+      "answer": "The app needs no backend",
+      "answeredAt": "2026-12-14T10:05:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-11",
+      "step": "S3",
+      "text": "Who will maintain it after delivery: Simon, the customer's team, someone else? Which technologies must they be able to work with?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Simon",
+      "answeredAt": "2026-12-14T10:06:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-12",
+      "step": "S3",
+      "text": "Are there constraints on cost, performance, offline use or scale that the standard stack may not meet?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "It must work offline; reminders come from the phone itself",
+      "answeredAt": "2026-12-14T10:06:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-13",
+      "step": "S3",
+      "text": "Where does it run: local only, Azure (which region, if not the default), app stores, the customer's infrastructure?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "On the phone only, through TestFlight first",
+      "answeredAt": "2026-12-14T10:06:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-14",
+      "step": "S3",
+      "text": "Which outside services or APIs does it depend on?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "None",
+      "answeredAt": "2026-12-14T10:06:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-15",
+      "step": "S3",
+      "text": "Which paid services will it use, and what may it cost to run each month? (Each new paid service needs an ADR.)",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "None; no running costs",
+      "answeredAt": "2026-12-14T10:06:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-16",
+      "step": "S3",
+      "text": "What data does it hold: personal data, children's data, customer content, secrets? Any legal or compliance needs (for example GDPR, or the EU AI Act when it uses AI)?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Plant names and watering dates only, kept on the phone",
+      "answeredAt": "2026-12-14T10:06:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-17",
+      "step": "S3",
+      "text": "Who may see or change what? Are accounts needed?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "notApplicable",
+      "answer": "One user per phone; no accounts",
+      "answeredAt": "2026-12-14T10:06:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-18",
+      "step": "S3",
+      "text": "Which agents build it: Claude Code, Codex or both?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Claude Code",
+      "answeredAt": "2026-12-14T10:06:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-19",
+      "step": "S3",
+      "text": "The issue ID prefix (for example `SWB`) and the project board to use or create",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "PLT, on a new project board",
+      "answeredAt": "2026-12-14T10:06:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-20",
+      "step": "S3",
+      "text": "Licence and visibility: private, open source, which licence?",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Private, no licence",
+      "answeredAt": "2026-12-14T10:06:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "Q-21",
+      "step": "S3",
+      "text": "What is the smallest first slice worth using? (It becomes the first build gate)",
+      "proposed": null,
+      "options": [],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Add a plant and get one watering reminder",
+      "answeredAt": "2026-12-14T10:06:00Z",
+      "source": "tab"
+    },
+    {
+      "id": "F-01",
+      "step": "S4",
+      "text": "Should a reminder repeat when a plant is not watered on the day?",
+      "proposed": null,
+      "options": [
+        "Yes, the next day",
+        "No"
+      ],
+      "blocking": true,
+      "status": "answered",
+      "answer": "Yes, the next day",
+      "answeredAt": "2026-12-14T10:08:00Z",
+      "source": "terminal"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "stack-review",
+      "step": "S5",
+      "title": "Plant care — stack review",
+      "kind": "stackReview",
+      "file": "stack-review.json",
+      "pullRequest": null,
+      "parts": [
+        {
+          "id": "language-runtime",
+          "label": "Language and runtime"
+        },
+        {
+          "id": "backend",
+          "label": "Backend"
+        },
+        {
+          "id": "frontend-mobile",
+          "label": "Frontend or mobile"
+        },
+        {
+          "id": "data-storage",
+          "label": "Data and storage"
+        },
+        {
+          "id": "hosting-iac",
+          "label": "Hosting and infrastructure (IaC)"
+        },
+        {
+          "id": "ci-cd",
+          "label": "CI/CD"
+        },
+        {
+          "id": "testing",
+          "label": "Testing"
+        },
+        {
+          "id": "identity-security",
+          "label": "Identity and security"
+        },
+        {
+          "id": "ai-agents",
+          "label": "AI and agent frameworks"
+        }
+      ]
+    }
+  ],
+  "history": [
+    {
+      "at": "2026-12-14T10:09:00Z",
+      "kind": "followUpsDone",
+      "target": "S4",
+      "text": null,
+      "by": "simon",
+      "source": "tab"
+    }
+  ]
+}

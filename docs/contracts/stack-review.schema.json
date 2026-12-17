@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "stack-review.schema.json",
+  "title": "A plan's stack review (<state>/plans/<plan-id>/stack-review.json), written by the planner in S5 for A1 (Plan PRD TCH)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "planId", "standard", "layers", "facts", "standardChanges"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "planId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$", "maxLength": 64 },
+    "standard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "section", "readAt", "sha256"],
+      "properties": {
+        "file": { "type": "string", "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]+$", "maxLength": 1024 },
+        "section": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "readAt": { "type": "string", "format": "date-time", "maxLength": 40 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64 }
+      }
+    },
+    "layers": {
+      "type": "array",
+      "minItems": 9,
+      "maxItems": 9,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "standard", "proposal", "choice", "reason", "basedOn", "alternatives", "adr"],
+        "properties": {
+          "id": { "$ref": "#/$defs/layerId" },
+          "label": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "standard": { "type": "string", "minLength": 1, "maxLength": 1000 },
+          "proposal": { "enum": ["keep", "change", "notApplicable"] },
+          "choice": { "type": ["string", "null"], "minLength": 1, "maxLength": 1000 },
+          "reason": { "type": "string", "minLength": 1, "maxLength": 4000 },
+          "basedOn": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "uniqueItems": true,
+            "items": { "type": "string", "pattern": "^[QF]-[0-9]{2}$", "maxLength": 4 }
+          },
+          "alternatives": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "for", "against"],
+              "properties": {
+                "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+                "for": { "type": "string", "minLength": 1, "maxLength": 1000 },
+                "against": { "type": "string", "minLength": 1, "maxLength": 1000 }
+              }
+            }
+          },
+          "adr": { "type": ["string", "null"], "minLength": 1, "maxLength": 200 }
+        }
+      }
+    },
+    "facts": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["layer", "fact", "source", "checkedAt"],
+        "properties": {
+          "layer": { "$ref": "#/$defs/layerId" },
+          "fact": { "type": "string", "minLength": 1, "maxLength": 1000 },
+          "source": { "type": "string", "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?([/?#][!#-&(-;=?-~]*)?$", "maxLength": 2048 },
+          "checkedAt": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 }
+        }
+      }
+    },
+    "standardChanges": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["layer", "proposal"],
+        "properties": {
+          "layer": { "$ref": "#/$defs/layerId" },
+          "proposal": { "type": "string", "minLength": 1, "maxLength": 2000 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "layerId": { "enum": ["language-runtime", "backend", "frontend-mobile", "data-storage", "hosting-iac", "ci-cd", "testing", "identity-security", "ai-agents"] }
+  }
+}
