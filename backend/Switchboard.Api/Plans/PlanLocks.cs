@@ -43,8 +43,22 @@ public static class PlanLocks
     /// recorded in start.json (rule R6). Both are written by Switchboard only. plan.json's <c>planner.terminal</c>, or any
     /// other file the agent writes in its plan folder, is never used to choose where to type or what to end.
     /// </summary>
-    public static string? RecordedPlanner(string stateDirectory, string planId, string planFolder) =>
-        TerminalIn(ConnectionFile(stateDirectory, planId)) ?? TerminalIn(Path.Combine(planFolder, "start.json"));
+    public static string? RecordedPlanner(string stateDirectory, string planId, string planFolder)
+    {
+        var start = Path.Combine(planFolder, "start.json");
+        var connection = ConnectionFile(stateDirectory, planId);
+        // A connection older than start.json is an earlier plan's with the same id (CP4); a linked folder is never read (CP11).
+        var current = ConnectionsAreOwn(stateDirectory)
+            && (!File.Exists(start) || File.GetLastWriteTimeUtc(connection) >= File.GetLastWriteTimeUtc(start));
+        return (current ? TerminalIn(connection) : null) ?? TerminalIn(start);
+    }
+
+    /// <summary>Whether <c>&lt;state&gt;/planners</c> is absent or a real folder of Switchboard's own, never a link (CP11).</summary>
+    public static bool ConnectionsAreOwn(string stateDirectory)
+    {
+        var folder = new DirectoryInfo(Path.Combine(stateDirectory, "planners"));
+        return folder.LinkTarget is null && !File.Exists(folder.FullName);
+    }
 
     /// <summary>The terminal a small JSON file of Switchboard's names; null for a link, a file over 32 KiB or anything unreadable (CP11).</summary>
     private static string? TerminalIn(string path)

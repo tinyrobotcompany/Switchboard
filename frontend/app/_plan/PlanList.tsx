@@ -40,7 +40,17 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
   // The plan whose questions Simon is answering here (#173), shown in place of the list.
   const [answering, setAnswering] = useState<string | null>(null)
   // The plan whose planner Simon just connected: its card's main action takes focus once it shows (CP15).
-  const [connected, setConnected] = useState<string | null>(null)
+  const [connected, setConnectedState] = useState<string | null>(null)
+  const connectedFrom = useRef<PlanEntry[] | null>(null)
+  const setConnected = (planId: string | null) => {
+    connectedFrom.current = plans
+    setConnectedState(planId)
+  }
+  // Once, on the first read after Connect (CP15): the cards' own effects have run first, so the focus has moved if its
+  // main action shows; it is never moved by a later read.
+  useEffect(() => {
+    if (connected !== null && plans !== connectedFrom.current) setConnectedState(null)
+  }, [connected, plans])
   const answeringEntry = (plans ?? []).find((entry) => entry.plan?.id === answering) ?? null
   const answeringPlan = answeringEntry?.plan ?? null
   // Its plan left the list (archived, deleted): the form closes, and never reopens on its own (R18).
@@ -176,7 +186,7 @@ function PlannerLink({ terminal, planner, primary = false, startedAt }: { termin
   if (gone) return <span className="text-xs text-muted">Its planner has ended.</span>
   return (
     <>
-    <button type="button" data-main-action={primary ? true : undefined} onClick={() => planner.open(terminal, startedAt)}
+    <button type="button" data-main-action onClick={() => planner.open(terminal, startedAt)}
       className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] ${primary ? 'bg-accent font-semibold text-bg' : 'border border-line text-text'}`}>
       Open its planner in Sessions
     </button>

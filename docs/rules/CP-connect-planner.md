@@ -20,10 +20,12 @@ is in Switchboard's own list of terminals now.
 - CP3 When the terminal the planner wrote in `plan.json` is among them, it is listed first and marked "The plan names
   this one", but it is still not chosen: Simon picks, then confirms with **Connect**.
 - CP4 Connect records the choice as Switchboard's own file `<state>/planners/<plan id>.json`
-  (`{ "schemaVersion": 1, "terminal", "connectedAt" }`, 0600, folder 0700), outside the plan folder, where the planner
+  (`{ "schemaVersion": 1, "terminal", "connectedAt" }`, 0600, in a folder made 0700 even when it already exists),
+  outside the plan folder, where the planner
   never writes; it is written through a temporary file and a rename, so it is never half written. A `planner.json`, or
   any other file the agent writes in the plan folder, is never read to choose a planner. Deleting the plan removes its
-  connection; archiving keeps it.
+  connection; archiving keeps it. A connection older than the plan's `start.json` belongs to an earlier plan with the
+  same id (its folder removed outside Switchboard) and is ignored.
 - CP5 From then on that terminal is the plan's recorded planner wherever Switchboard needs one: told after a send, ended
   on Archive or Delete, and shown as "Open its planner in Sessions". A connection wins over `start.json`.
 - CP6 Answers already saved and not yet read when Simon connects are announced at once: the planner is told with the
@@ -42,19 +44,25 @@ is in Switchboard's own list of terminals now.
 - CP10 (b) The terminal id is matched exactly against the running list, so no id can carry a path, an option or a
   control character into tmux or the file; `planner.json` is built with the JSON writer, never by joining text.
 - CP11 (c) The request body is at most 1 KiB, and Switchboard stops reading past it; a connection file over 32 KiB, a
-  link, or unreadable is treated as no connection (never followed, never an error in the list).
+  link, or unreadable is treated as no connection (never followed, never an error in the list), and so is every file in
+  a `planners` folder that is a link: Switchboard never reads, writes or deletes through it.
 - CP12 (d) Times are recorded in UTC (ISO 8601) and shown in local time; paths are built with `Path.Combine`.
 - CP13 (e) A failed write (disk full, no permission) leaves no `planner.json` and no temporary file, and answers 500
-  with "Switchboard could not record the planner. Try again."; the plan is unchanged.
+  with "Switchboard could not record the planner. Try again."; the plan is unchanged. When Switchboard cannot read its
+  own list of terminals, Connect answers 503 with "Switchboard could not read its terminals. Try again." and writes
+  nothing.
 - CP14 (f) Connect runs under the plan's lock, shared with sends, archive, restore and delete, so two connects, or a
   connect during a delete, never interleave: a connect waiting behind a delete answers 404 and makes nothing. The check
-  that a terminal is not already the recorded planner of another listed plan, and the write, run under one lock shared
+  that a terminal is not already the recorded planner of another plan, listed or archived, and the write, run under one lock shared
   by every connect, so two plans connecting the same terminal at once never both succeed; the second is refused with
   "That terminal is already the planner of another plan."
 - CP15 (form) The panel is a group of choices named "Which terminal is this plan's planner?". When it opens, focus moves
   to its first choice. Cancel and Escape close it and return focus to Connect its planner. After a successful Connect
   it closes and focus moves to the card's main action: "Answer questions" when the plan waits for answers, otherwise
-  "Open its planner in Sessions". Connect is disabled until a terminal is chosen
+  "Open its planner in Sessions", whatever the plan's state; this happens once, on the first list read after Connect,
+  and never later. Connect is disabled until a terminal is chosen
   and while it sends, so a double click connects once. If the chosen terminal ends while the panel is open, the list
   drops it and the choice is cleared. A refusal is shown in the panel (role alert), which stays open with the choice
   kept. While Switchboard's terminals cannot be read, the panel says so and offers no choice.
+- CP16 A plan still starting is never connected: while its `start.json` is under a minute old, Connect is refused (409)
+  with "This plan is still starting. Try again in a moment.", so a planner not listed yet is never replaced.

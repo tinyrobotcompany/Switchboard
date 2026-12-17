@@ -5,6 +5,8 @@ import { PlanTabs, type SessionsView } from '../app/_plan/PlanTabs'
 import { sendReplies, type PlanEntry, type PlanState } from '../app/_plan/api'
 import s3 from '../../test/fixtures/plan/good/plant-care-s3/plan.json'
 import a2 from '../../test/fixtures/plan/good/plant-care-a2/plan.json'
+import building from '../../test/fixtures/plan/good/switchboard-build/plan.json'
+import { PlanRefreshMs } from '../app/_plan/PlanTabs'
 
 vi.mock('../app/_terminal/TerminalView', () => ({
   default: ({ id }: { id: string }) => <div data-testid={`terminal ${id}`} />,
@@ -33,7 +35,7 @@ function serve(plans: () => unknown, terminals: () => unknown = () => running, c
       const list = terminals()
       return list === null ? answer(500, {}) : answer(200, list)
     }
-    if (url === '/api/plans/plant-care/planner' && init.method === 'POST') {
+    if (/^\/api\/plans\/[a-z0-9-]+\/planner$/.test(url) && init.method === 'POST') {
       connects.push(JSON.parse(String(init.body)))
       return connect()
     }
@@ -124,6 +126,7 @@ describe('Connect its planner (CP)', () => {
   test.each([
     ['waits for answers', 'Answer questions', s3],
     ['waits for an approval', 'Open its planner in Sessions', a2],
+    ['is being worked on', 'Open its planner in Sessions', building],
   ])('CP4, CP15: Connect sends only the chosen terminal, once however often it is clicked; a plan that %s then focuses %s', async (_, action, fixture) => {
     let known: string | null = null
     const connects = serve(() => ({ plans: [entry(known, fixture)], starting: [] }), () => running, () => {
@@ -143,6 +146,36 @@ describe('Connect its planner (CP)', () => {
     const main = await within(card).findByRole('button', { name: action })
     await waitFor(() => expect(document.activeElement).toBe(main))
     expect(within(card).queryByRole('button', { name: 'Connect its planner' })).toBeNull()
+  })
+
+  test('CP15: focus moves once, on the first read after Connect, never on a later one', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    try {
+      let reads = 0
+      let connected = false
+      serve(() => {
+        if (connected) reads++
+        // The first read after Connect does not show the planner yet; a later one does.
+        return { plans: [entry(connected && reads > 1 ? mine : null, building)], starting: [] }
+      }, () => running, () => {
+        connected = true
+        return answer(204, null)
+      })
+      const { card } = await showCard()
+      const group = await openPanel(card)
+      fireEvent.click(within(group).getByRole('radio', { name: choiceOf(running[0]) }))
+      fireEvent.click(within(card).getByRole('button', { name: 'Connect' }))
+      await waitFor(() => expect(reads).toBe(1))
+      const elsewhere = screen.getByRole('tab', { name: /^Plan/ })
+      elsewhere.focus()
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(PlanRefreshMs + 100) })
+
+      await within(card).findByRole('button', { name: 'Open its planner in Sessions' })
+      expect(document.activeElement).toBe(elsewhere)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   test('CP7: a send to a plan whose planner is not known says how to fix it', async () => {

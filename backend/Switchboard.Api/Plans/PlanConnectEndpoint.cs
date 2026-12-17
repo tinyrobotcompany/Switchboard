@@ -18,6 +18,7 @@ namespace Switchboard.Api.Plans;
 public static class PlanConnectEndpoint
 {
     private const int MaxBodyBytes = 1024; // CP11
+    private static readonly TimeSpan StartWindow = TimeSpan.FromMinutes(1); // CP16
     private const int MaxTerminalLength = 64; // CP9
     private const string Unreadable = "Switchboard could not read the request. Reload the page and try again.";
     private const string NotThere = "This plan is no longer there. Reload the page.";
@@ -62,8 +63,22 @@ public static class PlanConnectEndpoint
                     return Error(StatusCodes.Status404NotFound, NotThere);
                 }
 
+                var start = new FileInfo(Path.Combine(folder, "start.json"));
+                if (start.Exists && start.LastWriteTimeUtc > DateTime.UtcNow - StartWindow)
+                {
+                    return Error(StatusCodes.Status409Conflict, "This plan is still starting. Try again in a moment."); // CP16
+                }
+
                 // Matched exactly against Switchboard's own list (CP9, CP10): nothing from the request reaches tmux or a path.
-                var running = (await terminals.ListAsync(CancellationToken.None)).Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
+                HashSet<string> running;
+                try
+                {
+                    running = (await terminals.ListAsync(CancellationToken.None)).Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
+                }
+                catch (Exception error) when (error is TerminalHostException or InvalidOperationException)
+                {
+                    return Error(StatusCodes.Status503ServiceUnavailable, "Switchboard could not read its terminals. Try again."); // CP13
+                }
                 if (!running.Contains(terminal))
                 {
                     return Error(StatusCodes.Status409Conflict, "That terminal is no longer running. Choose another.");
@@ -128,25 +143,30 @@ public static class PlanConnectEndpoint
         }
     }
 
-    /// <summary>The other plans in the list, as real folders (never links).</summary>
+    /// <summary>The other plans, listed or archived (CP14), as real folders (never links).</summary>
     private static IEnumerable<(string Id, string Folder)> OtherPlansOf(string state, string plans, string id)
     {
-        IEnumerable<string> folders;
-        try
+        var archive = Path.Combine(state, "archive", "plans");
+        var archiveIsOwn = new DirectoryInfo(Path.Combine(state, "archive")).LinkTarget is null && new DirectoryInfo(archive).LinkTarget is null;
+        foreach (var parent in archiveIsOwn ? new[] { plans, archive } : [plans])
         {
-            folders = Directory.Exists(plans) ? [.. Directory.EnumerateDirectories(plans)] : [];
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            folders = [];
-        }
-
-        foreach (var folder in folders)
-        {
-            var other = Path.GetFileName(folder);
-            if (other != id && PlanId.IsValid(other) && new DirectoryInfo(folder).LinkTarget is null)
+            IEnumerable<string> folders;
+            try
             {
-                yield return (other, PlanLocks.FolderIn(plans, other));
+                folders = Directory.Exists(parent) ? [.. Directory.EnumerateDirectories(parent)] : [];
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                folders = [];
+            }
+
+            foreach (var folder in folders)
+            {
+                var other = Path.GetFileName(folder);
+                if (other != id && PlanId.IsValid(other) && new DirectoryInfo(folder).LinkTarget is null)
+                {
+                    yield return (other, PlanLocks.FolderIn(parent, other));
+                }
             }
         }
     }
@@ -169,6 +189,11 @@ public static class PlanConnectEndpoint
             }
 
             Directory.CreateDirectory(folder, OwnerOnly);
+            File.SetUnixFileMode(folder, OwnerOnly); // Also when it already existed (CP4).
+            if (new DirectoryInfo(folder).LinkTarget is not null)
+            {
+                return false; // Made a link meanwhile: never written through (CP11).
+            }
             var text = new JsonObject
             {
                 ["schemaVersion"] = 1,

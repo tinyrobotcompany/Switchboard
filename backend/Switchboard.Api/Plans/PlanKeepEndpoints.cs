@@ -190,6 +190,11 @@ public static class PlanKeepEndpoints
     /// <summary>Removes a deleted plan's connection (CP4), so a later plan with its id starts with none. Never through a link.</summary>
     private static IResult? Disconnect(string stateDirectory, string id)
     {
+        if (!PlanLocks.ConnectionsAreOwn(stateDirectory))
+        {
+            return null; // Never deletes through a linked folder (CP11).
+        }
+
         try
         {
             var file = new FileInfo(PlanLocks.ConnectionFile(stateDirectory, id));

@@ -160,6 +160,7 @@ public sealed class PlanConnectTests : IDisposable
     public async Task A_connection_wins_over_start_json() // CP5
     {
         state.WriteStart(id, "1e1e1e1e-2f4f-4c55-9d8a-3f1f1e0f9a09"); // Started by Switchboard once, in a terminal since ended.
+        StartedAgo(TimeSpan.FromMinutes(2));
         using (await ConnectAsync(Planner)) { }
 
         using var response = await SendAsync(Answer("Q-07", "x"));
@@ -235,6 +236,7 @@ public sealed class PlanConnectTests : IDisposable
     public async Task Connecting_is_refused_while_the_planner_Switchboard_started_runs() // CP8
     {
         state.WriteStart(id, Planner);
+        StartedAgo(TimeSpan.FromMinutes(2));
 
         using var response = await ConnectAsync(Other);
 
@@ -351,16 +353,15 @@ public sealed class PlanConnectTests : IDisposable
     public async Task A_write_that_fails_leaves_no_file_and_the_plan_unchanged() // CP13
     {
         var before = Directory.EnumerateFileSystemEntries(Folder).Order().ToList();
-        Directory.CreateDirectory(Connections);
-        File.SetUnixFileMode(Connections, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        Directory.CreateDirectory(Connection); // A folder where the file must go: the rename fails after the temporary file is written.
 
         using var response = await ConnectAsync(Planner);
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Equal("Switchboard could not record the planner. Try again.", await ErrorOf(response));
         Assert.Equal(before, Directory.EnumerateFileSystemEntries(Folder).Order().ToList());
-        Assert.Empty(Directory.EnumerateFileSystemEntries(Connections));
-        File.SetUnixFileMode(Connections, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        Assert.Equal([$"{id}.json"], Directory.EnumerateFileSystemEntries(Connections).Select(Path.GetFileName)); // No temporary file left.
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Connection));
         Assert.Null(await KnownPlannerAsync());
     }
 
@@ -455,6 +456,99 @@ public sealed class PlanConnectTests : IDisposable
         Assert.Equal("That terminal is already the planner of another plan.", await ErrorOf(response));
         Assert.False(File.Exists(Connection));
     }
+
+    [Fact]
+    public async Task The_connections_folder_is_made_private_even_when_it_already_exists() // CP4
+    {
+        Directory.CreateDirectory(Connections);
+        File.SetUnixFileMode(Connections, (UnixFileMode)0b111_111_111);
+
+        using var response = await ConnectAsync(Planner);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(Connections));
+    }
+
+    [Fact]
+    public async Task A_connection_older_than_the_plan_s_start_json_is_an_earlier_plan_s_and_is_ignored() // CP4
+    {
+        Directory.CreateDirectory(Connections);
+        File.WriteAllText(Connection, $$"""{"schemaVersion":1,"terminal":"{{Other}}","connectedAt":"2026-12-17T08:00:00Z"}""");
+        File.SetLastWriteTimeUtc(Connection, DateTime.UtcNow - TimeSpan.FromMinutes(10));
+        state.WriteStart(id, Planner); // A new plan took the id after its folder was removed outside Switchboard.
+        StartedAgo(TimeSpan.FromMinutes(2));
+
+        Assert.Equal(Planner, await KnownPlannerAsync());
+        using var response = await SendAsync(Answer("Q-07", "x"));
+        Assert.Equal([(Planner, Notice)], terminals.Lines);
+    }
+
+    [Fact]
+    public async Task A_connections_folder_that_is_a_link_is_never_read_written_or_deleted_through() // CP11
+    {
+        var elsewhere = Path.Combine(state.Root, "elsewhere");
+        Directory.CreateDirectory(elsewhere);
+        var planted = Path.Combine(elsewhere, $"{id}.json");
+        File.WriteAllText(planted, $$"""{"schemaVersion":1,"terminal":"{{Other}}","connectedAt":"2026-12-17T08:00:00Z"}""");
+        Directory.CreateSymbolicLink(Connections, elsewhere);
+
+        Assert.Null(await KnownPlannerAsync());
+        using (var connect = await ConnectAsync(Planner))
+        {
+            Assert.Equal(HttpStatusCode.InternalServerError, connect.StatusCode);
+        }
+
+        using var deleted = await RequestAsync(HttpMethod.Delete, $"/api/plans/{id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Empty(terminals.Stops);
+        Assert.Contains(Other, File.ReadAllText(planted));
+        Assert.Equal([$"{id}.json"], Directory.EnumerateFileSystemEntries(elsewhere).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task A_terminal_list_that_cannot_be_read_refuses_with_a_message_and_writes_nothing() // CP13
+    {
+        terminals.ListFailure = new TerminalHostException("tmux did not answer");
+
+        using var response = await ConnectAsync(Planner);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal("Switchboard could not read its terminals. Try again.", await ErrorOf(response));
+        Assert.False(File.Exists(Connection));
+    }
+
+    [Fact]
+    public async Task A_terminal_already_the_planner_of_an_archived_plan_is_refused() // CP14
+    {
+        var second = state.AddFixture("good/switchboard-build");
+        using (var archived = await RequestAsync(HttpMethod.Post, $"/api/plans/{second}/archive"))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, archived.StatusCode);
+        }
+
+        Directory.CreateDirectory(Connections);
+        File.WriteAllText(Path.Combine(Connections, $"{second}.json"), $$"""{"schemaVersion":1,"terminal":"{{Planner}}","connectedAt":"2026-12-17T08:00:00Z"}""");
+
+        using var response = await ConnectAsync(Planner);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("That terminal is already the planner of another plan.", await ErrorOf(response));
+        Assert.False(File.Exists(Connection));
+    }
+
+    [Fact]
+    public async Task A_plan_still_starting_is_never_connected() // CP16
+    {
+        state.WriteStart(id, "1e1e1e1e-2f4f-4c55-9d8a-3f1f1e0f9a09"); // Its planner's terminal is not listed yet.
+
+        using var response = await ConnectAsync(Planner);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("This plan is still starting. Try again in a moment.", await ErrorOf(response));
+        Assert.False(File.Exists(Connection));
+    }
+
+    private void StartedAgo(TimeSpan age) => File.SetLastWriteTimeUtc(Path.Combine(Folder, "start.json"), DateTime.UtcNow - age);
 
     private void Waiting(string session) =>
         app.Sessions.Receive(new SessionEvent(session, null, DateTimeOffset.UtcNow, "{}", new AttentionRaised(AttentionKind.Finished, null)));
