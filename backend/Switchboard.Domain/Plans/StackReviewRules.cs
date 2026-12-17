@@ -182,7 +182,8 @@ public static partial class StackReviewRules
 
         var shown = ShownHost().Match(source) is { Success: true } match ? match.Groups[1].Value.ToLowerInvariant() : "";
 
-        // A host whose last label is all digits is an IP address to a URL parser (WHATWG, IPv4): never a source (APB5).
+        // A host whose last label is a number (decimal, or hex as 0x...) is an IP address to a URL parser (WHATWG, IPv4):
+        // never a source (APB5).
         if (DigitsLabel().IsMatch(shown))
         {
             return "must not be an IP address";
@@ -248,7 +249,7 @@ public static partial class StackReviewRules
     [GeneratedRegex("^https://([^/?#:]*)", RegexOptions.IgnoreCase)]
     private static partial Regex ShownHost();
 
-    [GeneratedRegex("(^|\\.)[0-9]+$")]
+    [GeneratedRegex("(^|\\.)(0x[0-9a-f]*|[0-9]+)$")]
     private static partial Regex DigitsLabel();
 
     [GeneratedRegex("^[a-z0-9-]+(\\.[a-z0-9-]+)+$")]

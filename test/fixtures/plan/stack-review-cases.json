@@ -20,6 +20,8 @@
     { "name": "a source on the loopback address", "review": [["/facts/0/source", "https://127.0.0.1/"]], "problem": "/facts/0/source: must not be an IP address" },
     { "name": "a source on a public IP address", "review": [["/facts/0/source", "https://1.2.3.4"]], "problem": "/facts/0/source: must not be an IP address" },
     { "name": "a source whose last label is digits only", "review": [["/facts/0/source", "https://example.123/"]], "problem": "/facts/0/source: must not be an IP address" },
+    { "name": "a source whose last label is a hex number", "review": [["/facts/0/source", "https://docs.0x1/"]], "problem": "/facts/0/source: must not be an IP address" },
+    { "name": "a source on an IP address with a hex part", "review": [["/facts/0/source", "https://1.2.3.0x4/"]], "problem": "/facts/0/source: must not be an IP address" },
     { "name": "a standard file with a bidi mark", "review": [["/standard/file", "~/.codex/\u061cAGENTS.md"]], "problem": "/standard/file: holds a hidden or control character" },
     { "name": "an output of another step", "output": [["/step", "S7"]], "problem": "the stack review output belongs to S5" },
     { "name": "an output of another kind", "output": [["/kind", "document"]], "problem": "the stack review output must be of kind stackReview" },

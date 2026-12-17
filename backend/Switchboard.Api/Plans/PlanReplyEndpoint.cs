@@ -129,11 +129,15 @@ public static partial class PlanReplyEndpoint
             return Error(StatusCodes.Status500InternalServerError, "Switchboard could not save the answers. Try again.");
         }
 
-        var stamp = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
+        // The planner reads replies in the order of at: a send's comments come a millisecond before its decision, so they
+        // are read at the revision they were written for, never refused as old once the decision moves the plan on (APB9).
+        var now = DateTimeOffset.UtcNow;
+        string Stamp(DateTimeOffset at) => at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
         var files = new List<(string Name, string Json)>();
         var targets = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var reply in send.Replies)
         {
+            var stamp = Stamp(reply.Kind == "comment" ? now : now.AddMilliseconds(1));
             var json = JsonSerializer.Serialize(new JsonObject
             {
                 ["schemaVersion"] = 1, ["planId"] = id, ["revision"] = send.Revision, ["at"] = stamp, ["source"] = "tab",

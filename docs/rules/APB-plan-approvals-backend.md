@@ -60,3 +60,15 @@ the UI part (APU). Contract: `docs/contracts/stack-review.md`, `docs/contracts/p
 - APB18 (e) A failed send removes only the files it made (as today); a read that fails leaves nothing behind.
 - APB19 (f) Two sends at once are serialised by the plan's lock; a file swapped after its check is still read through
   the one handle opened, within its limit.
+
+## Trust boundary (Simon, 2026-12-17)
+
+Switchboard defends against any content in a plan folder: every file is checked by its schema and rules, read within
+its limit, masked, and shown only as text. It does not defend against the user's own processes (the planner runs as
+the same user) changing the plan folder while Switchboard reads or writes it. Two gaps follow from that, accepted and
+recorded in the PR rather than closed:
+
+- A plan folder swapped for a link between the plan's check and the review's open is followed (only the file itself is
+  opened with `O_NOFOLLOW`). What is read is still checked by the schema and rules, masked and shown as text.
+- A disk error while a send is moved in, after some of its comments are in place, can leave the planner having read a
+  comment of a send that then answers 500. A decision whose name is taken is found before any comment is moved in.

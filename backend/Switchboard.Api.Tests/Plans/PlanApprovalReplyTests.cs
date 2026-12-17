@@ -146,6 +146,19 @@ public sealed class PlanApprovalReplyTests : IDisposable
     }
 
     [Fact]
+    public async Task A_sends_comments_come_before_its_decision_in_the_order_the_planner_reads() // APB9: by at, so none is refused as old
+    {
+        using var response = await SendAsync(
+            Reply("requestChanges", "A1", "Keep Cosmos DB"),
+            Reply("comment", "A1", "On this row", new JsonObject { ["output"] = "stack-review", ["id"] = "data-storage" }));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var comment = DateTimeOffset.Parse((string)Written(Files.Single(name => name.StartsWith("comment-", StringComparison.Ordinal)))["at"]!, System.Globalization.CultureInfo.InvariantCulture);
+        var decision = DateTimeOffset.Parse((string)Written("A1-r31.json")["at"]!, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.True(comment < decision, $"comment at {comment:O} must come before the decision at {decision:O}");
+    }
+
+    [Fact]
     public async Task A_decision_not_yet_read_is_never_sent_again_but_comments_still_are() // APB10, APB11
     {
         using (var first = await SendAsync(Reply("approve", "A1", null)))

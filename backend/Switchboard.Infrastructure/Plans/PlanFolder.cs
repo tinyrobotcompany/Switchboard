@@ -57,7 +57,11 @@ public sealed class PlanFolder(string stateDirectory)
     private static readonly JsonSchemaLite StackReviewSchema = LoadSchema("stack-review.schema.json");
 
     /// <summary>The values stack-review.schema.json fixes to a pattern or a list: shown as written, never masked (APB4).</summary>
-    private static readonly HashSet<string> StackReviewFixed = ["planId", "id", "proposal", "basedOn", "layer", "checkedAt", "readAt", "sha256"];
+    private static readonly HashSet<string> StackReviewFixed =
+    [
+        "/planId", "/standard/readAt", "/standard/sha256", "/layers/*/id", "/layers/*/proposal", "/layers/*/basedOn/*",
+        "/facts/*/layer", "/facts/*/checkedAt", "/standardChanges/*/layer",
+    ];
     private static readonly JsonDocumentOptions Strict = new() { MaxDepth = 64 };
 
     private string Plans { get; } = Path.Combine(stateDirectory, "plans");
@@ -256,9 +260,14 @@ public sealed class PlanFolder(string stateDirectory)
 
             return new OutputRead.Good(output.Clone(), PlanText.Masked(review, StackReviewFixed));
         }
-        catch (Exception exception) when (exception is JsonException or InvalidOperationException or ArgumentException)
+        catch (Exception exception) when (exception is JsonException)
         {
             return new OutputRead.Unreadable("not valid JSON");
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Whatever a hostile file makes the checks throw, the review is refused, as plan reads are (Read).
+            return new OutputRead.Unreadable("could not be checked");
         }
     }
 

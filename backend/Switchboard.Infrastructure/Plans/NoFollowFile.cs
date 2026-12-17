@@ -11,7 +11,7 @@ namespace Switchboard.Infrastructure.Plans;
 /// following links, so the open itself is native; everything after it uses .NET on the handle.
 /// </summary>
 [UnsupportedOSPlatform("windows")]
-public static unsafe class NoFollowFile
+public static partial class NoFollowFile
 {
     public enum Outcome
     {
@@ -26,14 +26,30 @@ public static unsafe class NoFollowFile
 
     private const int NoSuchFile = 2; // ENOENT, the same on macOS and Linux.
 
-    private static readonly delegate* unmanaged<byte*, int, int> Open = Resolve();
+    /// <summary>The name this class imports the C library by; the resolver below maps it to the system's own.</summary>
+    private const string CLibrary = "switchboard-libc";
 
-    /// <summary>Read-only, no link, no waiting, closed on exec: the flags' values differ by system and processor.</summary>
-    private static readonly int Flags = OperatingSystem.IsMacOS()
-        ? 0x0004 | 0x0100 | 0x0100_0000 // O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC (macOS, <sys/fcntl.h>)
-        : RuntimeInformation.ProcessArchitecture is Architecture.Arm64
-            ? 0x0800 | 0x8000 | 0x8_0000 // O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC (Linux arm64, asm-generic/fcntl.h with arm64's own O_NOFOLLOW)
-            : 0x0800 | 0x2_0000 | 0x8_0000; // O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC (Linux x86-64)
+    private static readonly string SystemLibrary = OperatingSystem.IsMacOS() ? "/usr/lib/libSystem.B.dylib" : "libc.so.6";
+
+    /// <summary>The system's open, checked when first needed: 0 when its C library cannot be loaded (a system without glibc).</summary>
+    private static readonly Lazy<nint> Open = new(() =>
+    {
+        var open = OpenFunction(SystemLibrary);
+        if (open != 0)
+        {
+            NativeLibrary.SetDllImportResolver(typeof(NoFollowFile).Assembly, (name, _, _) =>
+                name == CLibrary && NativeLibrary.TryLoad(SystemLibrary, out var library) ? library : 0);
+        }
+
+        return open;
+    });
+
+    /// <summary>open(2), with errno captured at the moment of the call, before the runtime can change it.</summary>
+    [LibraryImport(CLibrary, EntryPoint = "open", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int OpenNative(string path, int flags);
+
+    private static readonly int? Flags = FlagsFor(
+        OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsLinux() ? "linux" : "other", RuntimeInformation.ProcessArchitecture);
 
     /// <param name="afterOpen">Run once the file is open; a test uses it to change the path underneath.</param>
     public static Result Read(string path, long limit, Action? afterOpen = null)
@@ -75,15 +91,32 @@ public static unsafe class NoFollowFile
         }
     }
 
+    /// <summary>
+    /// Read-only, no link, no waiting, closed on exec (O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC), for the systems whose values
+    /// are known: they differ by system and processor, so any other gets null and nothing is opened, never a guess.
+    /// </summary>
+    internal static int? FlagsFor(string system, Architecture processor) => (system, processor) switch
+    {
+        ("macos", Architecture.X64 or Architecture.Arm64) => 0x0004 | 0x0100 | 0x0100_0000, // <sys/fcntl.h>
+        ("linux", Architecture.X64) => 0x0800 | 0x2_0000 | 0x8_0000, // asm-generic/fcntl.h
+        ("linux", Architecture.Arm64) => 0x0800 | 0x8000 | 0x8_0000, // arm64's own O_NOFOLLOW (arch/arm64/include/uapi/asm/fcntl.h)
+        _ => null,
+    };
+
+    /// <summary>The address of <c>open</c> in that library, or 0 when it cannot be loaded.</summary>
+    internal static nint OpenFunction(string library) =>
+        NativeLibrary.TryLoad(library, out var handle) && NativeLibrary.TryGetExport(handle, "open", out var open) ? open : 0;
+
     private static SafeFileHandle? OpenHandle(string path, out Outcome refused)
     {
-        var name = System.Text.Encoding.UTF8.GetBytes(path + '\0');
-        int descriptor, error;
-        fixed (byte* text = name)
+        if (Flags is not { } flags || Open.Value == 0)
         {
-            descriptor = Open(text, Flags);
-            error = Marshal.GetLastSystemError(); // Read at once, before anything else can change it.
+            refused = Outcome.Failed; // A system whose values are not known, or without its C library: never read.
+            return null;
         }
+
+        var descriptor = OpenNative(path, flags);
+        var error = Marshal.GetLastPInvokeError();
 
         if (descriptor >= 0)
         {
@@ -94,11 +127,5 @@ public static unsafe class NoFollowFile
         // A link is refused by the system itself (ELOOP, or EMLINK on some systems); whatever else, it is not read.
         refused = error == NoSuchFile ? Outcome.Missing : Outcome.NotPlain;
         return null;
-    }
-
-    private static delegate* unmanaged<byte*, int, int> Resolve()
-    {
-        var library = NativeLibrary.Load(OperatingSystem.IsMacOS() ? "/usr/lib/libSystem.B.dylib" : "libc.so.6");
-        return (delegate* unmanaged<byte*, int, int>)NativeLibrary.GetExport(library, "open");
     }
 }

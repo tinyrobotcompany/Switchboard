@@ -204,6 +204,7 @@ public sealed class PlanOutputTests : IDisposable
         var review = JsonNode.Parse(File.ReadAllText(ReviewFile))!;
         review["layers"]![0]!["reason"] = $"Call it with {key}";
         review["facts"]![0]!["fact"] = $"Token {key}";
+        review["standardChanges"] = new JsonArray(new JsonObject { ["layer"] = "backend", ["proposal"] = $"Use {key}" }); // Free text named like a fixed value.
         File.WriteAllText(ReviewFile, review.ToJsonString());
 
         using var response = await GetAsync($"/api/plans/{id}/outputs/stack-review");
@@ -212,6 +213,7 @@ public sealed class PlanOutputTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.DoesNotContain(key, body, StringComparison.Ordinal);
         Assert.Contains("Call it with [hidden]", body, StringComparison.Ordinal);
+        Assert.Equal("Use [hidden]", (string)JsonNode.Parse(body)!["review"]!["standardChanges"]![0]!["proposal"]!);
         var served = JsonNode.Parse(body)!["review"]!;
         Assert.Equal(("language-runtime", "keep", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
             ((string)served["layers"]![0]!["id"]!, (string)served["layers"]![0]!["proposal"]!, (string)served["standard"]!["sha256"]!));

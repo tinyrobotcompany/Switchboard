@@ -136,8 +136,9 @@ const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 function sourceProblemOf(source) {
   if (HIDDEN.test(source)) return 'holds a hidden or control character';
   const shown = /^https:\/\/([^/?#:]*)/i.exec(source)?.[1].toLowerCase() ?? '';
-  // A host whose last label is all digits is an IP address to a URL parser (WHATWG, IPv4): never a source (APB5).
-  if (/(^|\.)[0-9]+$/.test(shown)) return 'must not be an IP address';
+  // A host whose last label is a number (decimal, or hex as 0x...) is an IP address to a URL parser (WHATWG, IPv4):
+  // never a source (APB5).
+  if (/(^|\.)(0x[0-9a-f]*|[0-9]+)$/.test(shown)) return 'must not be an IP address';
   let url;
   try { url = new URL(source); } catch { return 'is not a URL'; }
   if (url.protocol !== 'https:') return 'must be https';

@@ -157,7 +157,8 @@ with `followUpsDone`, so only one of the two is given for a revision. The planne
 applicable", "follow-ups done", "more follow-ups", and for the approval the plan waits for, "approve", "request
 changes" and comments. Approvals are given only in the Plan tab (Simon, 2026-12-17). A send holds at most one decision
 (`approve` or `requestChanges`) and any number of comments, all for that approval, never mixed with answers; only a
-comment carries a `part`. Every reply is checked against
+comment carries a `part`. A send's comments are stamped a millisecond before its decision, so the planner, reading
+by `at`, reads them at the revision they were written for. Every reply is checked against
 `plan.json` as read in the same request before any file is written, with the same rules and sentences as
 `replyProblems` (shared cases in `test/fixtures/plan/reply-cases.json`), so a send is written whole or not at all.
 Texts are at most 4,000 characters, without control characters other than line breaks and tabs. A refusal is

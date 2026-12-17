@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- NoFollowFile calls the system's open through a function pointer (APB2; Simon, 2026-12-17). -->
+    <!-- The LibraryImport of open in NoFollowFile generates unsafe code (APB2; Simon, 2026-12-17). -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>

@@ -53,6 +53,15 @@ public static class PlanReplyFiles
                 stream.Flush(flushToDisk: true);
             }
 
+            // A decision whose name is taken is found before any comment is moved in, so the planner never reads a
+            // comment of a send that then fails for that reason (APB18).
+            if (staged.FirstOrDefault(file => !file.Name.StartsWith("comment-", StringComparison.Ordinal)
+                    && Path.Exists(Path.Combine(folder, file.Name))) is { Name: { } taken })
+            {
+                result = (ReplyFilesOutcome.AlreadyThere, taken);
+                return result;
+            }
+
             foreach (var (name, temporary) in staged.OrderBy(file => file.Name.StartsWith("comment-", StringComparison.Ordinal) ? 0 : 1))
             {
                 var final = Path.Combine(folder, name);

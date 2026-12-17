@@ -81,9 +81,15 @@ public sealed class PlanReplyFilesTests : IDisposable
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, "A1-r31.json"), "{\"first\":true}");
 
-        var result = PlanReplyFiles.Write(folder, [("comment-1-0000000a.json", "{}"), ("A1-r31.json", "{\"second\":true}")]);
+        var moved = new List<string>();
+        var result = PlanReplyFiles.Write(folder, [("comment-1-0000000a.json", "{}"), ("A1-r31.json", "{\"second\":true}")], (from, to) =>
+        {
+            File.Move(from, to, overwrite: false);
+            moved.Add(Path.GetFileName(to));
+        });
 
         Assert.Equal((ReplyFilesOutcome.AlreadyThere, (string?)"A1-r31.json"), result);
+        Assert.Empty(moved); // Checked before any comment is moved in, so the planner never sees one (APB18).
         Assert.Equal(["A1-r31.json"], Entries);
         Assert.Equal("{\"first\":true}", File.ReadAllText(Path.Combine(folder, "A1-r31.json")));
     }

@@ -104,4 +104,37 @@ public sealed class NoFollowFileTests : IDisposable
 
         Assert.Equal("{\"first\":1}"u8.ToArray(), opened.Bytes);
     }
+
+    public static TheoryData<string, System.Runtime.InteropServices.Architecture, bool> Platforms() => new()
+    {
+        { "macos", System.Runtime.InteropServices.Architecture.X64, true },
+        { "macos", System.Runtime.InteropServices.Architecture.Arm64, true },
+        { "linux", System.Runtime.InteropServices.Architecture.X64, true },
+        { "linux", System.Runtime.InteropServices.Architecture.Arm64, true },
+        { "linux", System.Runtime.InteropServices.Architecture.Arm, false }, // O_NOFOLLOW differs: never guessed.
+        { "linux", System.Runtime.InteropServices.Architecture.Ppc64le, false },
+        { "linux", System.Runtime.InteropServices.Architecture.S390x, false },
+        { "freebsd", System.Runtime.InteropServices.Architecture.X64, false },
+    };
+
+    [Theory]
+    [MemberData(nameof(Platforms))]
+    public void Only_a_system_whose_flag_values_are_known_opens_at_all(string system, System.Runtime.InteropServices.Architecture processor, bool known) // APB2
+    {
+        Assert.Equal(known, NoFollowFile.FlagsFor(system, processor) is not null);
+    }
+
+    [Fact]
+    public void The_known_flag_values_are_the_systems_own() // APB2: O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC from each system's headers
+    {
+        Assert.Equal(0x0100_0104, NoFollowFile.FlagsFor("macos", System.Runtime.InteropServices.Architecture.Arm64));
+        Assert.Equal(0x000A_0800, NoFollowFile.FlagsFor("linux", System.Runtime.InteropServices.Architecture.X64));
+        Assert.Equal(0x0008_8800, NoFollowFile.FlagsFor("linux", System.Runtime.InteropServices.Architecture.Arm64));
+    }
+
+    [Fact]
+    public void A_C_library_that_cannot_be_loaded_is_a_failed_read_never_an_exception() // APB2: a system without glibc
+    {
+        Assert.Equal(0, NoFollowFile.OpenFunction("no-such-library.so.9"));
+    }
 }
