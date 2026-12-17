@@ -45,18 +45,31 @@ export function repliesOf(questions: PlanQuestion[], draft: Draft): PlanReplyIte
 }
 
 /** "1 answered · 1 not applicable · 1 later · 1 open", leaving out the kinds there are none of. */
-export function progressOf(questions: PlanQuestion[], draft: Draft): string {
-  const count = { answered: 0, notApplicable: 0, later: 0, open: 0 }
-  for (const q of questions) {
-    const given = draft[q.id]
-    if (given?.kind === 'answer' && given.text.trim() !== '') count.answered++
-    else if (given?.kind === 'notApplicable' && given.text.trim() !== '') count.notApplicable++
-    else if (given?.kind === 'later' || q.status === 'later') count.later++
-    else count.open++
-  }
-  return [
-    [count.answered, 'answered'], [count.notApplicable, 'not applicable'], [count.later, 'later'], [count.open, 'open'],
-  ].filter(([n]) => n !== 0).map(([n, label]) => `${n} ${label}`).join(' · ')
+export type Given = 'answered' | 'notApplicable' | 'later' | 'open'
+
+/**
+ * What Simon gave one question in this form: an answer, a reason it does not apply, later, or nothing yet ("open").
+ * Only the draft counts, never the plan's own status, so the counts add up with what Send sends (F8).
+ */
+export function givenOf(question: PlanQuestion, draft: Draft): Given {
+  // One source: what Send would send for this question (F8, audit after review round 2).
+  const [reply] = repliesOf([question], draft)
+  if (!reply) return 'open'
+  return reply.kind === 'answer' ? 'answered' : reply.kind === 'notApplicable' ? 'notApplicable' : 'later'
+}
+
+export function countsOf(questions: PlanQuestion[], draft: Draft): Record<Given, number> {
+  const count: Record<Given, number> = { answered: 0, notApplicable: 0, later: 0, open: 0 }
+  for (const q of questions) count[givenOf(q, draft)]++
+  return count
+}
+
+/** "1 answered · 1 later · 2 open", leaving out what is zero; `open` names the questions with nothing yet. */
+export function progressOf(questions: PlanQuestion[], draft: Draft, open = 'open'): string {
+  const count = countsOf(questions, draft)
+  return ([
+    [count.answered, 'answered'], [count.notApplicable, 'not applicable'], [count.later, 'later'], [count.open, open],
+  ] as const).filter(([n]) => n !== 0).map(([n, label]) => `${n} ${label}`).join(' · ')
 }
 
 const key = (planId: string) => `switchboard.plan-answers.${planId}`
