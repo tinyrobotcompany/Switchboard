@@ -182,6 +182,32 @@ describe('Connect its planner (CP)', () => {
     }
   })
 
+  test('CP15: on a reconnect, focus waits for the read that shows the new planner, not the old one that ended', async () => {
+    let known = mine
+    let release = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    serve(() => ({ plans: [entry(known, building)], starting: [] }), () => running, () => {
+      known = named
+      return answer(204, null)
+    })
+    const served = fetch as unknown as (url: string, init?: RequestInit) => Promise<unknown>
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/plans' && known === named) await held // The read after Connect arrives later.
+      return served(url, init)
+    }))
+    const { card } = await showCard([named]) // Its recorded planner, mine, has ended.
+    const group = await openPanel(card)
+    fireEvent.click(within(group).getByRole('radio', { name: /^Codex in Switchboard/ }))
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Connect' }))
+    await waitFor(() => expect(within(card).queryByRole('radiogroup')).toBeNull())
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) }) // Renders with the old planner first.
+    release()
+
+    const open = await within(card).findByRole('button', { name: 'Open its planner in Sessions' })
+    await waitFor(() => expect(document.activeElement).toBe(open))
+  })
+
   test.each([
     ['Archive', 'You can restore the plan later.'],
     ['Delete', 'Its plan files are removed for good. The project folder is not touched.'],

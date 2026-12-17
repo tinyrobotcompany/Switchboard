@@ -40,9 +40,9 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
   // The plan whose questions Simon is answering here (#173), shown in place of the list.
   const [answering, setAnswering] = useState<string | null>(null)
   // The plan whose planner Simon just connected: its card's main action takes focus once it shows (CP15).
-  const [connected, setConnected] = useState<string | null>(null)
+  const [connected, setConnected] = useState<{ planId: string; terminal: string } | null>(null)
   // A plan that left the list drops the request (CP15); its card clears it once a read shows its recorded planner.
-  if (connected !== null && plans !== null && !plans.some((entry) => entry.plan?.id === connected)) setConnected(null)
+  if (connected !== null && plans !== null && !plans.some((entry) => entry.plan?.id === connected.planId)) setConnected(null)
   const answeringEntry = (plans ?? []).find((entry) => entry.plan?.id === answering) ?? null
   const answeringPlan = answeringEntry?.plan ?? null
   // Its plan left the list (archived, deleted): the form closes, and never reopens on its own (R18).
@@ -127,9 +127,9 @@ interface PlannerLinks {
   answer: (planId: string) => void
   /** Reads the plans again after a change. */
   changed: () => void
-  /** The plan whose planner was just connected, and how to set or clear it (CP15). */
-  connected: string | null
-  setConnected: (planId: string | null) => void
+  /** The plan whose planner was just connected, to which terminal, and how to set or clear it (CP15). */
+  connected: { planId: string; terminal: string } | null
+  setConnected: (connected: { planId: string; terminal: string } | null) => void
 }
 
 function PlanCards({ plans, starting, planner }: { plans: PlanEntry[]; starting: StartingPlan[]; planner: PlannerLinks }) {
@@ -241,7 +241,7 @@ function ConnectPlanner({ plan, planner }: { plan: PlanSummary; planner: Planner
       return
     }
     setOpen(false)
-    planner.setConnected(plan.id)
+    planner.setConnected({ planId: plan.id, terminal: chosen })
     planner.changed()
   }
 
@@ -309,7 +309,8 @@ function PlanCard({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks 
   // CP15: after a connect, the card's main action takes focus once, on the first read that shows its recorded planner
   // (a read begun before the connect may still show none); never on a later read.
   useEffect(() => {
-    if (planner.connected !== plan.id || plan.planner === null) return
+    // The read must show the terminal Simon chose: on a reconnect the card first still shows the old one (CP15).
+    if (planner.connected?.planId !== plan.id || plan.planner !== planner.connected.terminal) return
     card.current?.querySelector<HTMLElement>('[data-main-action]')?.focus()
     planner.setConnected(null)
   })

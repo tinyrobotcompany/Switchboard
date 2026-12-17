@@ -60,7 +60,8 @@ is in Switchboard's own list of terminals now.
   to its first choice. Cancel and Escape close it and return focus to Connect its planner. After a successful Connect
   it closes and focus moves to the card's main action: "Answer questions" when the plan waits for answers, otherwise
   "Open its planner in Sessions", whatever the plan's state. The focus moves once: on the first list read that shows
-  the plan with its recorded planner (a read that began before the connect may still show none), and never on a later
+  the plan with the terminal Simon chose as its recorded planner (a read that began before the connect may still show
+  none, or, on a reconnect, the old planner that ended), and never on a later
   read; it is dropped if the plan leaves the list. Connect is disabled until a terminal is chosen
   and while it sends, so a double click connects once. If the chosen terminal ends while the panel is open, the list
   drops it and the choice is cleared. A refusal is shown in the panel (role alert), which stays open with the choice
