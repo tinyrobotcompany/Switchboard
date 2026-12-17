@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { sendReplies, type PlanReplyItem, type PlanState, type SendResult } from './api'
 import { PlanChanged, clearDraft, countsOf, givenOf, loadDraft, problemOf, progressOf, questionsToAnswer, repliesOf, saveDraft, type Draft, type DraftAnswer } from './answers'
 
@@ -32,6 +32,12 @@ function Questions({ plan, sent, onClose, onSent }: { plan: PlanState; sent: str
   // Send asks first (F2); the button it returns focus to (F7).
   const [confirming, setConfirming] = useState(false)
   const sendButton = useRef<HTMLButtonElement>(null)
+  // Focus goes back to Send whenever the confirmation closes, once Send can take it again (F10).
+  const wasConfirming = useRef(false)
+  useEffect(() => {
+    if (wasConfirming.current && !confirming && !sending) sendButton.current?.focus()
+    wasConfirming.current = confirming
+  }, [confirming, sending])
   // A question answered meanwhile (in the terminal) leaves the form, and its draft with it (A8).
   const asked = new Set(questions.map((q) => q.id))
   const current = Object.fromEntries(Object.entries(draft).filter(([id]) => asked.has(id)))
@@ -69,26 +75,30 @@ function Questions({ plan, sent, onClose, onSent }: { plan: PlanState; sent: str
     setError(null)
     setShownId(questions[Math.min(Math.max(at + step, 0), questions.length - 1)].id)
   }
+  /** Changed since he wrote them: he checks them first, and the next Send is for what he now sees (R24, F9). */
+  const changed = () => {
+    if (plan.revision === seen) return false
+    setConfirming(false)
+    setError(PlanChanged)
+    setSeen(plan.revision)
+    saveDraft(plan.id, plan.revision, current)
+    return true
+  }
   const askToSend = () => {
-    if (plan.revision !== seen) {
-      // Changed since he wrote them: he checks them first, and the next Send is for what he now sees (R24).
-      setError(PlanChanged)
-      setSeen(plan.revision)
-      saveDraft(plan.id, plan.revision, current)
-      return
-    }
+    if (changed()) return
     setError(null)
     setConfirming(true)
   }
   /** Back to the questions (F4, F6): nothing sent, every answer kept, the first question with nothing yet shown. */
   const backToQuestions = () => {
+    if (sending) return // Not while the answers are being sent (F12).
     setConfirming(false)
     const first = questions.find((q) => givenOf(q, current) === 'open')
     if (first) setShownId(first.id)
-    sendButton.current?.focus()
   }
   const send = async (items: PlanReplyItem[]) => {
     if (sending) return // Sent once, whatever the clicks (boundary f).
+    if (changed()) return // Checked again on the confirmation's Send (F9).
     setSending(true)
     setError(null)
     const sent = await sendReplies(plan.id, seen, items)
@@ -96,7 +106,6 @@ function Questions({ plan, sent, onClose, onSent }: { plan: PlanState; sent: str
     setConfirming(false)
     if ('error' in sent) {
       setError(sent.error) // Every answer is kept (A9).
-      sendButton.current?.focus()
       return
     }
     clearDraft(plan.id)
@@ -109,7 +118,9 @@ function Questions({ plan, sent, onClose, onSent }: { plan: PlanState; sent: str
   const problems = questions.map((q) => (current[q.id] ? problemOf(q.id, current[q.id]) : null)).find((p) => p !== null) ?? null
 
   return (
-    <form aria-label="Answer the planner's questions" onSubmit={(e) => e.preventDefault()}
+    <>
+    {/* Behind the confirmation, the form cannot be reached (F11). */}
+    <form aria-label="Answer the planner's questions" onSubmit={(e) => e.preventDefault()} inert={confirming}
       className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="m-0 text-[13px] text-muted">{plan.idea}</p>
@@ -155,12 +166,13 @@ function Questions({ plan, sent, onClose, onSent }: { plan: PlanState; sent: str
           {`Send ${replies.length} ${replies.length === 1 ? 'answer' : 'answers'} to the planner`}
         </button>
       </div>
-      {confirming && (
-        <ConfirmSend questions={questions} draft={current} count={replies.length} sending={sending}
-          onBack={backToQuestions} onSend={() => send(replies)} />
-      )}
       {problems && problems !== error && replies.length > 0 && <p className="m-0 text-xs text-attn">{problems}</p>}
     </form>
+    {confirming && (
+      <ConfirmSend questions={questions} draft={current} count={replies.length} sending={sending}
+        onBack={backToQuestions} onSend={() => send(replies)} />
+    )}
+    </>
   )
 }
 
@@ -230,24 +242,33 @@ function ConfirmSend({ questions, draft, count, sending, onBack, onSend }: {
 }) {
   const box = useRef<HTMLDivElement>(null)
   const back = useRef<HTMLButtonElement>(null)
+  // A press that starts inside and ends outside is not an outside click (F12).
+  const pressedOutside = useRef(false)
   useEffect(() => back.current?.focus(), [])
-  const open = countsOf(questions, draft).open
-  const keys = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      onBack()
-    } else if (event.key === 'Tab') {
-      // Tab stays inside (F7).
-      const buttons = [...(box.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? [])]
-      const at = buttons.indexOf(document.activeElement as HTMLButtonElement)
-      event.preventDefault()
-      buttons[(at + (event.shiftKey ? buttons.length - 1 : 1)) % buttons.length]?.focus()
+  // Keys reach it wherever focus is while it is open (F11); never while sending (F12, in onBack).
+  useEffect(() => {
+    const keys = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onBack()
+      } else if (event.key === 'Tab') {
+        // Tab stays inside (F7).
+        const buttons = [...(box.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? [])]
+        const at = buttons.indexOf(document.activeElement as HTMLButtonElement)
+        event.preventDefault()
+        const next = at < 0 ? (event.shiftKey ? buttons.length - 1 : 0) : (at + (event.shiftKey ? buttons.length - 1 : 1)) % buttons.length
+        buttons[next]?.focus()
+      }
     }
-  }
+    document.addEventListener('keydown', keys)
+    return () => document.removeEventListener('keydown', keys)
+  }, [onBack])
+  const open = countsOf(questions, draft).open
   return (
     <div data-testid="send-confirm-backdrop" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6"
-      onClick={(event) => { if (event.target === event.currentTarget) onBack() }}>
-      <div ref={box} role="dialog" aria-modal="true" aria-labelledby="send-confirm-title" onKeyDown={keys}
+      onMouseDown={(event) => { pressedOutside.current = event.target === event.currentTarget }}
+      onClick={(event) => { if (event.target === event.currentTarget && pressedOutside.current) onBack() }}>
+      <div ref={box} role="dialog" aria-modal="true" aria-labelledby="send-confirm-title" tabIndex={-1}
         className="flex w-full max-w-[460px] flex-col gap-3 rounded-xl border border-line bg-surface p-6">
         <h3 id="send-confirm-title" className="m-0 text-[17px] font-semibold">Send your answers to the planner?</h3>
         <p className={`m-0 text-[14px] ${open > 0 ? 'text-attn' : ''}`}>
@@ -255,7 +276,7 @@ function ConfirmSend({ questions, draft, count, sending, onBack, onSend }: {
         </p>
         <p className="m-0 text-[13px] text-muted">{progressOf(questions, draft, 'not answered yet')}, of {questions.length}</p>
         <div className="mt-2 flex flex-wrap justify-end gap-2">
-          <button ref={back} type="button" className={secondary} onClick={onBack}>Back to the questions</button>
+          <button ref={back} type="button" className={secondary} disabled={sending} onClick={onBack}>Back to the questions</button>
           <button type="button" className={primary} disabled={sending} onClick={onSend}>
             {sending ? 'Sending…' : `Send ${count} ${count === 1 ? 'answer' : 'answers'}`}
           </button>

@@ -47,12 +47,15 @@ export function repliesOf(questions: PlanQuestion[], draft: Draft): PlanReplyIte
 /** "1 answered · 1 not applicable · 1 later · 1 open", leaving out the kinds there are none of. */
 export type Given = 'answered' | 'notApplicable' | 'later' | 'open'
 
-/** What one question has so far: an answer, a reason it does not apply, later, or nothing yet ("open"). */
+/**
+ * What Simon gave one question in this form: an answer, a reason it does not apply, later, or nothing yet ("open").
+ * Only the draft counts, never the plan's own status, so the counts add up with what Send sends (F8).
+ */
 export function givenOf(question: PlanQuestion, draft: Draft): Given {
   const given = draft[question.id]
   if (given?.kind === 'answer' && given.text.trim() !== '') return 'answered'
   if (given?.kind === 'notApplicable' && given.text.trim() !== '') return 'notApplicable'
-  if (given?.kind === 'later' || question.status === 'later') return 'later'
+  if (given?.kind === 'later') return 'later'
   return 'open'
 }
 

@@ -512,7 +512,7 @@ describe('the answer form shows the way (F1–F7)', () => {
   test.each([
     ['Back to the questions', (confirm: HTMLElement) => fireEvent.click(within(confirm).getByRole('button', { name: 'Back to the questions' }))],
     ['Escape', (confirm: HTMLElement) => fireEvent.keyDown(confirm, { key: 'Escape' })],
-    ['a click outside it', () => fireEvent.click(screen.getByTestId('send-confirm-backdrop'))],
+    ['a click outside it', () => { fireEvent.mouseDown(screen.getByTestId('send-confirm-backdrop')); fireEvent.click(screen.getByTestId('send-confirm-backdrop')) }],
   ])('%s closes it, sends nothing, keeps every answer and shows the first question not answered yet (F4, F6)', async (_, leave) => {
     const sent = serve(() => ({ plans: [entry(plan())], starting: [] }))
     const form = await openForm()
@@ -577,5 +577,101 @@ describe('the answer form shows the way (F1–F7)', () => {
     expect(confirm.contains(document.activeElement)).toBe(true)
     fireEvent.keyDown(confirm, { key: 'Escape' })
     expect(document.activeElement).toBe(sendButton(form))
+  })
+
+  // Local review, 2026-12-17: F8–F12.
+  const later = () => { const p = plan(); p.questions.find((q) => q.id === 'Q-08')!.status = 'later'; return p }
+
+  test('a question the plan already holds as later, with nothing new, counts as not answered yet and lights nothing (F8)', async () => {
+    serve(() => ({ plans: [entry(later())], starting: [] }))
+    const form = await openForm()
+    fireEvent.change(field(form), { target: { value: 'Web' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Next' }))
+    expect(within(form).getByText('Question 2 of 4')).toBeDefined()
+    expect(lit(form)).toEqual([])
+
+    fireEvent.click(sendButton(form))
+
+    const confirm = screen.getByRole('dialog', { name: 'Send your answers to the planner?' })
+    expect(within(confirm).getByText('1 answered · 3 not answered yet, of 4')).toBeDefined()
+    expect(within(confirm).getByRole('button', { name: 'Send 1 answer' })).toBeDefined()
+  })
+
+  test('a plan that changes while the confirmation is open is noticed on its Send: nothing sent (F9)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let current = plan()
+    const sent = serve(() => ({ plans: [entry(current)], starting: [] }))
+    const form = await openForm()
+    fireEvent.change(field(form), { target: { value: 'Web' } })
+    fireEvent.click(sendButton(form))
+    current = { ...plan(), revision: 8 }
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+
+    const confirm = screen.queryByRole('dialog', { name: 'Send your answers to the planner?' })
+    if (confirm) fireEvent.click(within(confirm).getByRole('button', { name: 'Send 1 answer' }))
+
+    expect(within(form).getByText('The planner changed the plan since you wrote these answers. Check them, then send again.')).toBeDefined()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(sent).toEqual([])
+    vi.useRealTimers()
+  })
+
+  test('after a failed send, focus is back on Send (F10)', async () => {
+    serve(() => ({ plans: [entry(plan())], starting: [] }), () => answer(409, { error: 'the plan has moved on: reload it' }))
+    const form = await openForm()
+    fireEvent.change(field(form), { target: { value: 'Web' } })
+
+    send(form, 'Send 1 answer to the planner')
+
+    await within(form).findByText('the plan has moved on: reload it')
+    await waitFor(() => expect(document.activeElement).toBe(sendButton(form)))
+  })
+
+  test('Escape and Tab work wherever focus is, and the form behind cannot be reached (F11)', async () => {
+    serve(() => ({ plans: [entry(plan())], starting: [] }))
+    const form = await openForm()
+    fireEvent.change(field(form), { target: { value: 'Web' } })
+    fireEvent.click(sendButton(form))
+    const confirm = screen.getByRole('dialog', { name: 'Send your answers to the planner?' })
+
+    expect(form.hasAttribute('inert')).toBe(true)
+    ;(document.activeElement as HTMLElement).blur()
+    fireEvent.keyDown(document.body, { key: 'Tab' })
+    expect(confirm.contains(document.activeElement)).toBe(true)
+    ;(document.activeElement as HTMLElement).blur()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(form.hasAttribute('inert')).toBe(false)
+  })
+
+  test('while the answers are being sent, the confirmation cannot be dismissed (F12)', async () => {
+    let release: () => void = () => {}
+    serve(() => ({ plans: [entry(plan())], starting: [] }), () => new Promise((done) => { release = () => done(answer(201, { sent: 1, notice: 'sent' })) }) as never)
+    const form = await openForm()
+    fireEvent.change(field(form), { target: { value: 'Web' } })
+    fireEvent.click(sendButton(form))
+    const confirm = screen.getByRole('dialog', { name: 'Send your answers to the planner?' })
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Send 1 answer' }))
+
+    expect((within(confirm).getByRole('button', { name: 'Back to the questions' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    const backdrop = screen.getByTestId('send-confirm-backdrop')
+    fireEvent.mouseDown(backdrop)
+    fireEvent.click(backdrop)
+    expect(screen.getByRole('dialog', { name: 'Send your answers to the planner?' })).toBeDefined()
+    await act(async () => release())
+    expect(await screen.findByText('Sent. The planner is reading your answers.')).toBeDefined()
+  })
+
+  test('an outside click counts only when the press also started outside (F12)', async () => {
+    serve(() => ({ plans: [entry(plan())], starting: [] }))
+    const form = await openForm()
+    fireEvent.change(field(form), { target: { value: 'Web' } })
+    fireEvent.click(sendButton(form))
+    const confirm = screen.getByRole('dialog', { name: 'Send your answers to the planner?' })
+
+    fireEvent.mouseDown(within(confirm).getByText('Send your answers to the planner?'))
+    fireEvent.click(screen.getByTestId('send-confirm-backdrop'))
+    expect(screen.getByRole('dialog', { name: 'Send your answers to the planner?' })).toBeDefined()
   })
 })
