@@ -1,0 +1,31 @@
+{
+  "about": "Stack review rules (docs/contracts/stack-review.md, stackReviewProblems): read by .github/scripts/stack-review-contract.test.mjs and the backend's Domain tests (StackReviewRules), so both refuse the same reviews in the same words (APB3). Each case starts from good/plant-care-a1 (plan, stack-review.json and its output), sets values by JSON pointer in the review or the output, and names the first problem expected, or null. Every case passes the schema (the JavaScript test checks it): these are the rules a schema cannot express. A hidden character in a source is the schema's to refuse, since its pattern allows only printable ASCII.",
+  "cases": [
+    { "name": "the good review", "review": [], "problem": null },
+    { "name": "a review for another plan", "review": [["/planId", "another-plan"]], "problem": "the stack review is for another-plan, not plant-care" },
+    { "name": "layers out of order", "review": [["/layers/0/id", "backend"], ["/layers/1/id", "language-runtime"]], "problem": "layers must be language-runtime, backend, frontend-mobile, data-storage, hosting-iac, ci-cd, testing, identity-security, ai-agents, once each, in that order" },
+    { "name": "a label that is not its layer's", "review": [["/layers/1/label", "Frontend or mobile"]], "problem": "backend: its label must be \"Backend\"" },
+    { "name": "keep with a choice of its own", "review": [["/layers/0/choice", "Swift only"]], "problem": "language-runtime: keep is the standard as it stands, so it names no choice" },
+    { "name": "a change without its choice", "review": [["/layers/2/choice", null]], "problem": "frontend-mobile: a change names its choice" },
+    { "name": "a change without its ADR", "review": [["/layers/2/adr", null]], "problem": "frontend-mobile: a change names its ADR" },
+    { "name": "keep with an ADR", "review": [["/layers/0/adr", "Use Swift"]], "problem": "language-runtime: only a change names an ADR" },
+    { "name": "keep without an alternative", "review": [["/layers/0/alternatives", []]], "problem": "language-runtime: keep and change need an alternative" },
+    { "name": "not applicable with a choice", "review": [["/layers/8/choice", "OpenAI"]], "problem": "ai-agents: a layer that is not applicable has no choice" },
+    { "name": "a question not in the plan", "review": [["/layers/0/basedOn", ["F-09"]]], "problem": "language-runtime: question F-09 is not in the plan" },
+    { "name": "an impossible date", "review": [["/facts/0/checkedAt", "2026-02-30"]], "problem": "/facts/0/checkedAt: must be a real date" },
+    { "name": "a fact on a layer that is not applicable", "review": [["/facts/0/layer", "ai-agents"]], "problem": "a fact names ai-agents, which is not applicable" },
+    { "name": "a layer without a fact", "review": [["/facts/6/layer", "backend"]], "problem": "testing: needs a fact checked (TCH-04)" },
+    { "name": "a source on a host without a dot", "review": [["/facts/0/source", "https://localhost/"]], "problem": "/facts/0/source: must open the host it shows" },
+    { "name": "a source on a private IP address", "review": [["/facts/0/source", "https://10.0.0.1/admin"]], "problem": "/facts/0/source: must not be an IP address" },
+    { "name": "a source on the loopback address", "review": [["/facts/0/source", "https://127.0.0.1/"]], "problem": "/facts/0/source: must not be an IP address" },
+    { "name": "a source on a public IP address", "review": [["/facts/0/source", "https://1.2.3.4"]], "problem": "/facts/0/source: must not be an IP address" },
+    { "name": "a source whose last label is digits only", "review": [["/facts/0/source", "https://example.123/"]], "problem": "/facts/0/source: must not be an IP address" },
+    { "name": "a source whose last label is a hex number", "review": [["/facts/0/source", "https://docs.0x1/"]], "problem": "/facts/0/source: must not be an IP address" },
+    { "name": "a source on an IP address with a hex part", "review": [["/facts/0/source", "https://1.2.3.0x4/"]], "problem": "/facts/0/source: must not be an IP address" },
+    { "name": "a standard file with a bidi mark", "review": [["/standard/file", "~/.codex/\u061cAGENTS.md"]], "problem": "/standard/file: holds a hidden or control character" },
+    { "name": "an output of another step", "output": [["/step", "S7"]], "problem": "the stack review output belongs to S5" },
+    { "name": "an output of another kind", "output": [["/kind", "document"]], "problem": "the stack review output must be of kind stackReview" },
+    { "name": "an output in another file", "output": [["/file", "review.json"]], "problem": "the stack review output file must be stack-review.json" },
+    { "name": "output parts that are not the layers", "output": [["/parts/0/label", "Language"]], "problem": "the output parts must be the nine layers with their labels, in order" }
+  ]
+}
