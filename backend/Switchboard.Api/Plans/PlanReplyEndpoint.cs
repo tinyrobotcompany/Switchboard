@@ -221,9 +221,15 @@ public static partial class PlanReplyEndpoint
                     return (null, Error(StatusCodes.Status400BadRequest, problem));
                 }
 
+                // At most one decision a send, whichever approval it names (APB9); an answer once per question.
+                if (IsDecision(kind) && replies.Any(r => IsDecision(r.Kind)))
+                {
+                    return (null, Error(StatusCodes.Status400BadRequest, "Send one decision at a time."));
+                }
+
                 if (kind != "comment" && replies.Any(r => r.Kind != "comment" && r.Target == target))
                 {
-                    return (null, Error(StatusCodes.Status400BadRequest, IsDecision(kind) ? "Send one decision at a time." : $"{target} is in this send twice."));
+                    return (null, Error(StatusCodes.Status400BadRequest, $"{target} is in this send twice."));
                 }
 
                 replies.Add(new Reply(kind, target, text, part));
