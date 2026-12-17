@@ -20,13 +20,13 @@ which checks it the same way before recording the output.
 
 ## Rules (`stackReviewProblems`)
 
-- The layers are the nine above, once each, in that order.
+- The layers are the nine above, once each, in that order, each with the label the contract gives it (`STACK_LAYERS`).
 - A `keep` or `change` layer names its `choice` and at least one alternative; a `notApplicable` layer has no `choice` (TCH-03).
 - A `change` names the ADR to write in S7; `keep` and `notApplicable` name none (TCH-05).
 - Every `keep` or `change` layer has at least one fact checked, and no fact names a layer that is not applicable (TCH-04).
 - Every question a layer is based on is in the plan and answered or not applicable.
 - Every `checkedAt` is a date that exists.
-- The output's `parts` in `plan.json` are the nine layers, with the same ids and labels in the same order, so Simon
+- The output's `parts` in `plan.json` are `STACK_LAYERS`, the same ids and labels in the same order, so Simon
   can comment on one row (PIX-05) and the Plan tab can show the table (TCH-07).
 
 ## Limits
@@ -39,6 +39,9 @@ standard changes; reasons at most 4,000 characters.
 
 Every string is data written by an agent from Simon's answers and web pages. Readers show every string as text,
 never as HTML or Markdown. A fact's `source` is shown as text with its URL; the schema accepts only `https` URLs
-with no spaces, quotes, angle brackets or control characters, so it can never be a `javascript:` link.
+in printable ASCII without spaces, quotes or angle brackets (a non-ASCII host is written in punycode), so it can never
+be a `javascript:` link or hide a direction-changing character. `standard.file` may hold any letters, but no control
+characters (C0, DEL, C1), line or paragraph separators, or bidi controls. Fixed values (layer ids and labels, part ids
+and labels) are checked against the contract, never only against each other.
 `test/fixtures/plan/stack-review/hostile.json` is valid and holds HTML, a `javascript:` link and control characters,
 so every reader is tested against it.

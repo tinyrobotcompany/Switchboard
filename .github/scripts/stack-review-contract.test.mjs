@@ -58,6 +58,13 @@ const badReviews = [
   ['a fingerprint that is not SHA-256', (r) => { r.standard.sha256 = 'abc'; }, '/standard/sha256: must match'],
   ['a standard file with a control character', (r) => { r.standard.file = '~/.codex/AGENTS.md\n'; }, '/standard/file: must match'],
 ];
+const invisible = ['\u0085', '\u009f', '\u2028', '\u2029', '\u200e', '\u200f', '\u202a', '\u202e', '\u2066', '\u2069'];
+for (const char of invisible) {
+  badReviews.push([`a source holding U+${char.codePointAt(0).toString(16).padStart(4, '0')}`, (r) => { r.facts[0].source = `https://evil.example/${char}moc.elgoog`; }, '/facts/0/source: must match']);
+  badReviews.push([`a standard file holding U+${char.codePointAt(0).toString(16).padStart(4, '0')}`, (r) => { r.standard.file = `~/.codex/${char}AGENTS.md`; }, '/standard/file: must match']);
+}
+badReviews.push(['a source with a non-ASCII host', (r) => { r.facts[0].source = 'https://exämple.com'; }, '/facts/0/source: must match']);
+badReviews.push(['a layer label that is not its layer, in the review and the output alike', (r) => { r.layers[1].label = 'Frontend or mobile'; }, 'backend: its label must be "Backend"']);
 for (const scheme of ['http://example.com', 'javascript:alert(1)', 'https://exa mple.com', 'https://example.com/"x', "https://example.com/'x", 'https://example.com/<x>', 'https://example.com/\u0007', 'https://example.com/\u007f', 'ftp://example.com', 'https://']) {
   badReviews.push([`a source ${JSON.stringify(scheme)}`, (r) => { r.facts[0].source = scheme; }, '/facts/0/source: must match']);
 }
@@ -74,11 +81,25 @@ test('the output parts must be the nine layers with their labels, in order, so S
     ['a part missing', (o) => o.parts.pop()],
     ['parts out of order', (o) => o.parts.reverse()],
     ['a label that differs from the layer', (o) => { o.parts[0].label = 'Language'; }],
+    ['a part id that is not a layer', (o) => { o.parts[0].id = 'language'; }],
   ]) {
     const other = structuredClone(output);
     edit(other);
     assert.ok(stackReviewProblems(good, plan, other).some((p) => p.includes('the output parts must be the nine layers')), name);
   }
+});
+
+test('a wrong label is refused even when the review and the output agree on it', () => {
+  const review = change((r) => { r.layers[1].label = 'Frontend or mobile'; });
+  const other = structuredClone(output);
+  other.parts[1].label = 'Frontend or mobile';
+  const problems = stackReviewProblems(review, plan, other);
+  assert.ok(problems.some((p) => p.includes('backend: its label must be "Backend"')), problems.join('\n'));
+  assert.ok(problems.some((p) => p.includes('the output parts must be the nine layers')), problems.join('\n'));
+});
+
+test('a standard file in another folder or with non-ASCII letters is accepted', () => {
+  assert.deepEqual(problemsOf(change((r) => { r.standard.file = '/Users/zoë/instructions/AGENTS.md'; })), []);
 });
 
 test('a question left for later cannot be what a reason is based on', () => {

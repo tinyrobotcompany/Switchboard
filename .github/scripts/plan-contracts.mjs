@@ -142,8 +142,13 @@ export function stackReviewProblems(review, plan, output) {
   if (review.planId !== plan.id) problems.push(`the stack review is for ${review.planId}, not ${plan.id}`);
   const order = STACK_LAYERS.map((l) => l.id).join(', ');
   if (review.layers.map((l) => l.id).join(', ') !== order) problems.push(`layers must be ${order}, once each, in that order`);
+  // Fixed values are compared with the contract, never only with each other (both come from the planner).
   const parts = output.parts.map((p) => `${p.id}=${p.label}`).join(', ');
-  if (parts !== review.layers.map((l) => `${l.id}=${l.label}`).join(', ') || output.parts.length !== STACK_LAYERS.length) problems.push('the output parts must be the nine layers with their labels, in order');
+  if (parts !== STACK_LAYERS.map((l) => `${l.id}=${l.label}`).join(', ')) problems.push('the output parts must be the nine layers with their labels, in order');
+  for (const layer of review.layers) {
+    const fixed = STACK_LAYERS.find((l) => l.id === layer.id);
+    if (fixed && layer.label !== fixed.label) problems.push(`${layer.id}: its label must be "${fixed.label}"`);
+  }
   const applicable = new Set();
   for (const layer of review.layers) {
     const inUse = layer.proposal !== 'notApplicable';
