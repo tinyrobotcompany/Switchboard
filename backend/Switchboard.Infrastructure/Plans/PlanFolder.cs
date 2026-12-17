@@ -246,8 +246,8 @@ public sealed class PlanFolder(string stateDirectory)
         }
 
         // The revision the review was read at: the plan's before the file and again after it, or none (APB20). The
-        // planner never changes a review file once a revision names it (a new review is a new file), so equal revisions
-        // mean this review.
+        // planner changes the review only after reading a decision on it, and a decided revision takes no second decision
+        // (APB10), so no decision acts on a review changed under the same revision.
         afterFileRead?.Invoke();
         // The schema says integer, which 31.0 or 1e20 still meet: such a revision is refused, never thrown out (R11).
         if (!good.Plan.GetProperty("revision").TryGetInt64(out var revision))
