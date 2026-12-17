@@ -156,7 +156,7 @@ export function ApprovalReview({ entry, approval, outputId, onClose, onSent }: {
               <p className="m-0 text-[13px] text-muted">{madeAgainst(loaded.review)}</p>
             </div>
 
-            <Outcome result={result} ending={ending} approval={approval} updated={updated && !own} comment={comment} />
+            <Outcome result={result} ending={ending} approval={approval} updated={updated && !own && !rereading} comment={comment} />
 
             {ending === null && result === null && (
               <div className="flex flex-col gap-3">

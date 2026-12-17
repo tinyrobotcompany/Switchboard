@@ -408,12 +408,14 @@ describe('deciding (APU7–APU10)', () => {
     expect((within(view).getByRole('textbox', { name: 'What should change?' }) as HTMLTextAreaElement).value).toBe('Use Cosmos DB')
     expect(button(view, 'Approve A1').disabled).toBe(true)
     expect(button(view, 'Send').disabled).toBe(true)
+    expect(within(view).queryByText('The planner updated the plan. This is the review as it is now.')).toBeNull() // The old review is never called the current one.
 
     refuse = false
     fireEvent.click(button(view, 'Read again'))
     await waitFor(() => expect(button(view, 'Send').disabled).toBe(false))
     expect(reads).toEqual([ReviewUrl, ReviewUrl, ReviewUrl])
     expect(within(view).queryByRole('button', { name: 'Read again' })).toBeNull()
+    expect(within(view).getByText('The planner updated the plan. This is the review as it is now.')).toBeDefined() // Said once the new review is shown.
     fireEvent.click(button(view, 'Send'))
     fireEvent.click(button(dialog('Request changes to the stack review?'), 'Send request'))
     await waitFor(() => expect(posted).toHaveLength(1))
