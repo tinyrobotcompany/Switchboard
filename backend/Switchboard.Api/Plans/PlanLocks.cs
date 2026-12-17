@@ -34,34 +34,140 @@ public static class PlanLocks
     /// </summary>
     public static SemaphoreSlim Connects { get; } = new(1, 1);
 
-    /// <summary>Switchboard's own record of the terminal Simon connected as a plan's planner (CP4): outside the plan folder.</summary>
-    public static string ConnectionFile(string stateDirectory, string planId) =>
-        FolderIn(Path.Combine(stateDirectory, "planners"), planId) + ".json";
+    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+    private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
     /// <summary>
-    /// The plan's recorded planner (CP1, CP5): the terminal Simon connected it to, or else the one Switchboard started it in, as
-    /// recorded in start.json (rule R6). Both are written by Switchboard only. plan.json's <c>planner.terminal</c>, or any
-    /// other file the agent writes in its plan folder, is never used to choose where to type or what to end.
+    /// Switchboard's own planner record for a plan (CP4), outside the plan folder the agent writes in: listed plans' in
+    /// <c>&lt;state&gt;/planners</c>, archived plans' in <c>&lt;state&gt;/archive/planners</c>, so they never share one.
     /// </summary>
-    public static string? RecordedPlanner(string stateDirectory, string planId, string planFolder)
+    public static string RecordFile(string stateDirectory, string planId, bool archived = false) =>
+        FolderIn(RecordsFolder(stateDirectory, archived), planId) + ".json";
+
+    public static string RecordsFolder(string stateDirectory, bool archived = false) =>
+        archived ? Path.Combine(stateDirectory, "archive", "planners") : Path.Combine(stateDirectory, "planners");
+
+    /// <summary>
+    /// The plan's recorded planner (CP1, CP5): the terminal in Switchboard's own record, written when it started the plan
+    /// or when Simon connected it. Nothing in the plan folder (plan.json, start.json, their times) ever chooses it (CP17).
+    /// </summary>
+    public static string? RecordedPlanner(string stateDirectory, string planId, bool archived = false) =>
+        RecordsAreOwn(stateDirectory, archived) ? Field(RecordFile(stateDirectory, planId, archived), "terminal") : null;
+
+    /// <summary>When Switchboard recorded the plan's start, by the record's own <c>connectedAt</c>; null for a connect's record or none (CP16).</summary>
+    public static DateTimeOffset? StartRecordedAt(string stateDirectory, string planId) =>
+        RecordsAreOwn(stateDirectory, archived: false)
+        && Field(RecordFile(stateDirectory, planId), "source") == "start"
+        && Field(RecordFile(stateDirectory, planId), "connectedAt") is { } at
+        && DateTimeOffset.TryParse(at, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed)
+            ? parsed
+            : null;
+
+    /// <summary>Whether a records folder (and the archive above it) is absent or a real folder, never a link (CP11).</summary>
+    public static bool RecordsAreOwn(string stateDirectory, bool archived = false)
     {
-        var start = Path.Combine(planFolder, "start.json");
-        var connection = ConnectionFile(stateDirectory, planId);
-        // A connection older than start.json is an earlier plan's with the same id (CP4); a linked folder is never read (CP11).
-        var current = ConnectionsAreOwn(stateDirectory)
-            && (!File.Exists(start) || File.GetLastWriteTimeUtc(connection) >= File.GetLastWriteTimeUtc(start));
-        return (current ? TerminalIn(connection) : null) ?? TerminalIn(start);
+        var folders = archived
+            ? new[] { Path.Combine(stateDirectory, "archive"), RecordsFolder(stateDirectory, archived: true) }
+            : [RecordsFolder(stateDirectory)];
+        return folders.All(path => new DirectoryInfo(path).LinkTarget is null && !File.Exists(path));
     }
 
-    /// <summary>Whether <c>&lt;state&gt;/planners</c> is absent or a real folder of Switchboard's own, never a link (CP11).</summary>
-    public static bool ConnectionsAreOwn(string stateDirectory)
+    /// <summary>
+    /// Writes a listed plan's record through a private temporary file and a rename (CP4), in a folder made 0700 even when
+    /// it already exists; never through a link (CP11). On failure nothing is left behind and it answers false (CP13).
+    /// </summary>
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public static bool WriteRecord(string stateDirectory, string planId, string terminal, bool atStart)
     {
-        var folder = new DirectoryInfo(Path.Combine(stateDirectory, "planners"));
-        return folder.LinkTarget is null && !File.Exists(folder.FullName);
+        var folder = RecordsFolder(stateDirectory);
+        var final = RecordFile(stateDirectory, planId);
+        var temporary = Path.Combine(folder, $".{Guid.NewGuid():N}.tmp");
+        try
+        {
+            if (!RecordsAreOwn(stateDirectory))
+            {
+                return false;
+            }
+
+            Directory.CreateDirectory(folder, OwnerOnly);
+            File.SetUnixFileMode(folder, OwnerOnly);
+            if (!RecordsAreOwn(stateDirectory))
+            {
+                return false; // Made a link meanwhile.
+            }
+
+            var text = new System.Text.Json.Nodes.JsonObject
+            {
+                ["schemaVersion"] = 1,
+                ["terminal"] = terminal,
+                ["connectedAt"] = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture), // CP12
+                ["source"] = atStart ? "start" : "connect", // CP16: only a start's record means "still starting".
+            }.ToJsonString();
+            using (var stream = new FileStream(temporary, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = PrivateFile }))
+            {
+                stream.Write(System.Text.Encoding.UTF8.GetBytes(text));
+            }
+
+            File.Move(temporary, final, overwrite: true);
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            try
+            {
+                File.Delete(temporary);
+            }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+            {
+                // The temporary file is never read.
+            }
+
+            return false;
+        }
     }
 
-    /// <summary>The terminal a small JSON file of Switchboard's names; null for a link, a file over 32 KiB or anything unreadable (CP11).</summary>
-    private static string? TerminalIn(string path)
+    /// <summary>Moves a plan's record between listed and archived with the plan (CP4); never through a link.</summary>
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public static void MoveRecord(string stateDirectory, string planId, bool toArchive)
+    {
+        if (!RecordsAreOwn(stateDirectory, archived: false) || !RecordsAreOwn(stateDirectory, archived: true))
+        {
+            return;
+        }
+
+        var from = new FileInfo(RecordFile(stateDirectory, planId, archived: !toArchive));
+        if (!from.Exists || from.LinkTarget is not null)
+        {
+            return;
+        }
+
+        var folder = RecordsFolder(stateDirectory, archived: toArchive);
+        Directory.CreateDirectory(folder, OwnerOnly);
+        File.Move(from.FullName, RecordFile(stateDirectory, planId, archived: toArchive), overwrite: true);
+    }
+
+    /// <summary>Removes a plan's record (CP4); a link is removed as a link, and nothing is deleted through a linked folder.</summary>
+    public static void RemoveRecord(string stateDirectory, string planId, bool archived)
+    {
+        if (!RecordsAreOwn(stateDirectory, archived))
+        {
+            return;
+        }
+
+        var file = new FileInfo(RecordFile(stateDirectory, planId, archived));
+        if (file.Exists || file.LinkTarget is not null)
+        {
+            file.Delete();
+        }
+    }
+
+    /// <summary>Whether a plan id still has a record, listed or archived: a new plan never takes it (CP4).</summary>
+    public static bool HasRecord(string stateDirectory, string planId) =>
+        File.Exists(RecordFile(stateDirectory, planId)) || File.Exists(RecordFile(stateDirectory, planId, archived: true))
+        || new FileInfo(RecordFile(stateDirectory, planId)).LinkTarget is not null;
+
+    /// <summary>A string field of a small JSON file of Switchboard's; null for a link, a file over 32 KiB or anything unreadable (CP11).</summary>
+    private static string? Field(string path, string name)
     {
         var file = new FileInfo(path);
         if (!file.Exists || file.LinkTarget is not null || file.Length > 32 * 1024)
@@ -73,8 +179,8 @@ public static class PlanLocks
         {
             using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(file.FullName));
             return document.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
-                && document.RootElement.TryGetProperty("terminal", out var terminal) && terminal.ValueKind == System.Text.Json.JsonValueKind.String
-                ? terminal.GetString()
+                && document.RootElement.TryGetProperty(name, out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String
+                ? value.GetString()
                 : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)

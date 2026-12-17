@@ -74,7 +74,8 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
   const { mac, armed } = useTabShortcuts(choose)
   const hidden = tab !== 'sessions'
   // Keyed by the ids, so a read that changes no planner does not redraw Sessions.
-  const plannerKey = [...(plans ?? []).flatMap((entry) => entry.plan.planner.terminal ?? []), ...starting.map((plan) => plan.terminal)].sort().join('\n')
+  // The recorded planners (CP5), never the terminal a plan file names; starting plans' terminals are Switchboard's own.
+  const plannerKey = [...(plans ?? []).flatMap((entry) => entry.plannerTerminal ?? []), ...starting.map((plan) => plan.terminal)].sort().join('\n')
   const view = useMemo<SessionsView>(
     () => ({
       hidden, onSummary: setSummary, onShow: () => setTab('sessions'), onSignedIn: setSignIn,

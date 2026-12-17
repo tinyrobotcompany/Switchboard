@@ -153,9 +153,9 @@ Texts are at most 4,000 characters, without control characters other than line b
 
 **Telling the planner.** After writing a reply that acts, Switchboard sends the planner's own
 Switchboard-owned session the fixed line `Simon replied in the Plan tab. Read the plan state file.`,
-only when it waits for input, and never anything else (ADR-0011). The planner's session is the plan's recorded planner: the terminal Simon connected
-(below), or else the one Switchboard recorded in the plan's `start.json` when it started the plan; `planner.terminal`
-in plan.json, written by the agent, is never used to choose it. A plan with no recorded planner gets nothing typed
+only when it waits for input, and never anything else (ADR-0011). The planner's session is the plan's recorded planner, from Switchboard's own planner
+record (below), written when it started the plan or when Simon connected it. Nothing in the plan folder, which the agent
+writes (`plan.json`'s `planner.terminal`, `start.json`, their times), is ever used to choose it. A plan with no recorded planner gets nothing typed
 (`plannerUnknown`). Its agent waits
 for input when its turn has finished, with no tool running: never at a permission prompt or in a question dialog,
 where Enter would pick an answer. A planner that is not waiting, or that could not be typed into, gets the line once
@@ -167,14 +167,16 @@ tab never offers them again, and a send for one is refused (409).
 
 ## Connecting a plan's planner (Simon, 2026-12-17)
 
-A plan started by hand in a terminal has no `start.json`. `POST /api/plans/{id}/planner` with exactly
-`{ "terminal" }` (at most 1 KiB, the id at most 64 characters) records which of Switchboard's running terminals is its
-planner, in Switchboard's own `<state>/planners/<id>.json` (`{ "schemaVersion": 1, "terminal", "connectedAt" }`,
-0600), outside the plan folder the agent writes in; it wins over `start.json`. The terminal must be in Switchboard's
+Switchboard keeps its own planner record for each plan, `<state>/planners/<id>.json`
+(`{ "schemaVersion": 1, "terminal", "connectedAt", "source": "start" | "connect" }`, 0600, folder 0700), outside the
+plan folder the agent writes in. It writes one when it starts a plan; Archive moves it to
+`<state>/archive/planners/<id>.json`, Restore moves it back, Delete removes it, and a new plan never takes an id that
+still has one. A plan started by hand has none: `POST /api/plans/{id}/planner` with exactly `{ "terminal" }` (at
+most 1 KiB, the id at most 64 characters) records which of Switchboard's running terminals is its planner. The terminal must be in Switchboard's
 own list now; a connect is refused (409) while the plan's recorded planner runs, or when the terminal is already
 another listed plan's recorded planner. Answers saved and not yet read are announced at once. The answer is 204, or
-`{ "error" }` (400, 404, 409 or 500). Deleting the plan removes its connection; archiving keeps it.
-`GET /api/plans` gives each plan `plannerTerminal`: its recorded planner, even when ended, or null. Rules CP1–CP15
+`{ "error" }` (400, 404, 409, 500 or 503). Plans started before planner records existed offer Connect once.
+`GET /api/plans` gives each plan `plannerTerminal`: its recorded planner, even when ended, or null. Rules CP1–CP17
 in `docs/rules/CP-connect-planner.md`.
 
 ## Archiving and deleting plans (Simon, 2026-12-16)

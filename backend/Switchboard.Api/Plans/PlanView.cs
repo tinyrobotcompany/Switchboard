@@ -29,7 +29,7 @@ internal sealed record PlanView(
     /// <summary>The plan's recorded planner, even when it has ended, or null (CP1): never what plan.json names.</summary>
     private static string? RecordedOf(JsonElement plan, string stateDirectory) =>
         plan.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String && id.GetString() is { } planId && PlanId.IsValid(planId)
-            ? PlanLocks.RecordedPlanner(stateDirectory, planId, PlanLocks.FolderIn(Path.Combine(stateDirectory, "plans"), planId))
+            ? PlanLocks.RecordedPlanner(stateDirectory, planId)
             : null;
 
     private static IReadOnlyList<string> SentOf(JsonElement plan, string stateDirectory) =>

@@ -463,6 +463,25 @@ public sealed class PlanStartTests : IDisposable
         Assert.Equal("voxa-2", (string)JsonNode.Parse(await response.Content.ReadAsStringAsync())!["id"]!);
     }
 
+    [Theory]
+    [InlineData("planners")]
+    [InlineData("archive/planners")]
+    public async Task A_new_plan_never_takes_an_id_that_still_has_a_planner_record_and_records_its_own(string where) // CP4
+    {
+        Directory.CreateDirectory(Path.Combine(factory.StateDirectory, where));
+        File.WriteAllText(Path.Combine(factory.StateDirectory, where, "voxa.json"), """{"schemaVersion":1,"terminal":"old","connectedAt":"2026-12-01T08:00:00Z"}""");
+
+        using var response = await StartAsync(Existing(Folder("Voxa")));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var answer = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        Assert.Equal("voxa-2", (string)answer["id"]!);
+        var record = JsonNode.Parse(File.ReadAllText(Path.Combine(factory.StateDirectory, "planners", "voxa-2.json")))!;
+        Assert.Equal((string)answer["terminal"]!, (string)record["terminal"]!);
+        Assert.Equal("start", (string)record["source"]!);
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(Path.Combine(factory.StateDirectory, "planners", "voxa-2.json")));
+    }
+
     private async Task<HttpResponseMessage> SendAsync(string body, bool signIn = true, string? origin = null, CancellationToken cancellation = default)
     {
         using var client = app.CreateLocalClient();

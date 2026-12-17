@@ -63,12 +63,6 @@ public static class PlanConnectEndpoint
                     return Error(StatusCodes.Status404NotFound, NotThere);
                 }
 
-                var start = new FileInfo(Path.Combine(folder, "start.json"));
-                if (start.Exists && start.LastWriteTimeUtc > DateTime.UtcNow - StartWindow)
-                {
-                    return Error(StatusCodes.Status409Conflict, "This plan is still starting. Try again in a moment."); // CP16
-                }
-
                 // Matched exactly against Switchboard's own list (CP9, CP10): nothing from the request reaches tmux or a path.
                 HashSet<string> running;
                 try
@@ -84,17 +78,26 @@ public static class PlanConnectEndpoint
                     return Error(StatusCodes.Status409Conflict, "That terminal is no longer running. Choose another.");
                 }
 
-                if (PlanLocks.RecordedPlanner(state, id, folder) is { } recorded && running.Contains(recorded))
+                if (PlanLocks.RecordedPlanner(state, id) is { } recorded)
                 {
-                    return Error(StatusCodes.Status409Conflict, "This plan's planner is connected and running."); // CP8
+                    if (running.Contains(recorded))
+                    {
+                        return Error(StatusCodes.Status409Conflict, "This plan's planner is connected and running."); // CP8
+                    }
+
+                    // Switchboard's own time, never the plan folder's; a time in the future is not "starting" (CP16, CP17).
+                    if (PlanLocks.StartRecordedAt(state, id) is { } at && at <= DateTimeOffset.UtcNow && at > DateTimeOffset.UtcNow - StartWindow)
+                    {
+                        return Error(StatusCodes.Status409Conflict, "This plan is still starting. Try again in a moment.");
+                    }
                 }
 
-                if (OtherPlansOf(state, plans, id).Any(other => PlanLocks.RecordedPlanner(state, other.Id, other.Folder) == terminal))
+                if (OtherRecordsName(state, id, terminal))
                 {
                     return Error(StatusCodes.Status409Conflict, "That terminal is already the planner of another plan."); // CP14
                 }
 
-                if (!Record(state, id, terminal))
+                if (!PlanLocks.WriteRecord(state, id, terminal, atStart: false))
                 {
                     return Error(StatusCodes.Status500InternalServerError, CouldNotRecord); // CP13
                 }
@@ -143,84 +146,38 @@ public static class PlanConnectEndpoint
         }
     }
 
-    /// <summary>The other plans, listed or archived (CP14), as real folders (never links).</summary>
-    private static IEnumerable<(string Id, string Folder)> OtherPlansOf(string state, string plans, string id)
+    /// <summary>Whether another plan's record, listed or archived, already names this terminal (CP14).</summary>
+    private static bool OtherRecordsName(string state, string id, string terminal)
     {
-        var archive = Path.Combine(state, "archive", "plans");
-        var archiveIsOwn = new DirectoryInfo(Path.Combine(state, "archive")).LinkTarget is null && new DirectoryInfo(archive).LinkTarget is null;
-        foreach (var parent in archiveIsOwn ? new[] { plans, archive } : [plans])
+        foreach (var archived in new[] { false, true })
         {
-            IEnumerable<string> folders;
+            var folder = PlanLocks.RecordsFolder(state, archived);
+            if (!PlanLocks.RecordsAreOwn(state, archived) || !Directory.Exists(folder))
+            {
+                continue;
+            }
+
+            IEnumerable<string> files;
             try
             {
-                folders = Directory.Exists(parent) ? [.. Directory.EnumerateDirectories(parent)] : [];
+                files = [.. Directory.EnumerateFiles(folder, "*.json")];
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                folders = [];
+                continue;
             }
 
-            foreach (var folder in folders)
+            foreach (var file in files)
             {
-                var other = Path.GetFileName(folder);
-                if (other != id && PlanId.IsValid(other) && new DirectoryInfo(folder).LinkTarget is null)
+                var other = Path.GetFileNameWithoutExtension(file);
+                if ((archived || other != id) && PlanId.IsValid(other) && PlanLocks.RecordedPlanner(state, other, archived) == terminal)
                 {
-                    yield return (other, PlanLocks.FolderIn(parent, other));
+                    return true;
                 }
             }
         }
-    }
 
-    /// <summary>
-    /// Writes the connection through a private temporary file and a rename (CP4), so it is never half written; on any
-    /// failure, nothing is left behind (CP13). A connections folder that is a link is never written through.
-    /// </summary>
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
-    private static bool Record(string state, string id, string terminal)
-    {
-        var final = PlanLocks.ConnectionFile(state, id);
-        var folder = Path.GetDirectoryName(final)!;
-        var temporary = Path.Combine(folder, $".{Guid.NewGuid():N}.tmp");
-        try
-        {
-            if (new DirectoryInfo(folder).LinkTarget is not null || File.Exists(folder))
-            {
-                return false;
-            }
-
-            Directory.CreateDirectory(folder, OwnerOnly);
-            File.SetUnixFileMode(folder, OwnerOnly); // Also when it already existed (CP4).
-            if (new DirectoryInfo(folder).LinkTarget is not null)
-            {
-                return false; // Made a link meanwhile: never written through (CP11).
-            }
-            var text = new JsonObject
-            {
-                ["schemaVersion"] = 1,
-                ["terminal"] = terminal,
-                ["connectedAt"] = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture), // CP12
-            }.ToJsonString();
-            using (var stream = new FileStream(temporary, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = PrivateFile }))
-            {
-                stream.Write(System.Text.Encoding.UTF8.GetBytes(text));
-            }
-
-            File.Move(temporary, final, overwrite: true);
-            return true;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            try
-            {
-                File.Delete(temporary);
-            }
-            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
-            {
-                // Nothing more can be done; the temporary file is never read.
-            }
-
-            return false;
-        }
+        return false;
     }
 
     /// <summary>At most 1 KiB, read no further (CP11); null when larger.</summary>

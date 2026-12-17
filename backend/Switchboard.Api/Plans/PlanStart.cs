@@ -86,6 +86,12 @@ public static partial class PlanStart
             WriteStartFile(Path.Combine(staged, "start.json"), request, terminal);
             var id = Claim(plans, request.IdBase, staged);
             planFolder = Path.Combine(plans, id);
+            // Switchboard's own record of its planner, outside the plan folder (CP4, CP17).
+            if (!PlanLocks.WriteRecord(Path.GetDirectoryName(plans)!, id, terminal, atStart: true))
+            {
+                throw new IOException("its planner record could not be written");
+            }
+
             if (request.IsNew)
             {
                 if (!NewFolder.TryCreate(request.Folder))
@@ -254,9 +260,10 @@ public static partial class PlanStart
         {
             var id = next == 1 ? slug : $"{slug}-{next}";
             var target = Path.Combine(plans, id);
-            if (Exists(target) || Exists(Path.Combine(Path.GetDirectoryName(plans)!, "archive", "plans", id)))
+            if (Exists(target) || Exists(Path.Combine(Path.GetDirectoryName(plans)!, "archive", "plans", id))
+                || PlanLocks.HasRecord(Path.GetDirectoryName(plans)!, id))
             {
-                continue; // Taken, or an archived plan's: a new plan never takes its id (R20).
+                continue; // Taken, an archived plan's, or still with a planner record: a new plan never takes its id (R20, CP4).
             }
 
             try
@@ -301,6 +308,8 @@ public static partial class PlanStart
     {
         try
         {
+            var state = Path.GetDirectoryName(Path.GetDirectoryName(planFolder)!)!;
+            PlanLocks.RemoveRecord(state, Path.GetFileName(planFolder), archived: false);
             File.Delete(Path.Combine(planFolder, "start.json"));
             if (!Directory.EnumerateFileSystemEntries(planFolder).Any())
             {

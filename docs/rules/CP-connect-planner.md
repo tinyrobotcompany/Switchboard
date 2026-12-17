@@ -5,8 +5,8 @@ answers sent from the Plan tab are saved but the planner is never told, and Arch
 Switchboard never trusts the terminal the planner wrote in `plan.json` (an agent could name another agent's terminal),
 so Simon picks it, once.
 
-Two words are used below. The **recorded** planner is the terminal Switchboard itself wrote down for the plan: its
-connection (CP4), or else the terminal in the plan's `start.json`. A recorded planner is **running** when that terminal
+Two words are used below. The **recorded** planner is the terminal in Switchboard's own planner record for the plan
+(CP4), written when Switchboard starts a plan or when Simon connects one. A recorded planner is **running** when that terminal
 is in Switchboard's own list of terminals now.
 
 ## Behaviours
@@ -19,15 +19,15 @@ is in Switchboard's own list of terminals now.
   each as its agent, folder and start time ("Claude Code in Switchboard, started 07:15"). Nothing is chosen for Simon.
 - CP3 When the terminal the planner wrote in `plan.json` is among them, it is listed first and marked "The plan names
   this one", but it is still not chosen: Simon picks, then confirms with **Connect**.
-- CP4 Connect records the choice as Switchboard's own file `<state>/planners/<plan id>.json`
-  (`{ "schemaVersion": 1, "terminal", "connectedAt" }`, 0600, in a folder made 0700 even when it already exists),
-  outside the plan folder, where the planner
-  never writes; it is written through a temporary file and a rename, so it is never half written. A `planner.json`, or
-  any other file the agent writes in the plan folder, is never read to choose a planner. Deleting the plan removes its
-  connection; archiving keeps it. A connection older than the plan's `start.json` belongs to an earlier plan with the
-  same id (its folder removed outside Switchboard) and is ignored.
+- CP4 The planner record is Switchboard's own file `<state>/planners/<plan id>.json`
+  (`{ "schemaVersion": 1, "terminal", "connectedAt", "source": "start" | "connect" }`, 0600, in a folder made 0700 even when it already exists),
+  outside the plan folder. Switchboard writes it when it starts a plan and when Simon connects one, through a temporary
+  file and a rename, so it is never half written. Archive moves it to `<state>/archive/planners/<plan id>.json`,
+  Restore moves it back, Delete removes it; a listed plan and an archived plan with the same id never share one. A new
+  plan Switchboard starts never takes an id that still has a record, listed or archived.
 - CP5 From then on that terminal is the plan's recorded planner wherever Switchboard needs one: told after a send, ended
-  on Archive or Delete, and shown as "Open its planner in Sessions". A connection wins over `start.json`.
+  on Archive or Delete, shown as "Open its planner in Sessions", marked as a planner in Sessions, and sent in the live
+  plan updates as in `GET /api/plans`.
 - CP6 Answers already saved and not yet read when Simon connects are announced at once: the planner is told with the
   usual fixed line, under the usual rules (only when it waits for input, one notice at a time).
 - CP7 A send to a plan with no recorded planner says so and how to fix it, both in the answer and on the answer form's
@@ -44,7 +44,7 @@ is in Switchboard's own list of terminals now.
 - CP10 (b) The terminal id is matched exactly against the running list, so no id can carry a path, an option or a
   control character into tmux or the file; `planner.json` is built with the JSON writer, never by joining text.
 - CP11 (c) The request body is at most 1 KiB, and Switchboard stops reading past it; a connection file over 32 KiB, a
-  link, or unreadable is treated as no connection (never followed, never an error in the list), and so is every file in
+  link, or unreadable is treated as no record (never followed, never an error in the list), and so is every file in
   a `planners` folder that is a link: Switchboard never reads, writes or deletes through it.
 - CP12 (d) Times are recorded in UTC (ISO 8601) and shown in local time; paths are built with `Path.Combine`.
 - CP13 (e) A failed write (disk full, no permission) leaves no `planner.json` and no temporary file, and answers 500
@@ -64,5 +64,11 @@ is in Switchboard's own list of terminals now.
   and while it sends, so a double click connects once. If the chosen terminal ends while the panel is open, the list
   drops it and the choice is cleared. A refusal is shown in the panel (role alert), which stays open with the choice
   kept. While Switchboard's terminals cannot be read, the panel says so and offers no choice.
-- CP16 A plan still starting is never connected: while its `start.json` is under a minute old, Connect is refused (409)
-  with "This plan is still starting. Try again in a moment.", so a planner not listed yet is never replaced.
+- CP16 A plan still starting is never connected: while the record Switchboard wrote when it started the plan
+  (`source` "start") is under a minute old by its own `connectedAt` (a
+  time in the future counts as not starting) and its terminal is not listed yet, Connect is refused (409) with "This
+  plan is still starting. Try again in a moment.", so a planner not listed yet is never replaced.
+- CP17 Nothing in the plan folder is trusted to choose a planner or a time: `plan.json`, `start.json`, any other file
+  there, and their timestamps are written or changeable by the agent. Only Switchboard's own records outside the plan
+  folder choose which terminal is told or ended. A plan that has only a `start.json` (started before this change) has
+  no recorded planner and offers Connect its planner once.

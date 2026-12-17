@@ -88,7 +88,7 @@ public static partial class PlanReplyEndpoint
                 return written;
             }
 
-            planner = PlanLocks.RecordedPlanner(options.Value.StateDirectory, id, planFolder); // Only one Switchboard recorded (R6, CP5).
+            planner = PlanLocks.RecordedPlanner(options.Value.StateDirectory, id); // Only one Switchboard recorded (R6, CP5).
         }
         finally
         {

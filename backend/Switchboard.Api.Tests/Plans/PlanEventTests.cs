@@ -38,6 +38,15 @@ public sealed class PlanEventTests : IDisposable
         Assert.Equal(("plan", ""), (first.Type, first.Id));
         Assert.Equal(7, (int)JsonNode.Parse(first.Data)!["plan"]!["revision"]!);
         Assert.Equal("standard", (string)JsonNode.Parse(first.Data)!["workflow"]!["name"]!);
+        Assert.Null((string?)JsonNode.Parse(first.Data)!["plannerTerminal"]);
+
+        state.WriteStart(id, "6f1c1b7e-2f4f-4c55-9d8a-3f1f1e0f9a01");
+        await using (var again = await EventStreamClient.ConnectAsync(client, secret))
+        {
+            await again.NextAsync();
+            var recorded = await again.NextAsync(); // CP5: the live updates carry the recorded planner, as GET /api/plans does.
+            Assert.Equal("6f1c1b7e-2f4f-4c55-9d8a-3f1f1e0f9a01", (string?)JsonNode.Parse(recorded.Data)!["plannerTerminal"]);
+        }
 
         var plan = state.ReadPlan(id);
         plan["revision"] = 8;

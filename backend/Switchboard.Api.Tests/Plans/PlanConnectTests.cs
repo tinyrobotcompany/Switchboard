@@ -86,7 +86,8 @@ public sealed class PlanConnectTests : IDisposable
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(Connections));
         Assert.False(File.Exists(Path.Combine(Folder, "planner.json")));
         var written = JsonNode.Parse(File.ReadAllText(Connection))!.AsObject();
-        Assert.Equal(["schemaVersion", "terminal", "connectedAt"], written.Select(p => p.Key));
+        Assert.Equal(["schemaVersion", "terminal", "connectedAt", "source"], written.Select(p => p.Key));
+        Assert.Equal("connect", (string)written["source"]!);
         Assert.Equal((1, Planner), ((int)written["schemaVersion"]!, (string)written["terminal"]!));
         Assert.Equal([$"{id}.json"], Directory.EnumerateFileSystemEntries(Connections).Select(Path.GetFileName));
         var at = DateTimeOffset.Parse((string)written["connectedAt"]!, System.Globalization.CultureInfo.InvariantCulture); // CP12: UTC.
@@ -140,7 +141,7 @@ public sealed class PlanConnectTests : IDisposable
     }
 
     [Fact]
-    public async Task Deleting_a_plan_removes_its_connection_and_archiving_keeps_it() // CP4
+    public async Task Archive_moves_the_record_with_the_plan_restore_brings_it_back_and_delete_removes_it() // CP4
     {
         using (await ConnectAsync(Planner)) { }
         using (var archived = await RequestAsync(HttpMethod.Post, $"/api/plans/{id}/archive"))
@@ -148,8 +149,16 @@ public sealed class PlanConnectTests : IDisposable
             Assert.Equal(HttpStatusCode.NoContent, archived.StatusCode);
         }
 
-        Assert.True(File.Exists(Connection));
-        using (await RequestAsync(HttpMethod.Post, $"/api/plans/archived/{id}/restore")) { }
+        var archivedRecord = Path.Combine(state.Root, "archive", "planners", $"{id}.json");
+        Assert.False(File.Exists(Connection));
+        Assert.Contains(Planner, File.ReadAllText(archivedRecord));
+        using (var restored = await RequestAsync(HttpMethod.Post, $"/api/plans/archived/{id}/restore"))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, restored.StatusCode);
+        }
+
+        Assert.False(File.Exists(archivedRecord));
+        Assert.Equal(Planner, await KnownPlannerAsync());
         using var deleted = await RequestAsync(HttpMethod.Delete, $"/api/plans/{id}");
 
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
@@ -157,15 +166,23 @@ public sealed class PlanConnectTests : IDisposable
     }
 
     [Fact]
-    public async Task A_connection_wins_over_start_json() // CP5
+    public async Task A_start_json_alone_chooses_no_planner_whatever_its_time() // CP17
     {
-        state.WriteStart(id, "1e1e1e1e-2f4f-4c55-9d8a-3f1f1e0f9a09"); // Started by Switchboard once, in a terminal since ended.
-        StartedAgo(TimeSpan.FromMinutes(2));
-        using (await ConnectAsync(Planner)) { }
+        state.WriteStartOnly(id, Other); // Written, or rewritten, by the agent in its own plan folder.
+        File.SetLastWriteTimeUtc(Path.Combine(Folder, "start.json"), DateTime.UtcNow + TimeSpan.FromDays(1));
 
-        using var response = await SendAsync(Answer("Q-07", "x"));
+        Assert.Null(await KnownPlannerAsync());
+        using (var sent = await SendAsync(Answer("Q-07", "x")))
+        {
+            Assert.Equal("plannerUnknown", await NoticeOf(sent));
+        }
 
-        Assert.Equal([(Planner, Notice)], terminals.Lines);
+        using (var connected = await ConnectAsync(Planner)) // Never "still starting": its time is the agent's (CP16).
+        {
+            Assert.Equal(HttpStatusCode.NoContent, connected.StatusCode);
+        }
+
+        state.WriteStartOnly(id, Other); // Touched again after the connect: the record still wins.
         Assert.Equal(Planner, await KnownPlannerAsync());
     }
 
@@ -236,17 +253,16 @@ public sealed class PlanConnectTests : IDisposable
     public async Task Connecting_is_refused_while_the_planner_Switchboard_started_runs() // CP8
     {
         state.WriteStart(id, Planner);
-        StartedAgo(TimeSpan.FromMinutes(2));
 
         using var response = await ConnectAsync(Other);
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal("This plan's planner is connected and running.", await ErrorOf(response));
-        Assert.False(File.Exists(Connection));
+        Assert.Contains(Planner, File.ReadAllText(Connection)); // Its start record, unchanged.
     }
 
     [Fact]
-    public async Task Connecting_again_is_allowed_once_the_connected_planner_has_ended() // CP8
+    public async Task Connecting_again_is_allowed_once_the_connected_planner_has_ended_even_a_moment_later() // CP8, CP16
     {
         using (await ConnectAsync(Planner)) { }
         terminals.Listed.RemoveAll(t => t.Id == Planner);
@@ -402,27 +418,17 @@ public sealed class PlanConnectTests : IDisposable
     }
 
     [Fact]
-    public async Task A_connect_queued_behind_a_delete_finds_no_plan_and_makes_nothing() // CP14
+    public async Task A_connect_after_a_delete_finds_no_plan_and_makes_nothing() // CP14
     {
-        var gate = Switchboard.Api.Plans.PlanLocks.For(id);
-        await gate.WaitAsync();
-        Task<HttpResponseMessage> delete, connect;
-        try
+        // That a connect waits for the plan's lock, shared with delete, is A_connect_waits_for_the_plan_s_lock; this is
+        // what it finds once the delete has run: no plan, and nothing made again.
+        using (var deleted = await RequestAsync(HttpMethod.Delete, $"/api/plans/{id}"))
         {
-            delete = RequestAsync(HttpMethod.Delete, $"/api/plans/{id}");
-            await Task.Delay(300); // The delete is queued first.
-            connect = ConnectAsync(Planner);
-            await Task.Delay(300);
-        }
-        finally
-        {
-            gate.Release();
+            Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         }
 
-        using var deleted = await delete;
-        using var connected = await connect;
+        using var connected = await ConnectAsync(Planner);
 
-        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, connected.StatusCode);
         Assert.False(Directory.Exists(Folder));
         Assert.False(File.Exists(Connection));
@@ -470,20 +476,6 @@ public sealed class PlanConnectTests : IDisposable
     }
 
     [Fact]
-    public async Task A_connection_older_than_the_plan_s_start_json_is_an_earlier_plan_s_and_is_ignored() // CP4
-    {
-        Directory.CreateDirectory(Connections);
-        File.WriteAllText(Connection, $$"""{"schemaVersion":1,"terminal":"{{Other}}","connectedAt":"2026-12-17T08:00:00Z"}""");
-        File.SetLastWriteTimeUtc(Connection, DateTime.UtcNow - TimeSpan.FromMinutes(10));
-        state.WriteStart(id, Planner); // A new plan took the id after its folder was removed outside Switchboard.
-        StartedAgo(TimeSpan.FromMinutes(2));
-
-        Assert.Equal(Planner, await KnownPlannerAsync());
-        using var response = await SendAsync(Answer("Q-07", "x"));
-        Assert.Equal([(Planner, Notice)], terminals.Lines);
-    }
-
-    [Fact]
     public async Task A_connections_folder_that_is_a_link_is_never_read_written_or_deleted_through() // CP11
     {
         var elsewhere = Path.Combine(state.Root, "elsewhere");
@@ -526,8 +518,7 @@ public sealed class PlanConnectTests : IDisposable
             Assert.Equal(HttpStatusCode.NoContent, archived.StatusCode);
         }
 
-        Directory.CreateDirectory(Connections);
-        File.WriteAllText(Path.Combine(Connections, $"{second}.json"), $$"""{"schemaVersion":1,"terminal":"{{Planner}}","connectedAt":"2026-12-17T08:00:00Z"}""");
+        state.WriteRecord(second, Planner, DateTimeOffset.UtcNow - TimeSpan.FromHours(1), archived: true);
 
         using var response = await ConnectAsync(Planner);
 
@@ -539,16 +530,43 @@ public sealed class PlanConnectTests : IDisposable
     [Fact]
     public async Task A_plan_still_starting_is_never_connected() // CP16
     {
-        state.WriteStart(id, "1e1e1e1e-2f4f-4c55-9d8a-3f1f1e0f9a09"); // Its planner's terminal is not listed yet.
+        state.WriteStart(id, "1e1e1e1e-2f4f-4c55-9d8a-3f1f1e0f9a09", ago: TimeSpan.FromSeconds(5)); // Its terminal is not listed yet.
 
         using var response = await ConnectAsync(Planner);
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal("This plan is still starting. Try again in a moment.", await ErrorOf(response));
-        Assert.False(File.Exists(Connection));
+        Assert.Contains("1e1e1e1e", File.ReadAllText(Connection));
     }
 
-    private void StartedAgo(TimeSpan age) => File.SetLastWriteTimeUtc(Path.Combine(Folder, "start.json"), DateTime.UtcNow - age);
+    [Fact]
+    public async Task A_record_dated_in_the_future_never_blocks_connecting() // CP16
+    {
+        state.WriteRecord(id, "1e1e1e1e-2f4f-4c55-9d8a-3f1f1e0f9a09", DateTimeOffset.UtcNow + TimeSpan.FromDays(1), source: "start");
+
+        using var response = await ConnectAsync(Planner);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(Planner, await KnownPlannerAsync());
+    }
+
+    [Fact]
+    public async Task A_listed_plan_and_an_archived_plan_with_the_same_id_never_share_a_record() // CP4
+    {
+        state.WriteRecord(id, Other, DateTimeOffset.UtcNow - TimeSpan.FromHours(1), archived: true);
+        Directory.CreateDirectory(Path.Combine(state.Root, "archive", "plans", id));
+        File.Copy(state.PlanFile(id), Path.Combine(state.Root, "archive", "plans", id, "plan.json"));
+        using (var connected = await ConnectAsync(Planner))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, connected.StatusCode);
+        }
+
+        using var deleted = await RequestAsync(HttpMethod.Delete, $"/api/plans/archived/{id}");
+
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Equal([Other], terminals.Stops); // The archived plan's own planner, never the listed one's.
+        Assert.Equal(Planner, await KnownPlannerAsync());
+    }
 
     private void Waiting(string session) =>
         app.Sessions.Receive(new SessionEvent(session, null, DateTimeOffset.UtcNow, "{}", new AttentionRaised(AttentionKind.Finished, null)));
