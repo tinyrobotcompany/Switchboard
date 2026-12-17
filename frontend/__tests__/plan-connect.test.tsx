@@ -78,7 +78,8 @@ describe('Connect its planner (CP)', () => {
   })
 
   test('CP1: a list from an older Switchboard, with no plannerTerminal, offers Connect its planner and no link', async () => {
-    const { plannerTerminal: _, ...older } = entry(null, a2)
+    const older: Partial<PlanEntry> = entry(null, a2)
+    delete older.plannerTerminal
     serve(() => ({ plans: [older], starting: [] }))
     const { card } = await showCard()
 
