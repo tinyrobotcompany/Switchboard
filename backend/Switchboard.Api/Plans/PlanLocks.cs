@@ -52,4 +52,128 @@ public static class PlanLocks
             return null;
         }
     }
+    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+    private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+    /// <summary>
+    /// Switchboard's own planner record for a plan (PF4), outside the plan folder the agent writes in: listed plans' in
+    /// <c>&lt;state&gt;/planners</c>, archived plans' in <c>&lt;state&gt;/archive/planners</c>, so they never share one.
+    /// </summary>
+    public static string RecordFile(string stateDirectory, string planId, bool archived = false) =>
+        FolderIn(RecordsFolder(stateDirectory, archived), planId) + ".json";
+
+    public static string RecordsFolder(string stateDirectory, bool archived = false) =>
+        archived ? Path.Combine(stateDirectory, "archive", "planners") : Path.Combine(stateDirectory, "planners");
+
+    /// <summary>Whether a records folder (and the archive above it) is absent or a real folder, never a link (PF4).</summary>
+    public static bool RecordsAreOwn(string stateDirectory, bool archived = false)
+    {
+        var folders = archived
+            ? new[] { Path.Combine(stateDirectory, "archive"), RecordsFolder(stateDirectory, archived: true) }
+            : [RecordsFolder(stateDirectory)];
+        return folders.All(path => new DirectoryInfo(path).LinkTarget is null && !File.Exists(path));
+    }
+
+    /// <summary>
+    /// Writes a listed plan's record through a private temporary file and a rename (PF1), in a folder made 0700 even when
+    /// it already exists; never through a link (PF2). On failure nothing is left behind and it answers false (PF2).
+    /// </summary>
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public static bool WriteRecord(string stateDirectory, string planId, string terminal, bool atStart)
+    {
+        var folder = RecordsFolder(stateDirectory);
+        var final = RecordFile(stateDirectory, planId);
+        var temporary = Path.Combine(folder, $".{Guid.NewGuid():N}.tmp");
+        try
+        {
+            if (!RecordsAreOwn(stateDirectory))
+            {
+                return false;
+            }
+
+            Directory.CreateDirectory(folder, OwnerOnly);
+            File.SetUnixFileMode(folder, OwnerOnly);
+            if (!RecordsAreOwn(stateDirectory))
+            {
+                return false; // Made a link meanwhile.
+            }
+
+            var text = new System.Text.Json.Nodes.JsonObject
+            {
+                ["schemaVersion"] = 1,
+                ["terminal"] = terminal,
+                ["connectedAt"] = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture), // PF1
+                ["source"] = atStart ? "start" : "connect",
+            }.ToJsonString();
+            using (var stream = new FileStream(temporary, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = PrivateFile }))
+            {
+                stream.Write(System.Text.Encoding.UTF8.GetBytes(text));
+            }
+
+            File.Move(temporary, final, overwrite: true);
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            try
+            {
+                File.Delete(temporary);
+            }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+            {
+                // The temporary file is never read.
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>Moves a record without replacing an existing destination; callers hold the plan lock (PF4, PF6).</summary>
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public static bool MoveRecord(string stateDirectory, string planId, bool toArchive)
+    {
+        if (!RecordsAreOwn(stateDirectory, archived: !toArchive))
+        {
+            throw new IOException("The source records folder is not a real folder.");
+        }
+        var from = new FileInfo(RecordFile(stateDirectory, planId, archived: !toArchive));
+        if (from.LinkTarget is not null) throw new IOException("The source record is a link.");
+        if (!from.Exists) return false;
+        if (!RecordsAreOwn(stateDirectory, archived: toArchive))
+        {
+            throw new IOException("The destination records folder is not a real folder.");
+        }
+        var target = RecordFile(stateDirectory, planId, archived: toArchive);
+        if (File.Exists(target) || Directory.Exists(target) || new FileInfo(target).LinkTarget is not null)
+        {
+            throw new IOException("The destination record already exists.");
+        }
+        var folder = RecordsFolder(stateDirectory, archived: toArchive);
+        Directory.CreateDirectory(folder, OwnerOnly);
+        File.SetUnixFileMode(folder, OwnerOnly);
+        File.Move(from.FullName, target);
+        return true;
+    }
+
+    /// <summary>Removes a plan's record (PF4); a link is removed as a link, and nothing is deleted through a linked folder.</summary>
+    public static void RemoveRecord(string stateDirectory, string planId, bool archived)
+    {
+        if (!RecordsAreOwn(stateDirectory, archived))
+        {
+            return;
+        }
+
+        var file = new FileInfo(RecordFile(stateDirectory, planId, archived));
+        if (file.Exists || file.LinkTarget is not null)
+        {
+            file.Delete();
+        }
+    }
+
+    /// <summary>Whether a plan id still has a record, listed or archived: a new plan never takes it (PF4).</summary>
+    public static bool HasRecord(string stateDirectory, string planId) =>
+        File.Exists(RecordFile(stateDirectory, planId)) || File.Exists(RecordFile(stateDirectory, planId, archived: true))
+        || new FileInfo(RecordFile(stateDirectory, planId)).LinkTarget is not null
+        || new FileInfo(RecordFile(stateDirectory, planId, archived: true)).LinkTarget is not null;
+
 }
