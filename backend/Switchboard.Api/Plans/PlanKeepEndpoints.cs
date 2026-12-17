@@ -21,18 +21,20 @@ public static class PlanKeepEndpoints
     public static void MapPlanKeeping(this WebApplication app)
     {
         app.MapPost("/api/plans/{id}/archive", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
-            OwnId(id) is not { } plan ? NotFound() : ChangeAsync(plan, Listed(options), terminals,
-                folder => Move(folder, Archive(options, plan), "Switchboard could not archive the plan. Try again."),
+            OwnId(id) is not { } plan ? NotFound() : ChangeAsync(plan, options.Value.StateDirectory, Listed(options), terminals,
+                folder => Move(folder, Archive(options, plan), "Switchboard could not archive the plan. Try again.") ?? MoveRecord(options.Value.StateDirectory, plan, toArchive: true),
                 check: () => ArchiveIsOwn(options.Value.StateDirectory)
                     ? Taken(Archive(options, plan), "Switchboard could not archive the plan. Try again.")
                     : Error(StatusCodes.Status409Conflict, "Switchboard could not archive the plan: its archive folder is not its own.")));
         app.MapPost("/api/plans/archived/{id}/restore", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
-            OwnId(id) is not { } plan ? NotFound() : ChangeAsync(plan, Path.Combine(options.Value.StateDirectory, "archive", "plans"), terminals,
-                folder => Move(folder, PlanLocks.FolderIn(Listed(options), plan), "A plan with this name is in the list. Archive or delete it first."), stopPlanner: false));
+            OwnId(id) is not { } plan ? NotFound() : ChangeAsync(plan, options.Value.StateDirectory, Path.Combine(options.Value.StateDirectory, "archive", "plans"), terminals,
+                folder => Move(folder, PlanLocks.FolderIn(Listed(options), plan), "A plan with this name is in the list. Archive or delete it first.") ?? MoveRecord(options.Value.StateDirectory, plan, toArchive: false), stopPlanner: false));
         app.MapDelete("/api/plans/{id}", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
-            OwnId(id) is not { } plan ? NotFound() : ChangeAsync(plan, Listed(options), terminals, Delete));
+            OwnId(id) is not { } plan ? NotFound() : ChangeAsync(plan, options.Value.StateDirectory, Listed(options), terminals,
+                folder => Delete(folder) ?? Disconnect(options.Value.StateDirectory, plan, archived: false)));
         app.MapDelete("/api/plans/archived/{id}", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
-            OwnId(id) is not { } plan ? NotFound() : ChangeAsync(plan, Path.Combine(options.Value.StateDirectory, "archive", "plans"), terminals, Delete));
+            OwnId(id) is not { } plan ? NotFound() : ChangeAsync(plan, options.Value.StateDirectory, Path.Combine(options.Value.StateDirectory, "archive", "plans"), terminals,
+                folder => Delete(folder) ?? Disconnect(options.Value.StateDirectory, plan, archived: true)));
     }
 
     /// <summary>The archived plans, for the Plan tab's "Archived" list: their id and idea, read from plan.json or start.json.</summary>
@@ -77,7 +79,7 @@ public static class PlanKeepEndpoints
     private static string Archive(IOptions<LocalServerOptions> options, string id) => PlanLocks.FolderIn(Path.Combine(options.Value.StateDirectory, "archive", "plans"), id);
 
     private static async Task<IResult> ChangeAsync(
-        string id, string parent, ITerminalHost terminals, Func<string, IResult?> change, bool stopPlanner = true, Func<IResult?>? check = null)
+        string id, string stateDirectory, string parent, ITerminalHost terminals, Func<string, IResult?> change, bool stopPlanner = true, Func<IResult?>? check = null)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -108,7 +110,7 @@ public static class PlanKeepEndpoints
                 return refused;
             }
 
-            var planner = PlanLocks.PlannerTerminal(folder);
+            var planner = PlanLocks.RecordedPlanner(stateDirectory, id, archived); // CP5: its own record, listed or archived.
             var running = planner is not null && (await terminals.ListAsync(CancellationToken.None)).Any(t => t.Id == planner);
             if (!archived && !running && StillStarting(folder))
             {
@@ -182,6 +184,39 @@ public static class PlanKeepEndpoints
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             return Error(StatusCodes.Status500InternalServerError, "Switchboard could not delete all of the plan. Reload the page and try again.");
+        }
+    }
+
+    /// <summary>Removes a deleted plan's planner record (CP4), so a later plan never inherits it.</summary>
+    private static IResult? Disconnect(string stateDirectory, string id, bool archived)
+    {
+        try
+        {
+            PlanLocks.RemoveRecord(stateDirectory, id, archived);
+            return null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return Error(StatusCodes.Status500InternalServerError, "Switchboard could not delete all of the plan. Reload the page and try again.");
+        }
+    }
+
+    /// <summary>Moves the plan's planner record with it (CP4). The plan has moved: a record that cannot follow is reported.</summary>
+    private static IResult? MoveRecord(string stateDirectory, string id, bool toArchive)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        try
+        {
+            PlanLocks.MoveRecord(stateDirectory, id, toArchive);
+            return null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return Error(StatusCodes.Status500InternalServerError, "The plan was moved, but its planner record could not follow it. Connect its planner again.");
         }
     }
 

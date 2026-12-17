@@ -261,7 +261,7 @@ public sealed class PlanReplyTests : IDisposable
     [Fact]
     public async Task A_plan_Switchboard_did_not_start_has_its_answers_saved_and_nothing_typed() // R6
     {
-        File.Delete(Path.Combine(state.Plans, id, "start.json"));
+        File.Delete(Path.Combine(state.Root, "planners", $"{id}.json")); // No record: its start.json alone counts for nothing (CP17).
 
         using var response = await SendAsync(7, Answer("Q-07", "x"));
 

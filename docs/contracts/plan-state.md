@@ -148,13 +148,15 @@ with `followUpsDone`, so only one of the two is given for a revision. The planne
 `replyProblems` (shared cases in `test/fixtures/plan/reply-cases.json`), so a send is written whole or not at all.
 Texts are at most 4,000 characters, without control characters other than line breaks and tabs. A refusal is
 `{ "error" }` (400, 404 or 409). The answer is `201 { "sent", "notice": "sent" | "waiting" }`, or
-`202 { "sent", "notice": "plannerEnded", "message" }` when the planner's terminal has ended (the replies stay).
+`202 { "sent", "notice": "plannerEnded", "message" }` when the planner's terminal has ended (the replies stay), or
+`202 { "sent", "notice": "plannerUnknown", "message" }` when Switchboard has recorded no planner for the plan.
 
 **Telling the planner.** After writing a reply that acts, Switchboard sends the planner's own
 Switchboard-owned session the fixed line `Simon replied in the Plan tab. Read the plan state file.`,
-only when it waits for input, and never anything else (ADR-0011). The planner's session is the terminal Switchboard
-recorded in the plan's `start.json` when it started the plan; `planner.terminal` in plan.json, written by the
-agent, is never used to choose it. A plan with no such terminal gets nothing typed (`plannerEnded`). Its agent waits
+only when it waits for input, and never anything else (ADR-0011). The planner's session is the plan's recorded planner, from Switchboard's own planner
+record (below), written when it started the plan or when Simon connected it. Nothing in the plan folder, which the agent
+writes (`plan.json`'s `planner.terminal`, `start.json`, their times), is ever used to choose it. A plan with no recorded planner gets nothing typed
+(`plannerUnknown`). Its agent waits
 for input when its turn has finished, with no tool running: never at a permission prompt or in a question dialog,
 where Enter would pick an answer. A planner that is not waiting, or that could not be typed into, gets the line once
 it waits, one notice at a time, however many sends arrived meanwhile, since it reads every reply. Saved answers are
@@ -163,13 +165,27 @@ planner again only after a session update newer than the line. `GET /api/plans` 
 questions (or `S4`) with a reply file still in `replies/`, saved and not yet read, whatever its revision; the Plan
 tab never offers them again, and a send for one is refused (409).
 
+## Connecting a plan's planner (Simon, 2026-12-17)
+
+Switchboard keeps its own planner record for each plan, `<state>/planners/<id>.json`
+(`{ "schemaVersion": 1, "terminal", "connectedAt", "source": "start" | "connect" }`, 0600, folder 0700), outside the
+plan folder the agent writes in. It writes one when it starts a plan; Archive moves it to
+`<state>/archive/planners/<id>.json`, Restore moves it back, Delete removes it, and a new plan never takes an id that
+still has one. A plan started by hand has none: `POST /api/plans/{id}/planner` with exactly `{ "terminal" }` (at
+most 1 KiB, the id at most 64 characters) records which of Switchboard's running terminals is its planner. The terminal must be in Switchboard's
+own list now; a connect is refused (409) while the plan's recorded planner runs, or when the terminal is already
+another listed plan's recorded planner. Answers saved and not yet read are announced at once. The answer is 204, or
+`{ "error" }` (400, 404, 409, 500 or 503). Plans started before planner records existed offer Connect once.
+`GET /api/plans` gives each plan `plannerTerminal`: its recorded planner, even when ended, or null. Rules CP1–CP17
+in `docs/rules/CP-connect-planner.md`.
+
 ## Archiving and deleting plans (Simon, 2026-12-16)
 
 `POST /api/plans/{id}/archive` moves `<state>/plans/<id>` to `<state>/archive/plans/<id>`;
 `POST /api/plans/archived/{id}/restore` moves it back, refused with 409 when a plan with that id is listed.
 `DELETE /api/plans/{id}` and `DELETE /api/plans/archived/{id}` remove the plan folder (a plan still starting too):
 links inside it are removed as links, and the project folder is never touched. Archiving or deleting first ends the
-plan's planner terminal (the one in its `start.json`) if it still runs, after every check that could refuse the
+plan's recorded planner if it still runs, after every check that could refuse the
 change, so nothing writes to the plan afterwards. Both are refused with 409 while the plan is still starting (a start.json under a
 minute old, no plan.json, its terminal not listed yet). A new plan never takes an archived plan's id, and an archive
 folder that is a link is never used. Sends, archives, restores and deletes of one plan run one at a time. An id that is not a plan of Switchboard's own, or a folder that is a link,

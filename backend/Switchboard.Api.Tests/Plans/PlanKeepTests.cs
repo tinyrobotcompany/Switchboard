@@ -114,6 +114,7 @@ public sealed class PlanKeepTests : IDisposable
         var starting = Path.Combine(state.Plans, "game-two");
         Directory.CreateDirectory(starting);
         File.WriteAllText(Path.Combine(starting, "start.json"), $$"""{"idea":"x","repository":{"path":"/p","name":null,"isNew":true},"agent":"claudeCode","terminal":"{{Planner}}"}""");
+        state.WriteRecord("game-two", Planner, DateTimeOffset.UtcNow, source: "start"); // As Switchboard records it at start (CP4).
 
         using var response = await SendAsync(HttpMethod.Delete, "/api/plans/game-two");
 
@@ -167,7 +168,7 @@ public sealed class PlanKeepTests : IDisposable
     [Fact]
     public async Task A_plan_Switchboard_did_not_start_ends_no_terminal() // R6
     {
-        File.Delete(Path.Combine(Live, "start.json"));
+        File.Delete(Path.Combine(state.Root, "planners", $"{id}.json")); // No record: its start.json alone counts for nothing (CP17).
 
         using var response = await SendAsync(HttpMethod.Delete, $"/api/plans/{id}");
 

@@ -51,9 +51,28 @@ public sealed class PlanStateFolder : IDisposable
 
     public void WritePlan(string id, JsonObject plan) => WritePlan(id, plan.ToJsonString());
 
-    /// <summary>Writes the plan's start.json as Switchboard does when it starts the plan, naming its planner's terminal.</summary>
-    public void WriteStart(string id, string terminal) => File.WriteAllText(Path.Combine(Plans, id, "start.json"),
+    /// <summary>
+    /// What Switchboard writes when it starts the plan: start.json for the planner to read, and its own planner record
+    /// outside the plan folder (CP4), recorded <paramref name="ago"/> before now (two minutes by default: no longer starting).
+    /// </summary>
+    public void WriteStart(string id, string terminal, TimeSpan? ago = null)
+    {
+        WriteStartOnly(id, terminal);
+        WriteRecord(id, terminal, DateTimeOffset.UtcNow - (ago ?? TimeSpan.FromMinutes(2)), source: "start");
+    }
+
+    /// <summary>Only a start.json in the plan folder, as an agent could write one: never a planner record (CP17).</summary>
+    public void WriteStartOnly(string id, string terminal) => File.WriteAllText(Path.Combine(Plans, id, "start.json"),
         $$"""{"idea":"x","repository":{"path":"/p","name":null,"isNew":true},"agent":"claudeCode","terminal":"{{terminal}}"}""");
+
+    /// <summary>Switchboard's own planner record for a listed or archived plan (CP4).</summary>
+    public void WriteRecord(string id, string terminal, DateTimeOffset connectedAt, bool archived = false, string source = "connect")
+    {
+        var folder = archived ? Path.Combine(Root, "archive", "planners") : Path.Combine(Root, "planners");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, $"{id}.json"),
+            $$"""{"schemaVersion":1,"terminal":"{{terminal}}","connectedAt":"{{connectedAt.UtcDateTime:yyyy-MM-ddTHH:mm:ss.fffZ}}","source":"{{source}}"}""");
+    }
 
     public void Dispose()
     {
