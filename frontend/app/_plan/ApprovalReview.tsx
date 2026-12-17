@@ -12,7 +12,8 @@ const primary = 'rounded-lg bg-accent px-4 py-2 text-[14px] font-semibold text-b
 /** As the server counts it: UTF-16 units, as JavaScript's length does (APU14). */
 const CommentMaxLength = 4000
 
-type Loaded = { kind: 'loading' } | { kind: 'refused'; error: string } | { kind: 'shown'; title: string; review: StackReview; revision: number }
+// `revision`: the server read the review at it (APB20); `readFor`: the list's revision the read was asked for.
+type Loaded = { kind: 'loading' } | { kind: 'refused'; error: string } | { kind: 'shown'; title: string; review: StackReview; revision: number; readFor: number }
 type Ending = 'gone' | 'unreadable' | 'movedOn' | 'sentElsewhere'
 type Decision = 'approve' | 'request'
 
@@ -36,6 +37,9 @@ export function ApprovalReview({ entry, approval, outputId, onClose, onSent }: {
   const { planId } = opened
   const [readAt, setReadAt] = useState(opened.revision)
   const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' })
+  // A re-read the server refused: the last review stays, with why and "Read again" (APU19).
+  const [readError, setReadError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const [updated, setUpdated] = useState(false)
   const [requesting, setRequesting] = useState(false)
   const [comment, setComment] = useState('')
@@ -55,10 +59,17 @@ export function ApprovalReview({ entry, approval, outputId, onClose, onSent }: {
     let live = true
     readStackReview(planId, outputId).then((read) => {
       if (!live) return
-      setLoaded('error' in read ? { kind: 'refused', error: read.error } : { kind: 'shown', title: read.output.title, review: read.review, revision: readAt })
+      if ('error' in read) {
+        // Nothing shown yet: the refusal is all there is. Shown before: it stays, and the refusal goes beside it.
+        setLoaded((last) => (last.kind === 'shown' ? last : { kind: 'refused', error: read.error }))
+        setReadError(read.error)
+        return
+      }
+      setReadError(null)
+      setLoaded({ kind: 'shown', title: read.output.title, review: read.review, revision: read.revision, readFor: readAt })
     })
     return () => { live = false }
-  }, [planId, outputId, readAt])
+  }, [planId, outputId, readAt, attempt])
 
   // Focus goes to the heading once, when the review is first shown (APU11).
   useEffect(() => {
@@ -90,6 +101,11 @@ export function ApprovalReview({ entry, approval, outputId, onClose, onSent }: {
     wasConfirming.current = confirming !== null
   }, [confirming, sending, ending, result])
 
+  // Until the review of the plan's current revision is shown (being read, or its read refused), nothing is sent for
+  // an older one (APU19).
+  const rereading = loaded.kind === 'shown' && loaded.readFor !== readAt
+  const busy = sending || rereading
+
   const ask = (decision: Decision) => {
     returnTo.current = decision === 'approve' ? approveButton : sendButton
     setError(null)
@@ -97,7 +113,7 @@ export function ApprovalReview({ entry, approval, outputId, onClose, onSent }: {
   }
 
   const send = async () => {
-    if (inFlight.current || confirming === null || loaded.kind !== 'shown' || loaded.revision !== readAt) return
+    if (inFlight.current || confirming === null || loaded.kind !== 'shown' || rereading) return
     inFlight.current = true
     const reply: PlanReplyItem = confirming === 'approve'
       ? { kind: 'approve', target: approval, text: null }
@@ -115,9 +131,6 @@ export function ApprovalReview({ entry, approval, outputId, onClose, onSent }: {
     onSent()
   }
 
-  // While a new revision's review is being read, nothing is sent for the old one (APU19).
-  const rereading = loaded.kind === 'shown' && loaded.revision !== readAt
-  const busy = sending || rereading
   const length = comment.length
   const commentProblem = comment.trim() === '' || length > CommentMaxLength
 
@@ -166,7 +179,13 @@ export function ApprovalReview({ entry, approval, outputId, onClose, onSent }: {
                     </div>
                   </div>
                 )}
-                {error && <p role="alert" className="m-0 text-[13px] text-attn">{error}</p>}
+                {readError && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p role="alert" className="m-0 text-[13px] text-attn">{readError}</p>
+                    <button type="button" className={secondary} onClick={() => setAttempt((n) => n + 1)}>Read again</button>
+                  </div>
+                )}
+                {error && !readError && <p role="alert" className="m-0 text-[13px] text-attn">{error}</p>}
               </div>
             )}
 

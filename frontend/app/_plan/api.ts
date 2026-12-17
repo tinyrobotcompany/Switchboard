@@ -281,7 +281,8 @@ export interface StackReview {
   standardChanges: { layer: string; proposal: string }[]
 }
 
-export type ReviewRead = { output: { id: string; title: string }; review: StackReview } | { error: string }
+/** The review, and the plan revision the server read it at, which a decision on it is sent for (APB20, APU13). */
+export type ReviewRead = { output: { id: string; title: string }; revision: number; review: StackReview } | { error: string }
 
 /** GET /api/plans/{id}/outputs/{output} (APB1, APU2): the review, or the server's sentence as it is. */
 export async function readStackReview(planId: string, outputId: string): Promise<ReviewRead> {
@@ -290,10 +291,11 @@ export async function readStackReview(planId: string, outputId: string): Promise
     if (!response.ok) return { error: await reasonFor(response, 'read the stack review') }
     const body = (await response.json().catch(() => null)) as unknown
     // The server checked it against its schema; this only keeps the page from reading what is not there.
-    if (!isObject(body) || !isObject(body.output) || !isString(body.output.id) || !isString(body.output.title) || !isStackReview(body.review)) {
+    if (!isObject(body) || !isObject(body.output) || !isString(body.output.id) || !isString(body.output.title)
+      || typeof body.revision !== 'number' || !Number.isSafeInteger(body.revision) || !isStackReview(body.review)) {
       return { error: 'This stack review could not be read.' }
     }
-    return { output: { id: body.output.id, title: body.output.title }, review: body.review }
+    return { output: { id: body.output.id, title: body.output.title }, revision: body.revision, review: body.review }
   } catch {
     return { error: 'Could not reach Switchboard. Try again.' }
   }

@@ -7,12 +7,13 @@ Server side: `docs/rules/APB-plan-approvals-backend.md` (`GET /api/plans/{id}/ou
 
 ## Opening the review
 
-- APU1 A plan waiting for an approval whose outputs include a stack review says "Approve it here." in its row, with a
+- APU1 A plan waiting for an approval whose outputs are all stack reviews says "Approve it here." in its row, with a
   button "Review A1" (its own approval id) that opens the review in place of the list, as answering questions does. A
   plan waiting for another approval says "This approval cannot be given here yet.", has no Review button, and still
   leads to its planner in Sessions (Simon, 2026-12-17).
 - APU2 The review is read from the server when it opens. While it loads the view says "Loading the stack review…"; a
-  refusal shows the server's sentence as it is, with "Back to plans". Nothing is shown from a review the server refused.
+  refusal shows the server's sentence as it is, with "Back to plans". Nothing is shown from a review the server refused. A view that fails to
+  render shows its own error with "Back to plans" and never takes down the Plan tab (Simon, 2026-12-17).
 
 ## The review
 
@@ -56,11 +57,14 @@ Server side: `docs/rules/APB-plan-approvals-backend.md` (`GET /api/plans/{id}/ou
   read ("This plan cannot be read right now.") (Simon, 2026-12-17). A read that changes nothing leaves the view as it is.
 - APU19 When the plan moves to a new revision while it still waits for A1 (the planner recorded something), an open
   dialog closes, nothing is sent, the review is read again, and the view says "The planner updated the plan. This is the
-  review as it is now." A comment typed is kept in its box (Simon, 2026-12-17).
+  review as it is now." A comment typed is kept in its box (Simon, 2026-12-17). If that read is refused, the
+  last review and the comment stay, the refusal is shown beside them with "Read again", and nothing can be sent until a read succeeds
+  (Simon, 2026-12-17).
 
 ## Boundaries (checklist a to f)
 
-- APU13 (a) Nothing is sent before Simon confirms in the dialog; the revision sent is the one of the review shown (Simon, 2026-12-17).
+- APU13 (a) Nothing is sent before Simon confirms in the dialog; the revision sent is the one the
+  server read the review at (APB20; Simon, 2026-12-17).
 - APU14 (b) The comment is sent as typed, as JSON data; the counter counts characters as the server does (4,000).
 - APU15 (c) The view shows a review of any size the server serves (up to 1 MiB) without freezing the tab: 9 rows, up to
   100 facts and 20 standard changes.

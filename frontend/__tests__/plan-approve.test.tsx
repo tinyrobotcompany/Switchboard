@@ -22,7 +22,7 @@ type Review = typeof stackReview
 const answer = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) })
 const a1 = () => structuredClone(waitingForA1) as unknown as PlanState
 const entry = (plan: PlanState, sent: string[] = []): PlanEntry => ({ plan, workflow, sent })
-const reviewOf = (review: unknown = stackReview) => ({ output: { id: 'stack-review', title: 'Plant care — stack review', kind: 'stackReview', parts: [] }, review })
+const reviewOf = (review: unknown = stackReview, revision = 31) => ({ output: { id: 'stack-review', title: 'Plant care — stack review', kind: 'stackReview', parts: [] }, revision, review })
 const ReviewUrl = '/api/plans/plant-care/outputs/stack-review'
 const RepliesUrl = '/api/plans/plant-care/replies'
 
@@ -114,6 +114,20 @@ describe('opening the review (APU1, APU2)', () => {
 
     expect(within(card).queryByRole('button', { name: `Review ${approval}` }) !== null).toBe(offered)
     expect(within(card).getByText(offered ? 'Approve it here.' : 'This approval cannot be given here yet.')).toBeDefined()
+  })
+
+  test('an approval that names a stack review and another output cannot be given here (APU1)', async () => {
+    const plan = a1()
+    const loose = plan as unknown as { outputs: { id: string; kind: string; step: string }[]; waitingFor: { approval: string; outputs: string[] } }
+    loose.outputs.push({ ...loose.outputs[0], id: 'instruction-changes', kind: 'document', title: 'Instruction changes' } as never)
+    loose.waitingFor = { ...loose.waitingFor, approval: 'A7', outputs: ['stack-review', 'instruction-changes'] }
+    serve(() => [entry(plan)])
+    const list = await showList()
+    const card = within(list).getAllByRole('article').find((item) => within(item).queryByText('Approval A7') !== null)!
+    expect(card).toBeDefined() // Precondition: shown, waiting at A7.
+
+    expect(within(card).getByText('This approval cannot be given here yet.')).toBeDefined()
+    expect(within(card).queryByRole('button', { name: /^Review/ })).toBeNull()
   })
 
   test('the review is read from the server when it opens, and says it is loading meanwhile (APU2)', async () => {
@@ -287,7 +301,8 @@ describe('deciding (APU7–APU10)', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     let current = a1()
     let review: Review = stackReview
-    const { posted, reads } = serve(() => [entry(current)], { review: () => answer(200, reviewOf(review)) })
+    let readRevision = 31
+    const { posted, reads } = serve(() => [entry(current)], { review: () => answer(200, reviewOf(review, readRevision)) })
     const view = await openReview()
     fireEvent.click(button(view, 'Approve A1'))
     expect(dialog('Approve the stack review?')).toBeDefined()
@@ -297,6 +312,7 @@ describe('deciding (APU7–APU10)', () => {
     current.revision = 32
     review = structuredClone(stackReview)
     review.layers[0] = { ...review.layers[0], reason: 'Updated after the comment' }
+    readRevision = 32
     await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -314,20 +330,79 @@ describe('deciding (APU7–APU10)', () => {
   test('a new revision keeps the comment typed in its box (APU19)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     let current = a1()
-    const { posted } = serve(() => [entry(current)])
+    let readRevision = 31
+    const { posted } = serve(() => [entry(current)], { review: () => answer(200, reviewOf(stackReview, readRevision)) })
     const view = await openReview()
     requestChanges(view, 'Use Cosmos DB')
 
     current = a1()
     current.revision = 32
+    readRevision = 32
     await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
 
     expect(await within(view).findByText('The planner updated the plan. This is the review as it is now.')).toBeDefined()
     expect((within(view).getByRole('textbox', { name: 'What should change?' }) as HTMLTextAreaElement).value).toBe('Use Cosmos DB')
+    await waitFor(() => expect(button(view, 'Send').disabled).toBe(false))
     fireEvent.click(button(view, 'Send'))
     fireEvent.click(button(dialog('Request changes to the stack review?'), 'Send request'))
     await waitFor(() => expect(posted).toHaveLength(1))
     expect(posted[0].body).toEqual({ revision: 32, replies: [{ kind: 'requestChanges', target: 'A1', text: 'Use Cosmos DB' }] })
+  })
+
+  test('the revision sent is the one the server read the review at, not the list\'s (APU13, APB20)', async () => {
+    const { posted } = serve(() => [entry(a1())], { review: () => answer(200, reviewOf(stackReview, 33)) })
+    const view = await openReview()
+    expect(a1().revision).toBe(31) // Precondition: the list says 31; the server read the review at 33.
+
+    fireEvent.click(button(view, 'Approve A1'))
+    fireEvent.click(button(dialog('Approve the stack review?'), 'Approve'))
+
+    await waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0].body.revision).toBe(33)
+  })
+
+  test('a review answer without the revision it was read at is not shown (APU13, APB20)', async () => {
+    const { output, review } = reviewOf()
+    serve(() => [entry(a1())], { review: () => answer(200, { output, review }) })
+    const list = await showList()
+    fireEvent.click(within(list).getByRole('button', { name: 'Review A1' }))
+    const view = await screen.findByRole('region', { name: 'Stack review for A1' })
+
+    expect(await within(view).findByText('This stack review could not be read.')).toBeDefined()
+    expect(within(view).queryByRole('button', { name: 'Approve A1' })).toBeNull()
+  })
+
+  test('a re-read that is refused keeps the last review and the comment, says why, and sends nothing until Read again succeeds (APU19)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let current = a1()
+    let refuse = false
+    const { posted, reads } = serve(() => [entry(current)], {
+      review: () => (refuse ? answer(409, { error: 'The plan changed while it was read. Try again.' }) : answer(200, reviewOf(stackReview, current.revision))),
+    })
+    const view = await openReview()
+    requestChanges(view, 'Use Cosmos DB')
+
+    current = a1()
+    current.revision = 32
+    refuse = true
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+
+    const alert = await within(view).findByRole('alert')
+    expect(alert.textContent).toBe('The plan changed while it was read. Try again.')
+    expect(within(view).getByRole('table', { name: 'Stack review' })).toBeDefined()
+    expect((within(view).getByRole('textbox', { name: 'What should change?' }) as HTMLTextAreaElement).value).toBe('Use Cosmos DB')
+    expect(button(view, 'Approve A1').disabled).toBe(true)
+    expect(button(view, 'Send').disabled).toBe(true)
+
+    refuse = false
+    fireEvent.click(button(view, 'Read again'))
+    await waitFor(() => expect(button(view, 'Send').disabled).toBe(false))
+    expect(reads).toEqual([ReviewUrl, ReviewUrl, ReviewUrl])
+    expect(within(view).queryByRole('button', { name: 'Read again' })).toBeNull()
+    fireEvent.click(button(view, 'Send'))
+    fireEvent.click(button(dialog('Request changes to the stack review?'), 'Send request'))
+    await waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0].body.revision).toBe(32)
   })
 
   test('another approval with a stack review is read, shown and decided under its own names (APU1, APU2, APU7)', async () => {

@@ -21,7 +21,7 @@ public abstract record PlanRead
 public abstract record OutputRead
 {
     /// <summary>A sound stack review, with its secrets hidden but its fixed values as written, and the output that holds it.</summary>
-    public sealed record Good(JsonElement Output, JsonElement Review) : OutputRead;
+    public sealed record Good(JsonElement Output, JsonElement Review, long Revision) : OutputRead;
 
     /// <summary>The plan is not there or was refused (a missing review breaks the plan's own rules).</summary>
     public sealed record PlanNotThere : OutputRead;
@@ -37,6 +37,9 @@ public abstract record OutputRead
 
     /// <summary>The schema or the rules refuse the review: the first problem, shown as it is.</summary>
     public sealed record Refused(string Problem) : OutputRead;
+
+    /// <summary>The plan moved to another revision while its review was read (APB20).</summary>
+    public sealed record Changed : OutputRead;
 }
 
 /// <summary>
@@ -210,7 +213,7 @@ public sealed class PlanFolder(string stateDirectory)
     /// its schema and, only if the schema accepts it, by the stack review rules. Nothing is written.
     /// </summary>
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
-    public OutputRead ReadOutput(string id, string outputId)
+    public OutputRead ReadOutput(string id, string outputId, Action? afterFileRead = null)
     {
         if (Read(id) is not PlanRead.Good good)
         {
@@ -242,6 +245,15 @@ public sealed class PlanFolder(string stateDirectory)
                 return new OutputRead.Unreadable("could not be read");
         }
 
+        // The revision the review was read at: the plan's before the file and again after it, or none (APB20). The
+        // planner writes the file before it records the revision naming it, so equal revisions mean this review.
+        afterFileRead?.Invoke();
+        var revision = good.Plan.GetProperty("revision").GetInt64();
+        if (Read(id) is not PlanRead.Good again || again.Plan.GetProperty("revision").GetInt64() != revision)
+        {
+            return new OutputRead.Changed();
+        }
+
         var bytes = opened.Bytes!;
         try
         {
@@ -258,7 +270,7 @@ public sealed class PlanFolder(string stateDirectory)
                 return new OutputRead.Refused(SecretMask.Hide(rule) ?? "");
             }
 
-            return new OutputRead.Good(output.Clone(), PlanText.Masked(review, StackReviewFixed));
+            return new OutputRead.Good(output.Clone(), PlanText.Masked(review, StackReviewFixed), revision);
         }
         catch (Exception exception) when (exception is JsonException)
         {

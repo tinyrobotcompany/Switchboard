@@ -106,8 +106,11 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
       )}
 
       {reviewing !== null && (
-        <ApprovalReview entry={reviewingEntry} approval={reviewing.approval} outputId={reviewing.output}
-          onClose={() => setReviewing(null)} onSent={onChanged} />
+        // Inside the boundary too: a review of unexpected shape breaks only this view, never the tab (APU2, R11).
+        <PlanBoundary resetKey={reviewing} onBack={() => setReviewing(null)}>
+          <ApprovalReview entry={reviewingEntry} approval={reviewing.approval} outputId={reviewing.output}
+            onClose={() => setReviewing(null)} onSent={onChanged} />
+        </PlanBoundary>
       )}
 
       {plans !== null && any && answeringPlan === null && reviewing === null && (
