@@ -15,7 +15,11 @@ const schema = read('docs/contracts/stack-review.schema.json');
 const plan = read('test/fixtures/plan/good/plant-care-a1/plan.json');
 const good = read('test/fixtures/plan/good/plant-care-a1/stack-review.json');
 const output = plan.outputs.find((o) => o.kind === 'stackReview');
-const problemsOf = (review, forPlan = plan, forOutput = output) => [...validate(schema, review), ...stackReviewProblems(review, forPlan, forOutput)];
+// The order every caller follows: the schema first, the rules only on what it accepted (docs/contracts/stack-review.md).
+const problemsOf = (review, forPlan = plan, forOutput = output) => {
+  const shape = validate(schema, review);
+  return shape.length ? shape : stackReviewProblems(review, forPlan, forOutput);
+};
 
 test('the nine layers are the ones TCH-02 names, in its order', () => {
   assert.deepEqual(STACK_LAYERS.map((l) => l.id), ['language-runtime', 'backend', 'frontend-mobile', 'data-storage', 'hosting-iac', 'ci-cd', 'testing', 'identity-security', 'ai-agents']);
@@ -166,6 +170,24 @@ test('every string and list in a review is refused once it is over its limit', (
     const over = typeof value === 'string' ? 'x'.repeat(5000) : Array.from({ length: 501 }, () => structuredClone(value[0] ?? 'Q-01'));
     const problems = validate(schema, change((r) => { r.standardChanges = structuredClone(review.standardChanges); setAt(r, at, over); }));
     assert.ok(problems.some((p) => p.startsWith(`${at}:`)), `${at} over its limit is not refused`);
+  }
+});
+
+test('the rules never crash on a field missing or of the wrong type, and a malformed output is a problem', () => {
+  const review = change((r) => { r.standardChanges = [{ layer: 'frontend-mobile', proposal: 'Drop Next.js' }]; });
+  const paths = [...leaves(review).map(([at]) => at), ...['', '/standard', '/layers/0', '/layers/0/alternatives/0', '/facts/0', '/standardChanges/0'].filter(Boolean)];
+  for (const at of new Set(paths)) {
+    for (const wrong of [undefined, null, 7, 'text', {}, []]) {
+      const broken = structuredClone(review);
+      setAt(broken, at, wrong);
+      assert.doesNotThrow(() => stackReviewProblems(broken, plan, output), `${at} = ${JSON.stringify(wrong)}`);
+    }
+  }
+  for (const wrong of [null, 7, 'review', [], {}]) assert.doesNotThrow(() => stackReviewProblems(wrong, plan, output), JSON.stringify(wrong));
+  for (const brokenOutput of [{}, { ...output, parts: null }, { ...output, parts: [null] }, { ...output, parts: 'x' }]) {
+    let problems;
+    assert.doesNotThrow(() => { problems = stackReviewProblems(review, plan, brokenOutput); });
+    assert.ok(problems.length > 0, JSON.stringify(brokenOutput));
   }
 });
 

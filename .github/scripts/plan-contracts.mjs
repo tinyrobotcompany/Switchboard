@@ -150,10 +150,28 @@ const isRealDate = (text) => {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 };
 
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isText = (value) => typeof value === 'string';
+const listOf = (value, each) => Array.isArray(value) && value.every(each);
+
+/** Why a review or its output does not have the shape the rules read, or null: the rules never crash on input
+ * the schema would refuse, and callers run the schema first (docs/contracts/stack-review.md). */
+function shapeProblem(review, output) {
+  if (!isObject(output) || !listOf(output.parts, (p) => isObject(p) && isText(p.id) && isText(p.label))) return 'the stack review output is not shaped as plan-state.schema.json says';
+  const layer = (l) => isObject(l) && isText(l.id) && isText(l.label) && isText(l.proposal) && (l.choice === null || isText(l.choice))
+    && (l.adr === null || isText(l.adr)) && listOf(l.basedOn, isText) && Array.isArray(l.alternatives);
+  const fact = (f) => isObject(f) && isText(f.layer) && isText(f.source) && isText(f.checkedAt);
+  if (!isObject(review) || !isText(review.planId) || !isObject(review.standard) || !isText(review.standard.file)
+    || !listOf(review.layers, layer) || !listOf(review.facts, fact)) return 'the stack review does not match stack-review.schema.json: check it with the schema first';
+  return null;
+}
+
 /** Problems with a stack review (docs/contracts/stack-review.md), for the plan and output that hold it.
  * Run after the schema: it relies on the shapes the schema checks. */
 export function stackReviewProblems(review, plan, output) {
   if (!output) return ['the stack review has no output in the plan'];
+  const shape = shapeProblem(review, output);
+  if (shape) return [shape];
   const problems = [];
   if (output.kind !== 'stackReview') problems.push('the stack review output must be of kind stackReview');
   if (output.step !== 'S5') problems.push('the stack review output belongs to S5');

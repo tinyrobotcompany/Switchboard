@@ -4,8 +4,9 @@ The stack review is what the planner produces in S5 for approval A1 (Plan PRD TC
 one file in the plan folder, `stack-review.json` (0600, at most 1 MiB), recorded in `plan.json` as an
 output of kind `stackReview` for step S5. It is checked by
 [`stack-review.schema.json`](stack-review.schema.json), then by `stackReviewProblems(review, plan, output)` in
-`.github/scripts/plan-contracts.mjs` for the rules a schema cannot express. A file that fails either is
-refused as a whole. The planner writes it only through the plan writer (`plan-state`, in `custom-skills`),
+`.github/scripts/plan-contracts.mjs` for the rules a schema cannot express. Callers run the schema first and the rules
+only on a file it accepted; the rules also return a problem, never an exception, for input of another shape. A file
+that fails either is refused as a whole. The planner writes it only through the plan writer (`plan-state`, in `custom-skills`),
 which checks it the same way before recording the output.
 
 ## Fields
