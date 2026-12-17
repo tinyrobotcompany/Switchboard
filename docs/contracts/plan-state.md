@@ -205,3 +205,16 @@ Added with the second part of SWB-085, together with `.github/scripts/plan-contr
 building with a board copy), a hostile but valid plan, and bad files each refused for one reason.
 `.github/scripts/plan-contracts.test.mjs` checks them all on every commit, and checks that
 `workflows/standard-1.json` is the workflow in `docs/plan/PRD.md`, word for word.
+
+## Planner-record groundwork
+
+Switchboard now also writes `<state>/planners/<id>.json` when it starts a plan. The record contains
+`schemaVersion: 1`, the terminal ID, `connectedAt` in UTC and `source: "start"`. Files are private (0600), in a private
+folder (0700), and are written through a temporary file and rename. Archive and restore move the record between
+`planners/` and `archive/planners/`; deletion removes the corresponding record. New starts reserve IDs with records
+in either location. Linked record paths are never followed, and record moves never overwrite a destination.
+
+This is additive groundwork. The current planner selection, reply notification and UI still use their existing
+behavior. The separate connection endpoint, record-based selection and connection panel must ship together in the
+next change. Older plans without these records remain usable in this release. See `PF-planner-record-foundation.md`
+in `docs/rules/` for the tested lifecycle rules.

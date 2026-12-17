@@ -22,17 +22,17 @@ public static class PlanKeepEndpoints
     {
         app.MapPost("/api/plans/{id}/archive", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
             OwnId(id) is not { } plan ? NotFound() : ChangeAsync(plan, Listed(options), terminals,
-                folder => Move(folder, Archive(options, plan), "Switchboard could not archive the plan. Try again."),
+                folder => MoveWithRecord(options.Value.StateDirectory, plan, folder, Archive(options, plan), "Switchboard could not archive the plan. Try again.", toArchive: true),
                 check: () => ArchiveIsOwn(options.Value.StateDirectory)
                     ? Taken(Archive(options, plan), "Switchboard could not archive the plan. Try again.")
                     : Error(StatusCodes.Status409Conflict, "Switchboard could not archive the plan: its archive folder is not its own.")));
         app.MapPost("/api/plans/archived/{id}/restore", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
             OwnId(id) is not { } plan ? NotFound() : ChangeAsync(plan, Path.Combine(options.Value.StateDirectory, "archive", "plans"), terminals,
-                folder => Move(folder, PlanLocks.FolderIn(Listed(options), plan), "A plan with this name is in the list. Archive or delete it first."), stopPlanner: false));
+                folder => MoveWithRecord(options.Value.StateDirectory, plan, folder, PlanLocks.FolderIn(Listed(options), plan), "A plan with this name is in the list. Archive or delete it first.", toArchive: false), stopPlanner: false));
         app.MapDelete("/api/plans/{id}", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
-            OwnId(id) is not { } plan ? NotFound() : ChangeAsync(plan, Listed(options), terminals, Delete));
+            OwnId(id) is not { } plan ? NotFound() : ChangeAsync(plan, Listed(options), terminals, folder => DeleteWithRecord(options.Value.StateDirectory, plan, folder, archived: false)));
         app.MapDelete("/api/plans/archived/{id}", (string id, ITerminalHost terminals, IOptions<LocalServerOptions> options) =>
-            OwnId(id) is not { } plan ? NotFound() : ChangeAsync(plan, Path.Combine(options.Value.StateDirectory, "archive", "plans"), terminals, Delete));
+            OwnId(id) is not { } plan ? NotFound() : ChangeAsync(plan, Path.Combine(options.Value.StateDirectory, "archive", "plans"), terminals, folder => DeleteWithRecord(options.Value.StateDirectory, plan, folder, archived: true)));
     }
 
     /// <summary>The archived plans, for the Plan tab's "Archived" list: their id and idea, read from plan.json or start.json.</summary>
@@ -147,6 +147,38 @@ public static class PlanKeepEndpoints
 
     private static IResult? Taken(string target, string taken) =>
         Directory.Exists(target) || File.Exists(target) || new FileInfo(target).LinkTarget is not null ? Error(StatusCodes.Status409Conflict, taken) : null;
+
+    /// <summary>Move the record and plan together under the existing plan lock, restoring the record if the plan move fails.</summary>
+    private static IResult? MoveWithRecord(string state, string id, string folder, string target, string taken, bool toArchive)
+    {
+        if (Taken(target, taken) is { } refused) return refused;
+        if (OperatingSystem.IsWindows()) return Move(folder, target, taken);
+        try
+        {
+            var moved = PlanLocks.MoveRecord(state, id, toArchive);
+            var result = Move(folder, target, taken);
+            if (result is not null && moved) PlanLocks.MoveRecord(state, id, !toArchive);
+            return result;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return Error(StatusCodes.Status500InternalServerError, "Switchboard could not move the plan and its planner record. Try again.");
+        }
+    }
+
+    private static IResult? DeleteWithRecord(string state, string id, string folder, bool archived)
+    {
+        try
+        {
+            // Keep the plan available for retry if its record cannot be removed (PF4).
+            PlanLocks.RemoveRecord(state, id, archived);
+            return Delete(folder);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return Error(StatusCodes.Status500InternalServerError, "Switchboard could not delete all of the plan. Reload the page and try again.");
+        }
+    }
 
     private static IResult? Move(string folder, string target, string taken)
     {
