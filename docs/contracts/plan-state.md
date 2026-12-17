@@ -78,7 +78,8 @@ first problem, never shown in part. A missing review makes the plan break its ow
 refused plan. `revision` is the plan's revision, read before and again after the review file; when the two differ the answer is
 409 "The plan changed while it was read. Try again." A decision on the review is sent for that revision. The planner
 changes the review only after reading a decision on it, then records a new revision; a second decision for a decided
-revision is refused (APB10), so no decision acts on a review that changed under the same revision.
+revision is refused (APB10), so no decision acts on a review that changed under the same revision. This is a rule
+the planner keeps (it never rewrites the review on comments alone); the server does not enforce it (#210).
 
 ## Starting a plan (#170, #197)
 
