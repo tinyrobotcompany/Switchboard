@@ -40,17 +40,9 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
   // The plan whose questions Simon is answering here (#173), shown in place of the list.
   const [answering, setAnswering] = useState<string | null>(null)
   // The plan whose planner Simon just connected: its card's main action takes focus once it shows (CP15).
-  const [connected, setConnectedState] = useState<string | null>(null)
-  const connectedFrom = useRef<PlanEntry[] | null>(null)
-  const setConnected = (planId: string | null) => {
-    connectedFrom.current = plans
-    setConnectedState(planId)
-  }
-  // Once, on the first read after Connect (CP15): the cards' own effects have run first, so the focus has moved if its
-  // main action shows; it is never moved by a later read.
-  useEffect(() => {
-    if (connected !== null && plans !== connectedFrom.current) setConnectedState(null)
-  }, [connected, plans])
+  const [connected, setConnected] = useState<string | null>(null)
+  // A plan that left the list drops the request (CP15); its card clears it once a read shows its recorded planner.
+  if (connected !== null && plans !== null && !plans.some((entry) => entry.plan?.id === connected)) setConnected(null)
   const answeringEntry = (plans ?? []).find((entry) => entry.plan?.id === answering) ?? null
   const answeringPlan = answeringEntry?.plan ?? null
   // Its plan left the list (archived, deleted): the form closes, and never reopens on its own (R18).
@@ -314,14 +306,12 @@ function PlanCard({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks 
   // CP1: offered with no recorded planner, or one Sessions no longer lists; never while it runs or before it is known.
   const recordedRuns = plan.planner !== null && (planner.live === null || planner.live.includes(plan.planner))
   const offerConnect = plan.state.kind !== 'done' && !recordedRuns
-  // CP15: after a connect, the card's main action takes focus as soon as the list shows it.
+  // CP15: after a connect, the card's main action takes focus once, on the first read that shows its recorded planner
+  // (a read begun before the connect may still show none); never on a later read.
   useEffect(() => {
-    if (planner.connected !== plan.id) return
-    const main = card.current?.querySelector<HTMLElement>('[data-main-action]')
-    if (main) {
-      main.focus()
-      planner.setConnected(null)
-    }
+    if (planner.connected !== plan.id || plan.planner === null) return
+    card.current?.querySelector<HTMLElement>('[data-main-action]')?.focus()
+    planner.setConnected(null)
   })
   return (
     <article ref={card} className={`grid grid-cols-1 items-center gap-4 rounded-xl border bg-surface px-5 py-[18px] md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,1fr)] md:gap-5 ${waiting ? 'border-attn' : 'border-line'}`}>
@@ -342,7 +332,7 @@ function PlanCard({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks 
       </div>
       <PlanBadge plan={plan} planner={planner} />
       {offerConnect && <ConnectPlanner plan={plan} planner={planner} />}
-      <KeepActions planId={plan.id} archived={false} onChanged={planner.changed} />
+      <KeepActions planId={plan.id} archived={false} onChanged={planner.changed} plannerKnown={plan.planner !== null} />
     </article>
   )
 }
@@ -404,7 +394,8 @@ function PlanBadge({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks
 }
 
 /** Archive (or Restore) and Delete for one plan; Delete asks first, in place (K1–K4). */
-function KeepActions({ planId, archived, onChanged }: { planId: string; archived: boolean; onChanged: () => void }) {
+/** `plannerKnown` false: Switchboard has no record of the plan's planner, so it cannot end it, and says so (CP18). */
+function KeepActions({ planId, archived, onChanged, plannerKnown = true }: { planId: string; archived: boolean; onChanged: () => void; plannerKnown?: boolean }) {
   // Archive and Delete both end the planner, so both ask first (K3, R26); Restore does not.
   const [confirming, setConfirming] = useState<'Archive' | 'Delete' | null>(null)
   const [busy, setBusy] = useState(false)
@@ -438,9 +429,11 @@ function KeepActions({ planId, archived, onChanged }: { planId: string; archived
         <div role="group" aria-label={`${confirming} this plan?`} className="flex flex-wrap items-center gap-2">
           <span className="text-[13px] font-semibold">{confirming} this plan?</span>
           <span className="text-xs text-muted">
-            {confirming === 'Delete'
-              ? 'Its plan files are removed for good, and its planner is ended. The project folder is not touched.'
-              : 'Its planner is ended. You can restore the plan later.'}
+            {plannerKnown
+              ? confirming === 'Delete'
+                ? 'Its plan files are removed for good, and its planner is ended. The project folder is not touched.'
+                : 'Its planner is ended. You can restore the plan later.'
+              : `${confirming === 'Delete' ? 'Its plan files are removed for good. The project folder is not touched.' : 'You can restore the plan later.'} Switchboard doesn't know this plan's planner. End it yourself in Sessions first.`}
           </span>
           <button type="button" disabled={busy}
             onClick={() => (confirming === 'Delete' ? act(base, 'DELETE', 'delete the plan') : act(`${base}/archive`, 'POST', 'archive the plan'))}

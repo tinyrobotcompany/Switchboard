@@ -149,14 +149,14 @@ describe('Connect its planner (CP)', () => {
     expect(within(card).queryByRole('button', { name: 'Connect its planner' })).toBeNull()
   })
 
-  test('CP15: focus moves once, on the first read after Connect, never on a later one', async () => {
+  test('CP15: focus waits for a read that shows the planner, moves once, and never on a later read', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
     try {
       let reads = 0
       let connected = false
       serve(() => {
         if (connected) reads++
-        // The first read after Connect does not show the planner yet; a later one does.
+        // Read 1 began before the connect and shows no planner; read 2 and later show it.
         return { plans: [entry(connected && reads > 1 ? mine : null, building)], starting: [] }
       }, () => running, () => {
         connected = true
@@ -167,16 +167,34 @@ describe('Connect its planner (CP)', () => {
       fireEvent.click(within(group).getByRole('radio', { name: choiceOf(running[0]) }))
       fireEvent.click(within(card).getByRole('button', { name: 'Connect' }))
       await waitFor(() => expect(reads).toBe(1))
-      const elsewhere = screen.getByRole('tab', { name: /^Plan/ })
-      elsewhere.focus()
 
       await act(async () => { await vi.advanceTimersByTimeAsync(PlanRefreshMs + 100) })
+      const open = await within(card).findByRole('button', { name: 'Open its planner in Sessions' })
+      await waitFor(() => expect(document.activeElement).toBe(open))
 
-      await within(card).findByRole('button', { name: 'Open its planner in Sessions' })
+      const elsewhere = screen.getByRole('tab', { name: /^Plan/ })
+      elsewhere.focus()
+      await act(async () => { await vi.advanceTimersByTimeAsync(PlanRefreshMs + 100) })
+      await waitFor(() => expect(reads).toBeGreaterThanOrEqual(3))
       expect(document.activeElement).toBe(elsewhere)
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  test.each([
+    ['Archive', 'You can restore the plan later.'],
+    ['Delete', 'Its plan files are removed for good. The project folder is not touched.'],
+  ])('CP18: %s on a plan with no recorded planner says it cannot end it, never that it will', async (action, kept) => {
+    serve(() => ({ plans: [entry(null, building)], starting: [] }))
+    const { card } = await showCard()
+
+    fireEvent.click(within(card).getByRole('button', { name: action }))
+
+    const ask = within(card).getByRole('group', { name: `${action} this plan?` })
+    expect(ask.textContent).toContain(kept)
+    expect(ask.textContent).toContain("Switchboard doesn't know this plan's planner. End it yourself in Sessions first.")
+    expect(ask.textContent).not.toContain('planner is ended')
   })
 
   test('CP7: a send to a plan whose planner is not known says how to fix it', async () => {
