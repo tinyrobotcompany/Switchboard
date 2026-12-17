@@ -38,6 +38,13 @@ async function openForm() {
 
 const field = (form: HTMLElement) => within(form).getByRole('textbox', { name: /^(Your answer|Why does it not apply\?)$/ }) as HTMLTextAreaElement
 
+/** Send, then "Send N answers" in the confirmation, when one opens (F2, F5). */
+function send(form: HTMLElement, name: string) {
+  fireEvent.click(within(form).getByRole('button', { name }))
+  const confirm = screen.queryByRole('dialog', { name: 'Send your answers to the planner?' })
+  if (confirm) fireEvent.click(within(confirm).getByRole('button', { name: /^Send \d+ answers?$/ }))
+}
+
 describe('answering the planner in the Plan tab, one question at a time (#173, #171)', () => {
   beforeEach(() => localStorage.clear())
   afterEach(() => {
@@ -131,7 +138,7 @@ describe('answering the planner in the Plan tab, one question at a time (#173, #
     fireEvent.click(within(form).getByRole('button', { name: 'Not applicable' }))
     fireEvent.change(field(form), { target: { value: 'No backend' } })
 
-    fireEvent.click(within(form).getByRole('button', { name: 'Send 3 answers to the planner' }))
+    send(form, 'Send 3 answers to the planner')
 
     expect(await screen.findByText('Sent. The planner is reading your answers.')).toBeDefined()
     expect(sent).toEqual([{ url: '/api/plans/plant-care/replies', method: 'POST', body: { revision: 7, replies: [
@@ -146,7 +153,7 @@ describe('answering the planner in the Plan tab, one question at a time (#173, #
     serve(() => ({ plans: [entry(plan())], starting: [] }), () => answer(202, { sent: 1, notice: 'plannerEnded', message: 'Saved. Its planner has ended: start it again to read them.' }))
     const form = await openForm()
     fireEvent.change(field(form), { target: { value: 'Web' } })
-    fireEvent.click(within(form).getByRole('button', { name: 'Send 1 answer to the planner' }))
+    send(form, 'Send 1 answer to the planner')
 
     expect(await screen.findByText('Saved. Its planner has ended: start it again to read them.')).toBeDefined()
   })
@@ -156,7 +163,7 @@ describe('answering the planner in the Plan tab, one question at a time (#173, #
     const form = await openForm()
     fireEvent.change(field(form), { target: { value: 'Web' } })
 
-    fireEvent.click(within(form).getByRole('button', { name: 'Send 1 answer to the planner' }))
+    send(form, 'Send 1 answer to the planner')
 
     expect(await within(form).findByText('the plan has moved on: reload it')).toBeDefined()
     expect(field(form).value).toBe('Web')
@@ -177,10 +184,10 @@ describe('answering the planner in the Plan tab, one question at a time (#173, #
     await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs)) // The list's next read.
 
     await waitFor(() => expect(within(form).getByText('Question 1 of 3')).toBeDefined())
-    fireEvent.click(within(form).getByRole('button', { name: 'Send 1 answer to the planner' }))
+    send(form, 'Send 1 answer to the planner')
     expect(within(form).getByText('The planner changed the plan since you wrote these answers. Check them, then send again.')).toBeDefined() // R24: checked first.
     expect(sent).toEqual([])
-    fireEvent.click(within(form).getByRole('button', { name: 'Send 1 answer to the planner' }))
+    send(form, 'Send 1 answer to the planner')
     await screen.findByText('Sent. The planner is reading your answers.')
     expect(sent[0].body).toEqual({ revision: 8, replies: [{ kind: 'answer', target: 'Q-08', text: 'Yes' }] })
     vi.useRealTimers()
@@ -310,10 +317,10 @@ describe('after the third review (R16–R18, R20; Simon 2026-12-16)', () => {
     }
     const revision = draftedAt === null ? 8 : 7
 
-    fireEvent.click(within(form).getByRole('button', { name: 'Send 1 answer to the planner' }))
+    send(form, 'Send 1 answer to the planner')
     expect(within(form).getByText('The planner changed the plan since you wrote these answers. Check them, then send again.')).toBeDefined()
     expect(sent).toEqual([])
-    fireEvent.click(within(form).getByRole('button', { name: 'Send 1 answer to the planner' }))
+    send(form, 'Send 1 answer to the planner')
 
     await screen.findByText('Sent. The planner is reading your answers.')
     expect(sent[0].body).toEqual({ revision, replies: [{ kind: 'answer', target: 'Q-07', text: 'Web' }] })
@@ -332,7 +339,7 @@ describe('after the third review (R16–R18, R20; Simon 2026-12-16)', () => {
     serve(() => ({ plans: [entry(plan())], starting: [] }), () => answer(201, { sent: 1, notice: 'waiting' }))
     const form = await openForm()
     fireEvent.change(field(form), { target: { value: 'Web' } })
-    fireEvent.click(within(form).getByRole('button', { name: 'Send 1 answer to the planner' }))
+    send(form, 'Send 1 answer to the planner')
 
     expect(await screen.findByText('Saved. The planner is told once it finishes what it is doing.')).toBeDefined()
     expect(screen.queryByText('Sent. The planner is reading your answers.')).toBeNull()
@@ -429,5 +436,146 @@ describe('keeping or deleting old plans (K1–K4)', () => {
     fireEvent.click(within(within(list).getByRole('group', { name: 'Archive this plan?' })).getByRole('button', { name: 'Archive' }))
 
     expect(await within(list).findByText('This plan is no longer there. Reload the page.')).toBeDefined()
+  })
+})
+
+// Simon, 2026-12-17: "When an answer is given, the next button should be highlighted. Clicking the Send answers to the
+// planner button should open a pop up asking if all questions have been answered with the ability to go back to the
+// questions or proceed." Rules F1–F7 in .artifacts/rules-answer-flow.md, shown to Simon before these tests.
+describe('the answer form shows the way (F1–F7)', () => {
+  beforeEach(() => localStorage.clear())
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    localStorage.clear()
+  })
+
+  const lit = (form: HTMLElement) => within(form).getAllByRole('button').filter((b) => /\bbg-accent\b/.test(b.className)).map((b) => b.textContent)
+  const sendButton = (form: HTMLElement) => within(form).getByRole('button', { name: /^Send \d+ answers? to the planner$/ })
+
+  test.each([
+    ['nothing is given', () => {}, []],
+    ['an option is picked', (form: HTMLElement) => fireEvent.click(within(form).getAllByRole('button', { pressed: false })[0]), ['Next']],
+    ['an answer is typed', (form: HTMLElement) => fireEvent.change(field(form), { target: { value: 'Web' } }), ['Next']],
+    ['it is marked not applicable, with a reason', (form: HTMLElement) => {
+      fireEvent.click(within(form).getByRole('button', { name: 'Not applicable' }))
+      fireEvent.change(field(form), { target: { value: 'No backend' } })
+    }, ['Next']],
+  ])('on a question that is not the last, when %s, only the right button is highlighted (F1)', async (_, give, expected) => {
+    serve(() => ({ plans: [entry(plan())], starting: [] }))
+    const form = await openForm()
+    give(form)
+    expect(lit(form)).toEqual(expected)
+  })
+
+  test('on the last question, once answered, Send is the one highlighted button (F1)', async () => {
+    serve(() => ({ plans: [entry(plan())], starting: [] }))
+    const form = await openForm()
+    for (let i = 0; i < 3; i++) fireEvent.click(within(form).getByRole('button', { name: 'Later' }))
+    expect(within(form).getByText('Question 4 of 4')).toBeDefined()
+    expect(lit(form)).toEqual([])
+    fireEvent.change(field(form), { target: { value: 'Yes' } })
+    expect(lit(form)).toEqual(['Send 4 answers to the planner'])
+  })
+
+  test('Send asks first, counts what is and is not answered, and sends nothing yet (F2, F3, boundary a)', async () => {
+    const sent = serve(() => ({ plans: [entry(plan())], starting: [] }))
+    const form = await openForm()
+    fireEvent.change(field(form), { target: { value: 'Web' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Next' }))
+    fireEvent.click(within(form).getByRole('button', { name: 'Later' }))
+
+    fireEvent.click(sendButton(form))
+
+    const confirm = screen.getByRole('dialog', { name: 'Send your answers to the planner?' })
+    expect(confirm.getAttribute('aria-modal')).toBe('true')
+    expect(within(confirm).getByText('2 questions are not answered yet.')).toBeDefined()
+    expect(within(confirm).getByText('1 answered · 1 later · 2 not answered yet, of 4')).toBeDefined()
+    expect(within(confirm).queryByText(/Q-0|Which/)).toBeNull() // Counts only, never the agent's text (boundary b).
+    expect(sent).toEqual([])
+    expect(localStorage.length).toBe(1)
+  })
+
+  test('with every question answered, the confirmation says so (F3)', async () => {
+    serve(() => ({ plans: [entry(plan())], starting: [] }))
+    const form = await openForm()
+    for (let i = 0; i < 3; i++) fireEvent.click(within(form).getByRole('button', { name: 'Later' }))
+    fireEvent.change(field(form), { target: { value: 'Yes' } })
+
+    fireEvent.click(sendButton(form))
+
+    const confirm = screen.getByRole('dialog', { name: 'Send your answers to the planner?' })
+    expect(within(confirm).getByText('Every question has an answer.')).toBeDefined()
+    expect(within(confirm).getByText('1 answered · 3 later, of 4')).toBeDefined()
+  })
+
+  test.each([
+    ['Back to the questions', (confirm: HTMLElement) => fireEvent.click(within(confirm).getByRole('button', { name: 'Back to the questions' }))],
+    ['Escape', (confirm: HTMLElement) => fireEvent.keyDown(confirm, { key: 'Escape' })],
+    ['a click outside it', () => fireEvent.click(screen.getByTestId('send-confirm-backdrop'))],
+  ])('%s closes it, sends nothing, keeps every answer and shows the first question not answered yet (F4, F6)', async (_, leave) => {
+    const sent = serve(() => ({ plans: [entry(plan())], starting: [] }))
+    const form = await openForm()
+    fireEvent.change(field(form), { target: { value: 'Web' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Next' }))
+    fireEvent.click(within(form).getByRole('button', { name: 'Later' }))
+    fireEvent.click(within(form).getByRole('button', { name: 'Later' }))
+    expect(within(form).getByText('Question 4 of 4')).toBeDefined()
+    fireEvent.click(sendButton(form))
+
+    leave(screen.getByRole('dialog', { name: 'Send your answers to the planner?' }))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(sent).toEqual([])
+    expect(within(form).getByText('Question 4 of 4')).toBeDefined() // Q-10 is the only one not answered yet.
+    fireEvent.click(within(form).getByRole('button', { name: 'Back' }))
+    fireEvent.click(within(form).getByRole('button', { name: 'Back' }))
+    fireEvent.click(within(form).getByRole('button', { name: 'Back' }))
+    expect(field(form).value).toBe('Web')
+  })
+
+  test('Enter in the confirmation never sends on its own; only its Send button does, once (F6, boundary f)', async () => {
+    let release: () => void = () => {}
+    const sent = serve(() => ({ plans: [entry(plan())], starting: [] }), () => new Promise((done) => { release = () => done(answer(201, { sent: 1, notice: 'sent' })) }) as never)
+    const form = await openForm()
+    fireEvent.change(field(form), { target: { value: 'Web' } })
+    fireEvent.click(sendButton(form))
+    const confirm = screen.getByRole('dialog', { name: 'Send your answers to the planner?' })
+
+    fireEvent.keyDown(confirm, { key: 'Enter' })
+    expect(sent).toEqual([])
+    const go = within(confirm).getByRole('button', { name: 'Send 1 answer' })
+    fireEvent.click(go)
+    fireEvent.click(go)
+    await act(async () => release())
+
+    expect(await screen.findByText('Sent. The planner is reading your answers.')).toBeDefined()
+    expect(sent).toHaveLength(1)
+  })
+
+  test('a refused send closes the confirmation, says why and keeps every answer (boundary c, e)', async () => {
+    serve(() => ({ plans: [entry(plan())], starting: [] }), () => answer(409, { error: 'the plan has moved on: reload it' }))
+    const form = await openForm()
+    fireEvent.change(field(form), { target: { value: 'Web' } })
+
+    send(form, 'Send 1 answer to the planner')
+
+    expect(await within(form).findByText('the plan has moved on: reload it')).toBeDefined()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(field(form).value).toBe('Web')
+  })
+
+  test('focus moves into the confirmation and returns to Send when it closes (F7)', async () => {
+    serve(() => ({ plans: [entry(plan())], starting: [] }))
+    const form = await openForm()
+    fireEvent.change(field(form), { target: { value: 'Web' } })
+    fireEvent.click(sendButton(form))
+    const confirm = screen.getByRole('dialog', { name: 'Send your answers to the planner?' })
+
+    expect(document.activeElement).toBe(within(confirm).getByRole('button', { name: 'Back to the questions' }))
+    fireEvent.keyDown(within(confirm).getByRole('button', { name: 'Send 1 answer' }), { key: 'Tab' })
+    expect(confirm.contains(document.activeElement)).toBe(true)
+    fireEvent.keyDown(confirm, { key: 'Escape' })
+    expect(document.activeElement).toBe(sendButton(form))
   })
 })
