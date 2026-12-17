@@ -265,6 +265,207 @@ public sealed class PlanKeepTests : IDisposable
         Assert.Single(terminals.Stops);
     }
 
+
+    private string Record(bool archived = false) => Path.Combine(state.Root, archived ? "archive/planners" : "planners", id + ".json");
+
+    private void WriteRecord(bool archived = false)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Record(archived))!);
+        File.WriteAllText(Record(archived), "record to keep");
+    }
+
+    [Fact]
+    public async Task Records_follow_archive_restore_and_delete() // PF4
+    {
+        WriteRecord();
+        using (var response = await SendAsync(HttpMethod.Post, $"/api/plans/{id}/archive")) Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.False(File.Exists(Record()));
+        Assert.Equal("record to keep", File.ReadAllText(Record(true)));
+        using (var response = await SendAsync(HttpMethod.Post, $"/api/plans/archived/{id}/restore")) Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.False(File.Exists(Record(true)));
+        Assert.Equal("record to keep", File.ReadAllText(Record()));
+        using (var response = await SendAsync(HttpMethod.Delete, $"/api/plans/{id}")) Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.False(File.Exists(Record()));
+    }
+
+    [Fact]
+    public async Task Deleting_an_archived_record_does_not_remove_a_listed_record_with_the_same_id() // PF4, PF6
+    {
+        WriteRecord();
+        using (await SendAsync(HttpMethod.Post, $"/api/plans/{id}/archive")) { }
+        WriteRecord();
+        using var response = await SendAsync(HttpMethod.Delete, $"/api/plans/archived/{id}");
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.False(File.Exists(Record(true)));
+        Assert.True(File.Exists(Record()));
+    }
+
+    [Theory]
+    [InlineData(false, "file")]
+    [InlineData(false, "linked-folder")]
+    [InlineData(false, "taken-record")]
+    [InlineData(true, "file")]
+    [InlineData(true, "linked-folder")]
+    [InlineData(true, "taken-record")]
+    public async Task A_record_move_failure_keeps_both_records_and_the_plan(bool restore, string obstacle) // PF4
+    {
+        if (restore)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Archived)!);
+            Directory.Move(Live, Archived);
+        }
+        WriteRecord(restore);
+        var source = Record(restore);
+        var destination = Record(!restore);
+        var destinationFolder = Path.GetDirectoryName(destination)!;
+        Directory.CreateDirectory(Path.GetDirectoryName(destinationFolder)!);
+        if (obstacle == "file") File.WriteAllText(destinationFolder, "blocked");
+        if (obstacle == "linked-folder") Directory.CreateSymbolicLink(destinationFolder, Path.GetDirectoryName(source)!);
+        if (obstacle == "taken-record")
+        {
+            Directory.CreateDirectory(destinationFolder);
+            File.WriteAllText(destination, "different destination");
+        }
+        var url = restore ? $"/api/plans/archived/{id}/restore" : $"/api/plans/{id}/archive";
+        using var response = await SendAsync(HttpMethod.Post, url);
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.True(Directory.Exists(restore ? Archived : Live));
+        Assert.False(Directory.Exists(restore ? Live : Archived));
+        Assert.Equal("record to keep", File.ReadAllText(source));
+        if (obstacle == "taken-record") Assert.Equal("different destination", File.ReadAllText(destination));
+    }
+
+    [Theory]
+    [InlineData(false, "file")]
+    [InlineData(false, "dangling")]
+    [InlineData(false, "folder")]
+    [InlineData(true, "file")]
+    [InlineData(true, "dangling")]
+    [InlineData(true, "folder")]
+    public async Task A_linked_source_record_refuses_a_move_without_touching_its_target(bool restore, string kind) // PF4
+    {
+        if (restore)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Archived)!);
+            Directory.Move(Live, Archived);
+        }
+        var outside = Path.Combine(state.Root, "record-outside");
+        Directory.CreateDirectory(outside);
+        var target = Path.Combine(outside, id + ".json");
+        if (kind != "dangling") File.WriteAllText(target, "kept");
+        var source = Record(restore);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetDirectoryName(source)!)!);
+        if (kind == "folder") Directory.CreateSymbolicLink(Path.GetDirectoryName(source)!, outside);
+        else
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+            File.CreateSymbolicLink(source, target);
+        }
+        using var response = await SendAsync(HttpMethod.Post, restore ? $"/api/plans/archived/{id}/restore" : $"/api/plans/{id}/archive");
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.True(Directory.Exists(restore ? Archived : Live));
+        Assert.False(Directory.Exists(restore ? Live : Archived));
+        if (kind == "dangling") Assert.False(File.Exists(target));
+        else Assert.Equal("kept", File.ReadAllText(target));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Delete_never_follows_record_links(bool directoryLink) // PF4
+    {
+        var outside = Path.Combine(state.Root, "record-outside");
+        Directory.CreateDirectory(outside);
+        var target = Path.Combine(outside, id + ".json");
+        File.WriteAllText(target, "kept");
+        if (directoryLink) Directory.CreateSymbolicLink(Path.GetDirectoryName(Record())!, outside);
+        else
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Record())!);
+            File.CreateSymbolicLink(Record(), target);
+        }
+        using var response = await SendAsync(HttpMethod.Delete, $"/api/plans/{id}");
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal("kept", File.ReadAllText(target));
+        if (!directoryLink) Assert.Null(new FileInfo(Record()).LinkTarget);
+    }
+
+    [Theory]
+    [InlineData("DELETE", "")]
+    [InlineData("POST", "/archive")]
+    public async Task A_record_does_not_change_which_existing_planner_is_stopped(string method, string suffix) // PF5
+    {
+        WriteRecord();
+        const string other = "7a2d2c8f-3f5a-4d66-8e9b-4a2a2f1fab02";
+        File.WriteAllText(Record(), new JsonObject { ["schemaVersion"] = 1, ["terminal"] = other, ["source"] = "start", ["connectedAt"] = "2026-01-01T00:00:00.000Z" }.ToJsonString());
+        terminals.Listed.Add(new OwnedTerminal(other, AgentKind.ClaudeCode, "/p/other", DateTimeOffset.UnixEpoch));
+        using var response = await SendAsync(new HttpMethod(method), $"/api/plans/{id}{suffix}");
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal([Planner], terminals.Stops);
+    }
+
+    [Fact]
+    public async Task Concurrent_deletes_remove_the_record_once() // PF6
+    {
+        WriteRecord();
+        var responses = await Task.WhenAll(SendAsync(HttpMethod.Delete, $"/api/plans/{id}"), SendAsync(HttpMethod.Delete, $"/api/plans/{id}"));
+        try
+        {
+            Assert.Equal([HttpStatusCode.NoContent, HttpStatusCode.NotFound], responses.Select(r => r.StatusCode).Order());
+            Assert.False(File.Exists(Record()));
+            Assert.Single(terminals.Stops);
+        }
+        finally { foreach (var response in responses) response.Dispose(); }
+    }
+
+
+    [Fact]
+    public async Task Archive_holds_the_record_lifecycle_lock_until_its_move_finishes() // PF6
+    {
+        WriteRecord();
+        terminals.StopEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        terminals.StopHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var archive = SendAsync(HttpMethod.Post, $"/api/plans/{id}/archive");
+        await terminals.StopEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(File.Exists(Record()));
+        var delete = SendAsync(HttpMethod.Delete, $"/api/plans/{id}");
+        terminals.StopHold.SetResult();
+        using var archived = await archive;
+        using var deleted = await delete;
+        Assert.Equal(HttpStatusCode.NoContent, archived.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, deleted.StatusCode);
+        Assert.True(Directory.Exists(Archived));
+        Assert.Equal("record to keep", File.ReadAllText(Record(true)));
+        Assert.False(File.Exists(Record()));
+    }
+
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_failed_plan_move_restores_the_record_to_its_source(bool restore) // PF4
+    {
+        if (restore)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Archived)!);
+            Directory.Move(Live, Archived);
+        }
+        WriteRecord(restore);
+        var source = restore ? Archived : Live;
+        var parent = Path.GetDirectoryName(source)!;
+        var permissions = File.GetUnixFileMode(parent);
+        File.SetUnixFileMode(parent, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            using var response = await SendAsync(HttpMethod.Post, restore ? $"/api/plans/archived/{id}/restore" : $"/api/plans/{id}/archive");
+            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+            Assert.True(Directory.Exists(source));
+            Assert.Equal("record to keep", File.ReadAllText(Record(restore)));
+            Assert.False(File.Exists(Record(!restore)));
+        }
+        finally { File.SetUnixFileMode(parent, permissions); }
+    }
+
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path)
     {
         using var client = app.CreateLocalClient();
