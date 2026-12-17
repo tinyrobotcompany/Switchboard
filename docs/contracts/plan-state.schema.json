@@ -407,7 +407,8 @@
               "changesRequested",
               "commented",
               "stepDone",
-              "refused"
+              "refused",
+              "outputRecorded"
             ]
           },
           "target": {

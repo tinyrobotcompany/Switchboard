@@ -44,7 +44,7 @@ express are in `.github/scripts/plan-contracts.mjs` (`planProblems`, `replyProbl
 | `waitingFor` | What the plan waits for from Simon, or `null`: `answers` (open questions in S3 or S4), `followUpsDone` (S4's exit: Simon says the questions are done; only in S4), or `approval` with the `approval` id it closes and the `outputs` to read. `answers` names S3 or S4 and that step has at least one open or "later" question. The named step is the only one whose status is `waitingForSimon`. |
 | `questions[]` | Base questions (`Q-NN`, step S3, ids from the workflow; once S3 is `done`, every one of them is present and `answered` or `notApplicable`) and follow-up questions (`F-NN`, step S4): `text`, `proposed` (an answer found in the repository scan, for Simon to confirm), `options` (at most 6 likely answers), `blocking`, `status` (`open`, `answered`, `later`, `notApplicable`), and for any but `open` its `answer`, `answeredAt` and `source` (`tab`, `terminal` or `scan`). |
 | `outputs[]` | What steps produced: `id`, `step`, `title`, `kind` (`document`, `stackReview`, `backlog`, `files`), `file` (a plain name in the plan folder, never a path), `pullRequest` (its URL once opened) and `parts` (the pieces Simon can comment on one by one, PIX-05: requirement IDs, ADRs, issues, stack rows). |
-| `history[]` | Every answer, approval, request for changes, comment and finished step, with its date, `target` (`Q-NN`, `F-NN`, `SN` or `AN`), `text`, `by` (`simon` or `planner`) and `source` (`tab`, `terminal` or `planner`). Never rewritten, only added to. |
+| `history[]` | Every answer, approval, request for changes, comment, finished step and recorded output, with its date, `target` (`Q-NN`, `F-NN`, `SN` or `AN`), `text`, `by` (`simon` or `planner`) and `source` (`tab`, `terminal` or `planner`). A recorded output (`outputRecorded`) is by and from the planner, its `target` is the output's own step and its `text` is `<output id> sha256 <64 lowercase hex>`. Never rewritten, only added to. |
 
 ## Reading plans (#168)
 
@@ -150,6 +150,14 @@ the plan as it now stands, records it in `history` (or a `refused` entry with th
 had moved on), raises `revision`, writes `plan.json` (write a temporary file, then rename), and moves
 the reply to `replies/done/`. An answer typed in the planner's terminal is recorded the same way, with
 `source: "terminal"`.
+
+**Asking again after a request for changes (RR3, RR11, RR12).** The planner records Simon's `changesRequested`
+and ends the wait in the same write: `waitingFor` becomes `null` and the step `working`. It may wait for that approval
+again only after recording every output the approval is for anew (`outputRecorded`, later in `history` than the last
+`changesRequested` for it, with a sha256 that differs from that output's recording before it). Otherwise the plan rules
+refuse the plan: "<A> waits again after Simon asked for changes, but no output of <S> was recorded since". An
+`outputRecorded` entry naming an id that is not an output of its `target` step is refused: "history[<i>]:
+outputRecorded names <id>, which is not an output of <S>". "Later" is the order of `history`, never the `at` times.
 
 **More follow-up questions.** While the plan waits for `followUpsDone`, Simon can answer instead
 with `moreFollowUps` and the question he wants asked. It shares the file name `S4-r<revision>.json`

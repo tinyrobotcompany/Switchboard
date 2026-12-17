@@ -182,6 +182,39 @@ public sealed class PlanFolderTests : IDisposable
     }
 
     [Fact]
+    public void A_plan_waiting_again_on_an_output_Simon_asked_to_change_is_refused_as_unsound() // RR8
+    {
+        var id = state.AddFixture("good/plant-care-a1");
+        var text = Edit(state, id, p => p["history"]!.AsArray().Add(new JsonObject
+        {
+            ["at"] = "2026-12-17T12:00:00Z", ["kind"] = "changesRequested", ["target"] = "A1", ["text"] = "Use Postgres", ["by"] = "simon", ["source"] = "tab",
+        }));
+        File.WriteAllBytes(state.PlanFile(id), Encoding.UTF8.GetBytes(text));
+
+        Assert.Equal("breaks the plan rules", Assert.IsType<PlanRead.Refused>(Folder.Read(id)).Reason);
+    }
+
+    [Fact]
+    public void A_plan_waiting_again_after_a_new_recording_is_read_as_usual() // RR8
+    {
+        var id = state.AddFixture("good/plant-care-a1");
+        var text = Edit(state, id, p =>
+        {
+            p["history"]!.AsArray().Add(new JsonObject
+            {
+                ["at"] = "2026-12-17T12:00:00Z", ["kind"] = "changesRequested", ["target"] = "A1", ["text"] = "Use Postgres", ["by"] = "simon", ["source"] = "tab",
+            });
+            p["history"]!.AsArray().Add(new JsonObject
+            {
+                ["at"] = "2026-12-17T12:30:00Z", ["kind"] = "outputRecorded", ["target"] = "S5", ["text"] = $"stack-review sha256 {new string('a', 64)}", ["by"] = "planner", ["source"] = "planner",
+            });
+        });
+        File.WriteAllBytes(state.PlanFile(id), Encoding.UTF8.GetBytes(text));
+
+        Assert.IsType<PlanRead.Good>(Folder.Read(id));
+    }
+
+    [Fact]
     public void A_file_that_is_not_utf_8_is_refused()
     {
         var id = state.AddFixture("good/plant-care-s3");

@@ -61,6 +61,34 @@ export function planProblems(plan, workflow, files) {
       for (const id of waiting.outputs) if (!plan.outputs.some((o) => o.id === id)) problems.push(`waiting for unknown output ${id}`);
     }
   }
+  problems.push(...historyProblems(plan));
+  return problems;
+}
+
+const RECORDED = /^([a-z0-9][a-z0-9-]{0,63}) sha256 ([0-9a-f]{64})$/;
+
+/** Recorded outputs in the history (RR2, RR11), and an approval waited on again only on outputs recorded anew since
+ * Simon asked for changes (RR3 to RR5). "Since" is the order of the history, never its times (RR4). */
+function historyProblems(plan) {
+  const problems = [];
+  const recordings = []; // Sound recordings, in history order: { index, output, sha256 }.
+  plan.history.forEach((entry, index) => {
+    if (entry.kind !== 'outputRecorded') return;
+    const match = entry.by === 'planner' && entry.source === 'planner' && /^S[0-9]+$/.test(entry.target) && typeof entry.text === 'string' ? RECORDED.exec(entry.text) : null;
+    if (!match) { problems.push(`history[${index}]: outputRecorded needs by planner, source planner, a step as target and "<output id> sha256 <64 lowercase hex>" as text`); return; }
+    const [, output, sha256] = match;
+    if (!plan.outputs.some((o) => o.id === output && o.step === entry.target)) { problems.push(`history[${index}]: outputRecorded names ${output}, which is not an output of ${entry.target}`); return; }
+    recordings.push({ index, output, sha256 });
+  });
+  const waiting = plan.waitingFor;
+  if (waiting?.kind !== 'approval') return problems;
+  const asked = plan.history.findLastIndex((h) => h.kind === 'changesRequested' && h.target === waiting.approval);
+  if (asked < 0) return problems;
+  const recordedAnew = (output) => {
+    const before = recordings.findLast((r) => r.output === output && r.index < asked);
+    return recordings.some((r) => r.output === output && r.index > asked && r.sha256 !== before?.sha256);
+  };
+  if (!waiting.outputs.every(recordedAnew)) problems.push(`${waiting.approval} waits again after Simon asked for changes, but no output of ${waiting.step} was recorded since`);
   return problems;
 }
 

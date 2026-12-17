@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Switchboard.Domain.Plans;
 
@@ -7,7 +8,7 @@ namespace Switchboard.Domain.Plans;
 /// .github/scripts/plan-contracts.mjs states them, plus the plan's id being its folder's name. The plan has already
 /// matched plan-state.schema.json. Without its workflow, the rules that need the workflow are left out.
 /// </summary>
-public static class PlanRules
+public static partial class PlanRules
 {
     private static readonly string[] Started = ["working", "waitingForSimon", "done"];
 
@@ -35,8 +36,76 @@ public static class PlanRules
         problems.AddRange(Twice(outputs.Select(o => Text(o, "id")!)).Select(id => $"output {id} appears twice"));
         problems.AddRange(outputs.Select(o => Text(o, "file")!).Where(file => !files.Contains(file)).Select(file => $"output file {file} is missing"));
         WaitingProblems(plan.GetProperty("waitingFor"), steps, questions, outputs, workflow, problems);
+        HistoryProblems(plan, outputs, problems);
         return problems;
     }
+
+    /// <summary>
+    /// Recorded outputs in the history (RR2, RR11), and an approval waited on again only on outputs recorded anew since
+    /// Simon asked for changes (RR3 to RR5). "Since" is the order of the history, never its times (RR4).
+    /// </summary>
+    private static void HistoryProblems(JsonElement plan, List<JsonElement> outputs, List<string> problems)
+    {
+        var history = plan.GetProperty("history").EnumerateArray().ToList();
+        var recordings = new List<(int Index, string Output, string Sha256)>();
+        for (var index = 0; index < history.Count; index++)
+        {
+            var entry = history[index];
+            if (Text(entry, "kind") != "outputRecorded")
+            {
+                continue;
+            }
+
+            var target = Text(entry, "target");
+            var match = Text(entry, "by") == "planner" && Text(entry, "source") == "planner" && target is not null && StepId().IsMatch(target) && Text(entry, "text") is { } text
+                ? Recorded().Match(text)
+                : null;
+            if (match is not { Success: true })
+            {
+                problems.Add($"history[{index}]: outputRecorded needs by planner, source planner, a step as target and \"<output id> sha256 <64 lowercase hex>\" as text");
+                continue;
+            }
+
+            var output = match.Groups[1].Value;
+            if (!outputs.Any(o => Text(o, "id") == output && Text(o, "step") == target))
+            {
+                problems.Add($"history[{index}]: outputRecorded names {output}, which is not an output of {target}");
+                continue;
+            }
+
+            recordings.Add((index, output, match.Groups[2].Value));
+        }
+
+        var waiting = plan.GetProperty("waitingFor");
+        if (waiting.ValueKind != JsonValueKind.Object || Text(waiting, "kind") != "approval")
+        {
+            return;
+        }
+
+        var approval = Text(waiting, "approval");
+        var asked = history.FindLastIndex(h => Text(h, "kind") == "changesRequested" && Text(h, "target") == approval);
+        if (asked < 0)
+        {
+            return;
+        }
+
+        bool RecordedAnew(string? output)
+        {
+            var before = recordings.LastOrDefault(r => r.Output == output && r.Index < asked);
+            return recordings.Any(r => r.Output == output && r.Index > asked && r.Sha256 != before.Sha256);
+        }
+
+        if (!waiting.GetProperty("outputs").EnumerateArray().All(o => RecordedAnew(o.GetString())))
+        {
+            problems.Add($"{approval} waits again after Simon asked for changes, but no output of {Text(waiting, "step")} was recorded since");
+        }
+    }
+
+    [GeneratedRegex("^S[0-9]+\\z", RegexOptions.CultureInvariant)]
+    private static partial Regex StepId();
+
+    [GeneratedRegex("^([a-z0-9][a-z0-9-]{0,63}) sha256 ([0-9a-f]{64})\\z", RegexOptions.CultureInvariant)]
+    private static partial Regex Recorded();
 
     private static void WorkflowProblems(JsonElement plan, PlanWorkflow workflow, List<JsonElement> steps, List<JsonElement> questions, List<string> problems)
     {
