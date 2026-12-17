@@ -169,15 +169,21 @@ public sealed class FakeTerminalHost : ITerminalHost, ITerminalTyping
         return Task.FromResult(index >= 0);
     }
 
-    public Task<bool> StopAsync(string id, CancellationToken cancellationToken)
+    public TaskCompletionSource? StopEntered { get; set; }
+
+    public TaskCompletionSource? StopHold { get; set; }
+
+    public async Task<bool> StopAsync(string id, CancellationToken cancellationToken)
     {
         if (Failure is not null)
         {
-            return Task.FromException<bool>(Failure);
+            throw Failure;
         }
 
         Stops.Add(id);
-        return Task.FromResult(id == KnownId);
+        StopEntered?.TrySetResult();
+        if (StopHold is { } hold) await hold.Task;
+        return id == KnownId;
     }
 }
 

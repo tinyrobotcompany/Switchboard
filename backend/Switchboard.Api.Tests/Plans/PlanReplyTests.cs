@@ -402,6 +402,19 @@ public sealed class PlanReplyTests : IDisposable
         return entry["sent"]?.AsArray().Select(t => (string)t!).Order().ToList() ?? ["(no sent key)"];
     }
 
+
+    [Fact]
+    public async Task A_record_does_not_change_where_existing_replies_are_announced() // PF5
+    {
+        var folder = Path.Combine(state.Root, "planners");
+        Directory.CreateDirectory(folder);
+        const string other = "7a2d2c8f-3f5a-4d66-8e9b-4a2a2f1fab02";
+        File.WriteAllText(Path.Combine(folder, id + ".json"), new JsonObject { ["schemaVersion"] = 1, ["terminal"] = other, ["source"] = "start", ["connectedAt"] = "2026-01-01T00:00:00.000Z" }.ToJsonString());
+        using var response = await SendAsync(7, Answer("Q-07", "x"));
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal([(Planner, Notice)], terminals.Lines);
+    }
+
     private void Waiting(AttentionKind kind, string session = PlannerSession) =>
         app.Sessions.Receive(new SessionEvent(session, null, DateTimeOffset.UtcNow, "{}", new AttentionRaised(kind, null)));
 
