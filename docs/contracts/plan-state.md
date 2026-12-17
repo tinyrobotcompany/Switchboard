@@ -77,7 +77,8 @@ here for now."); a review that is a link, a folder, a named pipe, over 1 MiB, or
 first problem, never shown in part. A missing review makes the plan break its own rules, so it is `404` like any
 refused plan. `revision` is the plan's revision, read before and again after the review file; when the two differ the answer is
 409 "The plan changed while it was read. Try again." A decision on the review is sent for that revision. The planner
-writes the review file before it records the revision that names it, so an equal revision means this review.
+never changes a review file once a revision names it: a new review goes to a new file (such as `stack-review-r32.json`),
+which `plan.json` then names at the new revision, so an equal revision means this review.
 
 ## Starting a plan (#170, #197)
 

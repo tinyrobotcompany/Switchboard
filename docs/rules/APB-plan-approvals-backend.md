@@ -27,8 +27,10 @@ the UI part (APU). Contract: `docs/contracts/stack-review.md`, `docs/contracts/p
 - APB6 The read endpoint needs the session cookie and Switchboard's Host, like every plan read; as a GET it does not
   check Origin and sends no CORS headers.
 - APB20 The read answers with the plan's `revision` too, read before and again after the review file; when they differ
-  it answers 409 "The plan changed while it was read. Try again." The Plan tab sends that revision with a decision, and the
-  planner writes the review file before it records the revision that names it (Simon, 2026-12-17).
+  it answers 409 "The plan changed while it was read. Try again." The Plan tab sends that revision with a decision. The
+  planner never changes a review file once a revision names it: a new review goes to a new file (such as
+  `stack-review-r32.json`), which `plan.json` then names at the new revision, so an equal revision means this review
+  (Simon, 2026-12-17).
 
 ## Approval replies
 

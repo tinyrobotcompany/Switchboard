@@ -246,10 +246,16 @@ public sealed class PlanFolder(string stateDirectory)
         }
 
         // The revision the review was read at: the plan's before the file and again after it, or none (APB20). The
-        // planner writes the file before it records the revision naming it, so equal revisions mean this review.
+        // planner never changes a review file once a revision names it (a new review is a new file), so equal revisions
+        // mean this review.
         afterFileRead?.Invoke();
-        var revision = good.Plan.GetProperty("revision").GetInt64();
-        if (Read(id) is not PlanRead.Good again || again.Plan.GetProperty("revision").GetInt64() != revision)
+        // The schema says integer, which 31.0 or 1e20 still meet: such a revision is refused, never thrown out (R11).
+        if (!good.Plan.GetProperty("revision").TryGetInt64(out var revision))
+        {
+            return new OutputRead.Unreadable("its revision is not a whole number");
+        }
+
+        if (Read(id) is not PlanRead.Good again || !again.Plan.GetProperty("revision").TryGetInt64(out var after) || after != revision)
         {
             return new OutputRead.Changed();
         }
