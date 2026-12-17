@@ -14,9 +14,9 @@ export interface StepMark {
 /** What the plan list says a plan is doing. Only `waiting` needs Simon. */
 export type Standing =
   // `where`: where Simon acts on it, until the Plan tab can (#173, #171): no status without an action (#197, B3).
-  // `here`: Simon acts on it in the Plan tab (answers, the end of the follow-ups: #173, #171); approvals stay in the
-  // planner's terminal for now (ADR-0005).
-  | { kind: 'waiting'; label: string; detail: string | null; where: string; here: boolean }
+  // `here`: Simon acts on it in the Plan tab (answers, the end of the follow-ups: #173, #171; an approval with a stack
+  // review: APU1). `review`: the approval and the output the tab shows for it.
+  | { kind: 'waiting'; label: string; detail: string | null; where: string; here: boolean; review?: { approval: string; output: string } }
   | { kind: 'building' }
   | { kind: 'working' }
   | { kind: 'done' }
@@ -93,7 +93,10 @@ function stateOf({ plan, workflow }: PlanEntry, current: StepMark | null): Stand
   const waiting = plan.waitingFor
   if (waiting?.kind === 'approval') {
     const what = workflow?.approvals.find((approval) => approval.id === waiting.approval)?.what ?? null
-    return { kind: 'waiting', label: `Approval ${waiting.approval}`, detail: what, where: "Approve it in the planner's terminal.", here: false }
+    const output = reviewOutputOf(plan)
+    return output === null
+      ? { kind: 'waiting', label: `Approval ${waiting.approval}`, detail: what, where: 'This approval cannot be given here yet.', here: false }
+      : { kind: 'waiting', label: `Approval ${waiting.approval}`, detail: what, where: 'Approve it here.', here: true, review: { approval: waiting.approval, output } }
   }
   if (waiting?.kind === 'answers') {
     const open = plan.questions.filter((q) => q.step === waiting.step && (q.status === 'open' || q.status === 'later')).length
@@ -129,8 +132,18 @@ export function needsYouText(count: number): string {
   return `${count} ${count === 1 ? 'needs' : 'need'} you`
 }
 
+/** The stack review the plan's approval wait names, by its kind, never by its id or the approval's (APU1); else null. */
+export function reviewOutputOf(plan: PlanEntry['plan']): string | null {
+  const waiting = plan.waitingFor
+  if (waiting?.kind !== 'approval') return null
+  return waiting.outputs.find((id) => plan.outputs?.some((output) => output.id === id && output.kind === 'stackReview')) ?? null
+}
+
 function sentOf(plan: PlanEntry['plan'], sent: string[]): Pick<PlanSummary, 'sent' | 'offered'> {
   const waiting = plan.waitingFor
+  if (waiting?.kind === 'approval') {
+    return sent.includes(waiting.approval) ? { sent: { count: 1, text: 'Sent, waiting for the planner' }, offered: false } : { sent: null, offered: true }
+  }
   if (waiting?.kind === 'followUpsDone') {
     return sent.includes(waiting.step) ? { sent: { count: 1, text: 'Sent, waiting for the planner' }, offered: false } : { sent: null, offered: true }
   }

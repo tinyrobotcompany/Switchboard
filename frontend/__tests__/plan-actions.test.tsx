@@ -74,9 +74,10 @@ describe('a plan card says what to do, and leads to its planner (#197)', () => {
   })
 
   test.each([
-    // #173 (Simon, 2026-12-16): questions are answered here, never in the terminal; approvals stay there (ADR-0005).
+    // #173 (Simon, 2026-12-16): questions are answered here, never in the terminal. Approvals too (Simon, 2026-12-17,
+    // APU1): one this tab cannot give yet (A2, a document) says so, and still leads to its planner.
     ['questions to answer', answers, 'Answer them here, one at a time.', 'Answer questions'],
-    ['an approval', approval, 'Approve it in the planner\'s terminal.', 'Open its planner in Sessions'],
+    ['an approval not given here yet', approval, 'This approval cannot be given here yet.', 'Open its planner in Sessions'],
   ])('a plan waiting for %s says where to act, and leads there (B3)', async (_, plan, where, action) => {
     const list = await showPlans({ plans: [entry(plan)], starting: [] })
 

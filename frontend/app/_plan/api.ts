@@ -20,7 +20,14 @@ export interface PlanQuestion {
   options?: string[]
 }
 
-/** The parts of plan.json the Plan tab reads; the file holds more (questions in full, outputs). */
+/** An output a step produced (plan-state.md, `outputs[]`): the Plan tab reads which kind each one is. */
+export interface PlanOutput {
+  id: string
+  kind: string
+  title?: string
+}
+
+/** The parts of plan.json the Plan tab reads; the file holds more (questions in full). */
 export interface PlanState {
   schemaVersion: 1
   id: string
@@ -33,6 +40,8 @@ export interface PlanState {
   steps: { id: string; status: StepStatus; notApplicableReason: string | null; decidedBy: 'simon' | 'planner' | null }[]
   waitingFor: WaitingFor | null
   questions: PlanQuestion[]
+  /** The outputs so far; read only to know which approvals the Plan tab can give (APU1). */
+  outputs?: PlanOutput[]
 }
 
 /** The steps and approvals of the workflow version a plan follows, read from its copy (ADR-0014). */
@@ -52,7 +61,7 @@ export interface PlanEntry {
   plan: PlanState
   workflow: WorkflowSummary | null
   unreadable?: boolean
-  /** Questions (or S4) with answers saved for the current revision, not read by the planner yet (R13). */
+  /** Questions (or S4), and approvals, with replies saved and not read by the planner yet (R13, APU9). */
   sent?: string[]
 }
 
@@ -201,6 +210,7 @@ function isPlanEntry(value: unknown): value is PlanEntry {
     && listOf(plan.steps, ['id', 'status']) && (plan.steps as { status: string }[]).every((step) => StepStatuses.includes(step.status))
     && listOf(plan.questions, ['step', 'status']) && (plan.questions as { status: string }[]).every((q) => QuestionStatuses.includes(q.status))
     && waitingOk && workflowOk
+    && (plan.outputs === undefined || listOf(plan.outputs, ['id', 'kind']))
     && (unreadable === undefined || typeof unreadable === 'boolean')
     && (sent === undefined || (Array.isArray(sent) && sent.every(isString)))
 }
@@ -214,9 +224,9 @@ function isStartingPlan(value: unknown): value is StartingPlan {
     && isString(repository.path) && isStringOrNull(repository.name) && typeof repository.isNew === 'boolean'
 }
 
-/** One reply from the Plan tab (contract "Replies"); approvals stay in the planner's terminal (ADR-0005). */
+/** One reply from the Plan tab (contract "Replies"): answers, and a decision on an approval (APU7, APU8). */
 export interface PlanReplyItem {
-  kind: 'answer' | 'later' | 'notApplicable' | 'followUpsDone' | 'moreFollowUps'
+  kind: 'answer' | 'later' | 'notApplicable' | 'followUpsDone' | 'moreFollowUps' | 'approve' | 'requestChanges'
   target: string
   text: string | null
 }
@@ -225,7 +235,16 @@ export interface PlanReplyItem {
 export type SendResult = { notice: 'sent' | 'waiting' } | { notice: 'plannerEnded'; message: string } | { error: string }
 
 /** POST /api/plans/{id}/replies (#171): every reply at once, for the revision Simon saw. */
-export async function sendReplies(planId: string, revision: number, replies: PlanReplyItem[]): Promise<SendResult> {
+export function sendReplies(planId: string, revision: number, replies: PlanReplyItem[]): Promise<SendResult> {
+  return postReplies(planId, revision, replies, 'send the answers', 'Could not reach Switchboard. Your answers are kept: try again.')
+}
+
+/** One decision on an approval (APU7, APU8), for the revision of the review Simon was shown (APU13). */
+export function sendDecision(planId: string, revision: number, reply: PlanReplyItem): Promise<SendResult> {
+  return postReplies(planId, revision, [reply], 'send the decision', 'Could not reach Switchboard. Nothing was sent: try again.')
+}
+
+async function postReplies(planId: string, revision: number, replies: PlanReplyItem[], what: string, unreachable: string): Promise<SendResult> {
   try {
     const response = await fetch(`/api/plans/${encodeURIComponent(planId)}/replies`, {
       method: 'POST',
@@ -233,15 +252,66 @@ export async function sendReplies(planId: string, revision: number, replies: Pla
       body: JSON.stringify({ revision, replies }),
       credentials: 'same-origin',
     })
-    if (!response.ok) return { error: await reasonFor(response, 'send the answers') }
+    if (!response.ok) return { error: await reasonFor(response, what) }
     const body = (await response.json().catch(() => null)) as { notice?: unknown; message?: unknown } | null
     if (body?.notice === 'plannerEnded') {
       return { notice: 'plannerEnded', message: typeof body.message === 'string' ? body.message : 'Saved. Its planner has ended: start it again to read them.' }
     }
     return { notice: body?.notice === 'waiting' ? 'waiting' : 'sent' }
   } catch {
-    return { error: 'Could not reach Switchboard. Your answers are kept: try again.' }
+    return { error: unreachable }
   }
+}
+
+/** A stack review as the Plan tab shows it (stack-review.schema.json); every string is shown as text (APU5). */
+export interface StackReview {
+  standard: { file: string; section: string; readAt: string }
+  layers: {
+    id: string
+    label: string
+    standard: string
+    proposal: 'keep' | 'change' | 'notApplicable'
+    choice: string | null
+    reason: string
+    basedOn: string[]
+    alternatives: { name: string; for: string; against: string }[]
+    adr: string | null
+  }[]
+  facts: { layer: string; fact: string; source: string; checkedAt: string }[]
+  standardChanges: { layer: string; proposal: string }[]
+}
+
+export type ReviewRead = { output: { id: string; title: string }; review: StackReview } | { error: string }
+
+/** GET /api/plans/{id}/outputs/{output} (APB1, APU2): the review, or the server's sentence as it is. */
+export async function readStackReview(planId: string, outputId: string): Promise<ReviewRead> {
+  try {
+    const response = await fetch(`/api/plans/${encodeURIComponent(planId)}/outputs/${encodeURIComponent(outputId)}`, { credentials: 'same-origin' })
+    if (!response.ok) return { error: await reasonFor(response, 'read the stack review') }
+    const body = (await response.json().catch(() => null)) as unknown
+    // The server checked it against its schema; this only keeps the page from reading what is not there.
+    if (!isObject(body) || !isObject(body.output) || !isString(body.output.id) || !isString(body.output.title) || !isStackReview(body.review)) {
+      return { error: 'This stack review could not be read.' }
+    }
+    return { output: { id: body.output.id, title: body.output.title }, review: body.review }
+  } catch {
+    return { error: 'Could not reach Switchboard. Try again.' }
+  }
+}
+
+const Proposals = ['keep', 'change', 'notApplicable']
+
+function isStackReview(value: unknown): value is StackReview {
+  if (!isObject(value) || !isObject(value.standard)) return false
+  const { standard, layers } = value
+  return isString(standard.file) && isString(standard.section) && isString(standard.readAt)
+    && listOf(layers, ['id', 'label', 'standard', 'reason'])
+    && (layers as Record<string, unknown>[]).every((layer) => Proposals.includes(layer.proposal as string)
+      && isStringOrNull(layer.choice) && isStringOrNull(layer.adr)
+      && Array.isArray(layer.basedOn) && layer.basedOn.every(isString)
+      && listOf(layer.alternatives, ['name', 'for', 'against']))
+    && listOf(value.facts, ['layer', 'fact', 'source', 'checkedAt'])
+    && listOf(value.standardChanges, ['layer', 'proposal'])
 }
 
 /** Archive, restore or delete a plan (Simon, 2026-12-16): done, or why not. */

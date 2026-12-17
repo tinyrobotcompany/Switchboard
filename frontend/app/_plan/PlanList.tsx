@@ -4,6 +4,7 @@ import { refusalText } from '../_overview/refusal'
 import { useState } from 'react'
 import { changePlan, type ArchivedPlan, type PlanEntry, type ReadFailure, type StartingPlan } from './api'
 import { AnswerForm } from './AnswerForm'
+import { ApprovalReview } from './ApprovalReview'
 import { clearDraft } from './answers'
 import { describeStep, stepTitle, summariseAll, type PlanSummary, type StepMark } from './progress'
 import { PlanBoundary } from './PlanBoundary'
@@ -40,13 +41,17 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
   const [answering, setAnswering] = useState<string | null>(null)
   const answeringEntry = (plans ?? []).find((entry) => entry.plan?.id === answering) ?? null
   const answeringPlan = answeringEntry?.plan ?? null
+  // The approval whose stack review Simon is reading here (APU1), shown in place of the list. It stays open when its
+  // plan changes or leaves the list, so he sees what happened and keeps a comment he typed (APU12).
+  const [reviewing, setReviewing] = useState<{ planId: string; approval: string; output: string } | null>(null)
+  const reviewingEntry = reviewing === null ? null : (plans ?? []).find((entry) => entry.plan?.id === reviewing.planId) ?? null
   // Its plan left the list (archived, deleted): the form closes, and never reopens on its own (R18).
   if (answering !== null && plans !== null && answeringEntry === null) setAnswering(null)
   // A plan whose state has been read is shown from it, never twice.
   const listedIds = new Set((plans ?? []).map((entry) => entry.plan?.id))
   const fresh = startingPlans.filter((plan) => !listedIds.has(plan.id))
   const any = (plans !== null && plans.length > 0) || fresh.length > 0
-  const planner: PlannerLinks = { live: liveTerminals, readAt: liveReadAt, ended: endedPlanners, note: plannerNote, open: onOpenPlanner, answer: setAnswering, changed: onChanged }
+  const planner: PlannerLinks = { live: liveTerminals, readAt: liveReadAt, ended: endedPlanners, note: plannerNote, open: onOpenPlanner, answer: setAnswering, review: setReviewing, changed: onChanged }
   // Folders of the plans already listed, so the start form can offer them. Read outside the cards' boundary, so read
   // with care: nothing here may stop New plan or the form from showing.
   const folders = [...new Set([...(plans ?? []).flatMap((entry) => (entry.plan?.repository?.path ? [entry.plan.repository.path] : [])), ...recentProjects])]
@@ -80,7 +85,7 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
 
       {plans === null && !failure && <p className="m-0 text-muted">Loading plans…</p>}
 
-      {plans !== null && !any && !starting && (
+      {plans !== null && !any && !starting && reviewing === null && (
         <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed border-line px-6 py-8">
           <p className="m-0 text-lg font-semibold">No plans yet</p>
           <p className="m-0 text-muted">
@@ -100,13 +105,18 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
         </PlanBoundary>
       )}
 
-      {plans !== null && any && answeringPlan === null && (
+      {reviewing !== null && (
+        <ApprovalReview entry={reviewingEntry} approval={reviewing.approval} outputId={reviewing.output}
+          onClose={() => setReviewing(null)} onSent={onChanged} />
+      )}
+
+      {plans !== null && any && answeringPlan === null && reviewing === null && (
         <PlanBoundary resetKey={plans}>
           <PlanCards plans={plans} starting={fresh} planner={planner} />
         </PlanBoundary>
       )}
 
-      {archived.length > 0 && answeringPlan === null && <Archived plans={archived} onChanged={onChanged} />}
+      {archived.length > 0 && answeringPlan === null && reviewing === null && <Archived plans={archived} onChanged={onChanged} />}
     </main>
   )
 }
@@ -120,6 +130,8 @@ interface PlannerLinks {
   open: (terminal: string, startedAt?: string) => void
   /** Opens the answer form for this plan (#173). */
   answer: (planId: string) => void
+  /** Opens the stack review of the approval a plan waits for (APU1). */
+  review: (opened: { planId: string; approval: string; output: string }) => void
   /** Reads the plans again after a change. */
   changed: () => void
 }
@@ -246,8 +258,9 @@ function PlanBadge({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks
         <span className="text-xs text-text">{plan.sent ? plan.sent.text : state.where}</span>
         {state.here
           ? plan.offered ? (
-            <button type="button" onClick={() => planner.answer(plan.id)} className="whitespace-nowrap rounded-lg bg-accent px-3 py-1.5 text-[13px] font-semibold text-bg">
-              {state.label === 'Answer questions' ? 'Answer questions' : 'Say if they are done'}
+            <button type="button" className="whitespace-nowrap rounded-lg bg-accent px-3 py-1.5 text-[13px] font-semibold text-bg"
+              onClick={() => (state.review ? planner.review({ planId: plan.id, ...state.review }) : planner.answer(plan.id))}>
+              {state.review ? `Review ${state.review.approval}` : state.label === 'Answer questions' ? 'Answer questions' : 'Say if they are done'}
             </button>
           ) : <PlannerLink terminal={terminal} planner={planner} primary /> /* Everything sent: still leads to its planner (R16). */
           : <PlannerLink terminal={terminal} planner={planner} primary />}

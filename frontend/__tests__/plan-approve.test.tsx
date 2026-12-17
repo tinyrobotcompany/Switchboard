@@ -1,0 +1,746 @@
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useEffect } from 'react'
+import { PlanRefreshMs, PlanTabs, type SessionsView } from '../app/_plan/PlanTabs'
+import type { PlanEntry, PlanState, WorkflowSummary } from '../app/_plan/api'
+// Contract fixtures: revision 31, waiting for A1 with output "stack-review"; and its stack review (9 layers, 8 facts).
+import waitingForA1 from '../../test/fixtures/plan/good/plant-care-a1/plan.json'
+import stackReview from '../../test/fixtures/plan/good/plant-care-a1/stack-review.json'
+import waitingForA2 from '../../test/fixtures/plan/good/plant-care-a2/plan.json'
+import hostileReview from '../../test/fixtures/plan/stack-review/hostile.json'
+import standard from '../../test/fixtures/plan/workflows/standard-1.json'
+
+// Simon, 2026-12-17: "Plan tab first, no more terminal approvals." Rules APU1–APU18 in
+// docs/rules/APU-plan-approvals-ui.md, approved by Simon before these tests.
+const workflow: WorkflowSummary = {
+  name: standard.name,
+  version: standard.version,
+  steps: standard.steps.map(({ id, name }) => ({ id, name })),
+  approvals: standard.approvals.map(({ id, step, what }) => ({ id, step, what })),
+}
+type Review = typeof stackReview
+const answer = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) })
+const a1 = () => structuredClone(waitingForA1) as unknown as PlanState
+const entry = (plan: PlanState, sent: string[] = []): PlanEntry => ({ plan, workflow, sent })
+const reviewOf = (review: unknown = stackReview) => ({ output: { id: 'stack-review', title: 'Plant care — stack review', kind: 'stackReview', parts: [] }, review })
+const ReviewUrl = '/api/plans/plant-care/outputs/stack-review'
+const RepliesUrl = '/api/plans/plant-care/replies'
+
+function Overview({ view }: { view: SessionsView }) {
+  useEffect(() => view.onSignedIn('signed-in'), [view])
+  return null
+}
+
+type Reply = ReturnType<typeof answer> | Promise<ReturnType<typeof answer>>
+/** The server: the plans as `plans()` says on each read, the review as `review()` says, every POST recorded and answered by `reply`. */
+function serve(plans: () => PlanEntry[], { review = () => answer(200, reviewOf()), reply = () => answer(201, { sent: 1, notice: 'sent' }) }: {
+  review?: () => Reply; reply?: () => Reply
+} = {}) {
+  const posted: { url: string; body: { revision: number; replies: { kind: string; target: string; text: string | null }[] } }[] = []
+  const reads: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+    const method = init.method ?? 'GET'
+    if (url === '/api/plans' && method === 'GET') return answer(200, { plans: plans(), starting: [] })
+    if (method === 'GET') {
+      reads.push(url)
+      return url === ReviewUrl ? review() : answer(404, { error: 'not here' })
+    }
+    posted.push({ url, body: JSON.parse(String(init.body)) })
+    return reply()
+  }))
+  return { posted, reads }
+}
+
+async function showList() {
+  render(<PlanTabs sessions={(view) => <Overview view={view} />} />)
+  fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
+  return screen.findByRole('list', { name: 'Plans' })
+}
+
+/** Opens the review of A1 from its row and waits for the table. */
+async function openReview() {
+  const list = await showList()
+  fireEvent.click(within(list).getByRole('button', { name: 'Review A1' }))
+  const view = await screen.findByRole('region', { name: 'Stack review for A1' })
+  await within(view).findByRole('table', { name: 'Stack review' })
+  return view
+}
+
+const rowOf = (view: HTMLElement, label: string) => within(view).getByRole('rowheader', { name: label }).closest('tr') as HTMLElement
+const dialog = (name: string) => screen.getByRole('dialog', { name })
+const button = (scope: HTMLElement, name: string) => within(scope).getByRole('button', { name }) as HTMLButtonElement
+
+function requestChanges(view: HTMLElement, comment: string) {
+  fireEvent.click(button(view, 'Request changes'))
+  fireEvent.change(within(view).getByRole('textbox', { name: 'What should change?' }), { target: { value: comment } })
+}
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('opening the review (APU1, APU2)', () => {
+  test('a plan waiting for A1 offers its review here; one waiting for another approval says it cannot be given here yet (APU1)', async () => {
+    const a2 = { ...(structuredClone(waitingForA2) as unknown as PlanState), id: 'plant-care-a2' }
+    serve(() => [entry(a1()), entry(a2)])
+    const list = await showList()
+    const cards = within(list).getAllByRole('article')
+    const first = cards.find((card) => within(card).queryByText('Approval A1') !== null)!
+    const second = cards.find((card) => within(card).queryByText('Approval A2') !== null)!
+    expect(first).toBeDefined() // Precondition: both plans are shown, each waiting at its approval.
+    expect(second).toBeDefined()
+
+    expect(within(first).getByText('Approve it here.')).toBeDefined()
+    expect(within(first).getByRole('button', { name: 'Review A1' })).toBeDefined()
+    expect(within(second).getByText('This approval cannot be given here yet.')).toBeDefined()
+    expect(within(second).queryByRole('button', { name: /^Review/ })).toBeNull()
+    expect(within(list).queryByText(/terminal/i)).toBeNull()
+  })
+
+  test.each([
+    ['A1 whose output is not a stack review', 'A1', 'document', false],
+    ['another approval whose output is a stack review', 'A3', 'stackReview', true],
+  ])('the button follows the output\'s kind, not the approval: %s (APU1)', async (_, approval, kind, offered) => {
+    const plan = a1()
+    const loose = plan as unknown as { outputs: { id: string; kind: string }[]; waitingFor: { approval: string; outputs: string[] } }
+    loose.outputs[0] = { ...loose.outputs[0], id: 'tech-review', kind }
+    loose.waitingFor = { ...loose.waitingFor, approval, outputs: ['tech-review'] }
+    serve(() => [entry(plan)])
+    const list = await showList()
+    const card = within(list).getAllByRole('article').find((item) => within(item).queryByText(`Approval ${approval}`) !== null)!
+    expect(card).toBeDefined() // Precondition: shown, waiting at that approval.
+
+    expect(within(card).queryByRole('button', { name: `Review ${approval}` }) !== null).toBe(offered)
+    expect(within(card).getByText(offered ? 'Approve it here.' : 'This approval cannot be given here yet.')).toBeDefined()
+  })
+
+  test('the review is read from the server when it opens, and says it is loading meanwhile (APU2)', async () => {
+    let release: () => void = () => {}
+    const { reads } = serve(() => [entry(a1())], { review: () => new Promise((done) => { release = () => done(answer(200, reviewOf())) }) })
+    const list = await showList()
+    expect(reads).toEqual([]) // Not read before it is opened.
+
+    fireEvent.click(within(list).getByRole('button', { name: 'Review A1' }))
+    const view = await screen.findByRole('region', { name: 'Stack review for A1' })
+
+    expect(within(view).getByText('Loading the stack review…')).toBeDefined()
+    expect(within(view).queryByRole('button', { name: 'Approve A1' })).toBeNull()
+    expect(reads).toEqual([ReviewUrl])
+    await act(async () => release())
+    expect(await within(view).findByRole('table', { name: 'Stack review' })).toBeDefined()
+    expect(within(view).queryByText('Loading the stack review…')).toBeNull()
+  })
+
+  test.each([
+    [409, 'This stack review could not be read.'],
+    [409, 'Fact 2 has a source that must not be an IP address.'],
+    [404, 'This plan is no longer there. Reload the page.'],
+  ])('a refusal (%i) shows the server\'s sentence as it is, with Back to plans, and nothing of the review (APU2)', async (status, sentence) => {
+    serve(() => [entry(a1())], { review: () => answer(status, { error: sentence }) })
+    const list = await showList()
+    fireEvent.click(within(list).getByRole('button', { name: 'Review A1' }))
+    const view = await screen.findByRole('region', { name: 'Stack review for A1' })
+
+    expect(await within(view).findByText(sentence)).toBeDefined()
+    expect(within(view).queryByRole('table')).toBeNull()
+    expect(within(view).queryByRole('button', { name: 'Approve A1' })).toBeNull()
+    fireEvent.click(button(view, 'Back to plans'))
+    expect(await screen.findByRole('list', { name: 'Plans' })).toBeDefined()
+  })
+})
+
+describe('the review (APU3–APU6)', () => {
+  test('the top names the approval, what it is for, and the standard the review was made against (APU3)', async () => {
+    serve(() => [entry(a1())])
+    const view = await openReview()
+
+    expect(within(view).getByRole('heading', { name: 'Plant care — stack review' })).toBeDefined()
+    expect(within(view).getByText('Simon approves the stack')).toBeDefined()
+    const made = within(view).getByText(/Made against/)
+    expect(made.textContent).toContain('~/.codex/AGENTS.md')
+    expect(made.textContent).toContain('11. Preferred technology stack')
+    expect(made.textContent).toContain('read 2026-12-14')
+  })
+
+  test('one row per layer, in the review\'s order, with its proposal, choice, ADR, reason, questions, alternatives and facts (APU4)', async () => {
+    serve(() => [entry(a1())])
+    const view = await openReview()
+    const table = within(view).getByRole('table', { name: 'Stack review' })
+
+    const labels = within(table).getAllByRole('rowheader').map((cell) => cell.textContent)
+    expect(labels).toEqual(stackReview.layers.map((layer) => layer.label))
+
+    const keep = rowOf(view, 'Language and runtime')
+    expect(within(keep).getByText('Keep')).toBeDefined()
+    expect(within(keep).getByText('An iPhone app with a small backend (Q-07, Q-13)')).toBeDefined()
+    expect(within(keep).getByText('Based on Q-07, Q-13')).toBeDefined()
+    expect(within(keep).getByText('Kotlin Multiplatform')).toBeDefined()
+    expect(within(keep).getByText('For: Familiar to many developers')).toBeDefined()
+    expect(within(keep).getByText('Against: Outside the standard; a second toolchain to maintain')).toBeDefined()
+    expect(within(keep).getByText('.NET 10 is supported until November 2028')).toBeDefined()
+    expect(within(keep).getByText('https://learn.microsoft.com/dotnet/core/releases-and-support')).toBeDefined()
+    expect(within(keep).getByText('checked 2026-12-14')).toBeDefined()
+
+    const change = rowOf(view, 'Frontend or mobile')
+    expect(within(change).getByText('Change')).toBeDefined()
+    expect(within(change).getByText('SwiftUI only')).toBeDefined()
+    expect(within(change).getByText('ADR: Plant care ships no web front end')).toBeDefined()
+    expect(within(rowOf(view, 'AI and agent frameworks')).getByText('Not applicable')).toBeDefined()
+
+    // Each fact sits in its own layer's row, and nowhere else.
+    const shown = stackReview.facts.filter((fact) => within(rowOf(view, labelOf(fact.layer))).queryByText(fact.fact) !== null)
+    expect(shown).toHaveLength(stackReview.facts.length)
+    expect(within(view).getAllByText(/^checked \d{4}-\d{2}-\d{2}$/)).toHaveLength(stackReview.facts.length)
+  })
+
+  test('each fact is shown in its own layer\'s row, whatever the order of the facts (APU4)', async () => {
+    const review: Review = structuredClone(stackReview)
+    const fact = (layer: string, text: string) => ({ ...stackReview.facts[0], layer, fact: text })
+    // Not in layer order; two in "backend"; none in "Language and runtime" or "AI and agent frameworks".
+    review.facts = [fact('testing', 'Fact T'), fact('backend', 'Fact B1'), fact('data-storage', 'Fact D'), fact('backend', 'Fact B2')]
+    serve(() => [entry(a1())], { review: () => answer(200, reviewOf(review)) })
+    const view = await openReview()
+
+    const factsIn = (label: string) => within(rowOf(view, label)).queryAllByText(/^Fact [A-Z]\d?$/).map((item) => item.textContent)
+    expect(factsIn('Backend')).toEqual(['Fact B1', 'Fact B2'])
+    expect(factsIn('Testing')).toEqual(['Fact T'])
+    expect(factsIn('Data and storage')).toEqual(['Fact D'])
+    expect(factsIn('Language and runtime')).toEqual([])
+    expect(factsIn('AI and agent frameworks')).toEqual([])
+  })
+
+  test('standard changes the review proposes are listed after the rows (APU4)', async () => {
+    const review: Review = structuredClone(stackReview)
+    ;(review.standardChanges as { layer: string; proposal: string }[]).push({ layer: 'data-storage', proposal: 'Allow Table Storage for small apps' })
+    serve(() => [entry(a1())], { review: () => answer(200, reviewOf(review)) })
+    const view = await openReview()
+
+    const changes = within(view).getByRole('list', { name: 'Changes to the standard' })
+    expect(within(changes).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Data and storage: Allow Table Storage for small apps'])
+    // After the rows: the table comes first in the document.
+    const table = within(view).getByRole('table', { name: 'Stack review' })
+    expect(table.compareDocumentPosition(changes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  test('every string of a hostile review is shown as text: no element is made from it and no source is a link (APU5)', async () => {
+    expect(JSON.stringify(hostileReview)).toContain('<script>alert(1)</script>') // Precondition: the sample is hostile.
+    expect(JSON.stringify(hostileReview)).toContain('<img src=x onerror=alert(1)>')
+    serve(() => [entry(a1())], { review: () => answer(200, reviewOf(hostileReview)) })
+    const view = await openReview()
+
+    expect(within(view).getByText((text) => text.includes('<script>alert(1)</script>'))).toBeDefined()
+    expect(within(view).getByText('For: <img src=x onerror=alert(1)>')).toBeDefined()
+    expect(view.querySelectorAll('script, img, a, iframe, object, embed')).toHaveLength(0)
+    expect([...view.querySelectorAll('*')].filter((element) => [...element.attributes].some((attribute) => attribute.name.startsWith('on')))).toHaveLength(0)
+  })
+
+  test('wide content scrolls inside the review, and only the tab\'s own colours are used (APU6)', async () => {
+    serve(() => [entry(a1())])
+    const view = await openReview()
+    const table = within(view).getByRole('table', { name: 'Stack review' })
+
+    const box = table.closest('.overflow-x-auto')
+    expect(box).not.toBeNull()
+    expect(view.contains(box)).toBe(true)
+    const palette = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose'
+    const prefixes = 'bg|text|border(?:-[xytrbl])?|ring|ring-offset|fill|stroke|outline|divide|decoration|caret|accent|from|via|to|shadow|placeholder'
+    const fixed = new RegExp('^(?:[a-z0-9-]+:)*(?:' + prefixes + ')-(?:(?:' + palette + ')-\\d+|white|black|\\[(?:#|rgb|hsl|oklch|oklab|lab|color:)[^\\]]*\\])(?:/\\d+)?$')
+    // Precondition: the check catches what it is for, and lets the tab's own tokens through.
+    for (const wrong of ['text-emerald-700', 'bg-amber-100/50', 'bg-[#fff]', 'text-[#333]', 'dark:ring-rose-500', 'bg-white', 'border-t-slate-200']) expect(fixed.test(wrong)).toBe(true)
+    for (const own of ['bg-surface', 'text-attn', 'bg-attn-tint', 'border-line', 'text-muted', 'bg-ok/40', 'text-[13px]', 'border', 'text-xs']) expect(fixed.test(own)).toBe(false)
+
+    const used = [...view.querySelectorAll('*')].flatMap((element) => (element.getAttribute('class') ?? '').split(/\s+/))
+    expect(used.filter((name) => fixed.test(name))).toEqual([])
+    expect([...view.querySelectorAll('[style]')].filter((element) => /color|background/.test(element.getAttribute('style') ?? ''))).toHaveLength(0)
+  })
+})
+
+describe('deciding (APU7–APU10)', () => {
+  test('Approve A1 asks first, then sends one approval for the revision Simon was shown (APU7, APU13)', async () => {
+    const { posted } = serve(() => [entry(a1())])
+    const view = await openReview()
+
+    fireEvent.click(button(view, 'Approve A1'))
+    const ask = dialog('Approve the stack review?')
+    expect(within(ask).getByText('The planner then goes on with the next step.')).toBeDefined()
+    expect(button(ask, 'Cancel')).toBeDefined()
+    expect(posted).toEqual([]) // Nothing before Simon confirms (APU13).
+
+    fireEvent.click(button(ask, 'Approve'))
+    await waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0]).toEqual({ url: RepliesUrl, body: { revision: 31, replies: [{ kind: 'approve', target: 'A1', text: null }] } })
+  })
+
+  test('Cancel closes the question and sends nothing (APU7, APU13)', async () => {
+    const { posted } = serve(() => [entry(a1())])
+    const view = await openReview()
+    fireEvent.click(button(view, 'Approve A1'))
+    fireEvent.click(button(dialog('Approve the stack review?'), 'Cancel'))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(posted).toEqual([])
+  })
+
+  test('a new revision still waiting for A1: the dialog closes, nothing is sent, the review is read again and says so; the next send carries the new revision (APU19, APU13)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let current = a1()
+    let review: Review = stackReview
+    const { posted, reads } = serve(() => [entry(current)], { review: () => answer(200, reviewOf(review)) })
+    const view = await openReview()
+    fireEvent.click(button(view, 'Approve A1'))
+    expect(dialog('Approve the stack review?')).toBeDefined()
+    expect(reads).toEqual([ReviewUrl]) // Precondition: read once so far.
+
+    current = a1()
+    current.revision = 32
+    review = structuredClone(stackReview)
+    review.layers[0] = { ...review.layers[0], reason: 'Updated after the comment' }
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(posted).toEqual([])
+    expect(reads).toEqual([ReviewUrl, ReviewUrl])
+    expect(await within(view).findByText('The planner updated the plan. This is the review as it is now.')).toBeDefined()
+    expect(await within(rowOf(view, 'Language and runtime')).findByText('Updated after the comment')).toBeDefined()
+
+    fireEvent.click(button(view, 'Approve A1'))
+    fireEvent.click(button(dialog('Approve the stack review?'), 'Approve'))
+    await waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0].body.revision).toBe(32)
+  })
+
+  test('a new revision keeps the comment typed in its box (APU19)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let current = a1()
+    const { posted } = serve(() => [entry(current)])
+    const view = await openReview()
+    requestChanges(view, 'Use Cosmos DB')
+
+    current = a1()
+    current.revision = 32
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+
+    expect(await within(view).findByText('The planner updated the plan. This is the review as it is now.')).toBeDefined()
+    expect((within(view).getByRole('textbox', { name: 'What should change?' }) as HTMLTextAreaElement).value).toBe('Use Cosmos DB')
+    fireEvent.click(button(view, 'Send'))
+    fireEvent.click(button(dialog('Request changes to the stack review?'), 'Send request'))
+    await waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0].body).toEqual({ revision: 32, replies: [{ kind: 'requestChanges', target: 'A1', text: 'Use Cosmos DB' }] })
+  })
+
+  test('another approval with a stack review is read, shown and decided under its own names (APU1, APU2, APU7)', async () => {
+    const plan = a1()
+    const loose = plan as unknown as { outputs: { id: string; kind: string }[]; waitingFor: { approval: string; outputs: string[] } }
+    loose.outputs[0] = { ...loose.outputs[0], id: 'tech-review' }
+    loose.waitingFor = { ...loose.waitingFor, approval: 'A3', outputs: ['tech-review'] }
+    const posted: { url: string; body: unknown }[] = []
+    const reads: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+      if (url === '/api/plans') return answer(200, { plans: [entry(plan)], starting: [] })
+      if ((init.method ?? 'GET') === 'GET') {
+        reads.push(url)
+        return url === '/api/plans/plant-care/outputs/tech-review' ? answer(200, { ...reviewOf(), output: { ...reviewOf().output, id: 'tech-review' } }) : answer(404, { error: 'This output is no longer there. Reload the page.' })
+      }
+      posted.push({ url, body: JSON.parse(String(init.body)) })
+      return answer(201, { sent: 1, notice: 'sent' })
+    }))
+    const list = await showList()
+    fireEvent.click(within(list).getByRole('button', { name: 'Review A3' }))
+    const view = await screen.findByRole('region', { name: 'Stack review for A3' })
+    await within(view).findByRole('table', { name: 'Stack review' })
+
+    expect(reads).toEqual(['/api/plans/plant-care/outputs/tech-review'])
+    fireEvent.click(button(view, 'Approve A3'))
+    fireEvent.click(button(dialog('Approve the stack review?'), 'Approve'))
+    await waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0]).toEqual({ url: RepliesUrl, body: { revision: 31, replies: [{ kind: 'approve', target: 'A3', text: null }] } })
+  })
+
+  test('Request changes needs a comment of at most 4,000 characters, counted as the server counts them (APU8, APU14)', async () => {
+    const { posted } = serve(() => [entry(a1())])
+    const view = await openReview()
+    fireEvent.click(button(view, 'Request changes'))
+    const box = within(view).getByRole('textbox', { name: 'What should change?' })
+
+    expect(within(view).getByText('0 / 4,000')).toBeDefined()
+    expect(button(view, 'Send').disabled).toBe(true)
+    fireEvent.change(box, { target: { value: '   ' } })
+    expect(button(view, 'Send').disabled).toBe(true)
+    // The server counts UTF-16 units: 3,999 letters and a seedling are 4,001, too many.
+    fireEvent.change(box, { target: { value: `${'a'.repeat(3999)}🌱` } })
+    expect(within(view).getByText('4,001 / 4,000')).toBeDefined()
+    expect(button(view, 'Send').disabled).toBe(true)
+    fireEvent.change(box, { target: { value: 'a'.repeat(4000) } })
+    expect(within(view).getByText('4,000 / 4,000')).toBeDefined()
+    expect(button(view, 'Send').disabled).toBe(false)
+    expect(posted).toEqual([])
+  })
+
+  test('Send asks first, then sends one request for changes with the comment exactly as typed (APU8, APU13, APU14)', async () => {
+    const { posted } = serve(() => [entry(a1())])
+    const view = await openReview()
+    const comment = 'Use Cosmos DB "serverless" instead.\nWhy: <b>queries</b> 🌱'
+    requestChanges(view, comment)
+
+    fireEvent.click(button(view, 'Send'))
+    const ask = dialog('Request changes to the stack review?')
+    expect(posted).toEqual([])
+    fireEvent.click(button(ask, 'Send request'))
+
+    await waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0]).toEqual({ url: RepliesUrl, body: { revision: 31, replies: [{ kind: 'requestChanges', target: 'A1', text: comment }] } })
+  })
+
+  test('while sending nothing can be pressed or dismissed; afterwards the view says what happened and the row says it was sent (APU9)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let release: () => void = () => {}
+    let sent: string[] = []
+    serve(() => [entry(a1(), sent)], { reply: () => new Promise((done) => { release = () => done(answer(201, { sent: 1, notice: 'sent' })) }) })
+    const view = await openReview()
+    fireEvent.click(button(view, 'Approve A1'))
+    const ask = dialog('Approve the stack review?')
+    fireEvent.click(button(ask, 'Approve'))
+
+    const inDialog = within(ask).getAllByRole('button') as HTMLButtonElement[]
+    expect(inDialog).toHaveLength(2) // Precondition: Cancel and the confirming button.
+    expect(inDialog.every((pressable) => pressable.disabled)).toBe(true)
+    expect(button(view, 'Approve A1').disabled).toBe(true)
+    expect(button(view, 'Request changes').disabled).toBe(true)
+    fireEvent.keyDown(document.body, { key: 'Escape', code: 'Escape' })
+    expect(dialog('Approve the stack review?')).toBeDefined()
+
+    sent = ['A1']
+    await act(async () => release())
+    expect(await within(view).findByText('Sent. The planner is reading your decision.')).toBeDefined()
+    fireEvent.click(button(view, 'Back to plans'))
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+    const list = await screen.findByRole('list', { name: 'Plans' })
+    await waitFor(() => expect(within(list).getByText('Sent, waiting for the planner')).toBeDefined())
+    expect(within(list).queryByRole('button', { name: 'Review A1' })).toBeNull()
+  })
+
+  test.each([
+    ['waiting', { sent: 1, notice: 'waiting' }, 201, 'Saved. The planner is told once it finishes what it is doing.'],
+    ['plannerEnded', { sent: 1, notice: 'plannerEnded', message: 'Saved. Its planner has ended: start it again to read them.' }, 202, 'Saved. Its planner has ended: start it again to read them.'],
+  ])('a send the planner reads later (%s) says so (APU9)', async (_, body, status, text) => {
+    serve(() => [entry(a1())], { reply: () => answer(status, body) })
+    const view = await openReview()
+    fireEvent.click(button(view, 'Approve A1'))
+    fireEvent.click(button(dialog('Approve the stack review?'), 'Approve'))
+
+    expect(await within(view).findByText(text)).toBeDefined()
+  })
+
+  test('after Simon\'s own send, the next read listing it as sent leaves his confirmation in place (APU9, APU12)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let sent: string[] = []
+    serve(() => [entry(a1(), sent)])
+    const view = await openReview()
+    fireEvent.click(button(view, 'Approve A1'))
+    fireEvent.click(button(dialog('Approve the stack review?'), 'Approve'))
+    expect(await within(view).findByText('Sent. The planner is reading your decision.')).toBeDefined()
+
+    sent = ['A1']
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+
+    expect(within(view).getByText('Sent. The planner is reading your decision.')).toBeDefined()
+    expect(within(view).queryByText('A decision on A1 is already sent.')).toBeNull()
+    expect(within(view).queryByText('This plan no longer waits for A1.')).toBeNull()
+  })
+
+  test('a refusal is shown next to the buttons as the server words it, and the comment is kept (APU10, APU18)', async () => {
+    const refusal = 'A1 is already sent: the planner has not read it yet.'
+    serve(() => [entry(a1())], { reply: () => answer(409, { error: refusal }) })
+    const view = await openReview()
+    requestChanges(view, 'Use Cosmos DB')
+    fireEvent.click(button(view, 'Send'))
+    fireEvent.click(button(dialog('Request changes to the stack review?'), 'Send request'))
+
+    const alert = await within(view).findByRole('alert')
+    expect(alert.textContent).toBe(refusal)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect((within(view).getByRole('textbox', { name: 'What should change?' }) as HTMLTextAreaElement).value).toBe('Use Cosmos DB')
+    expect(button(view, 'Approve A1').disabled).toBe(false)
+  })
+})
+
+describe('dialogs, keys and changes underneath (APU11, APU12)', () => {
+  test('opening the review moves focus to its heading (APU11)', async () => {
+    serve(() => [entry(a1())])
+    const view = await openReview()
+
+    await waitFor(() => expect(document.activeElement).toBe(within(view).getByRole('heading', { name: 'Plant care — stack review' })))
+  })
+
+  test('in a dialog focus starts on its confirming button, Tab stays inside, Escape cancels and focus returns (APU11)', async () => {
+    serve(() => [entry(a1())])
+    const view = await openReview()
+    const opener = button(view, 'Approve A1')
+    opener.focus()
+    fireEvent.click(opener)
+    const ask = dialog('Approve the stack review?')
+    const approve = button(ask, 'Approve')
+    const cancel = button(ask, 'Cancel')
+
+    expect(document.activeElement).toBe(approve)
+    // jsdom moves no focus on its own: each landing below is the dialog's doing.
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab', code: 'Tab' })
+    expect(document.activeElement).toBe(cancel)
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab', code: 'Tab' })
+    expect(document.activeElement).toBe(approve)
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab', code: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(cancel)
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab', code: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(approve)
+    // From outside the dialog, Tab comes back into it.
+    approve.blur()
+    fireEvent.keyDown(document.body, { key: 'Tab', code: 'Tab' })
+    expect(ask.contains(document.activeElement)).toBe(true)
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape', code: 'Escape' })
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(opener)
+  })
+
+  test('while a dialog is open nothing behind it can be reached (APU11)', async () => {
+    serve(() => [entry(a1())])
+    const view = await openReview()
+    expect(view.closest('[inert]')).toBeNull() // Precondition: reachable before.
+    fireEvent.click(button(view, 'Approve A1'))
+    const ask = dialog('Approve the stack review?')
+
+    expect(view.closest('[inert]')).not.toBeNull()
+    expect(ask.closest('[inert]')).toBeNull()
+    // The Sessions and Plan tabs, and their shortcut (Ctrl+1 on macOS, Ctrl+Shift+1 on Linux), are behind it too.
+    const tabs = screen.getByRole('tablist', { hidden: true })
+    expect(tabs.closest('[inert]')).not.toBeNull()
+    fireEvent.keyDown(window, { key: '1', code: 'Digit1', ctrlKey: true })
+    fireEvent.keyDown(window, { key: '!', code: 'Digit1', ctrlKey: true, shiftKey: true })
+    expect(screen.getByRole('tab', { name: /^Plan/, hidden: true }).getAttribute('aria-selected')).toBe('true')
+    expect(dialog('Approve the stack review?')).toBeDefined()
+    fireEvent.keyDown(document.body, { key: 'Escape', code: 'Escape' })
+    expect(view.closest('[inert]')).toBeNull()
+    expect(tabs.closest('[inert]')).toBeNull()
+  })
+
+  test('the Request changes dialog closes the same way, and focus returns to Send (APU11)', async () => {
+    serve(() => [entry(a1())])
+    const view = await openReview()
+    requestChanges(view, 'Use Cosmos DB')
+    fireEvent.click(button(view, 'Send'))
+    const ask = dialog('Request changes to the stack review?')
+
+    expect(document.activeElement).toBe(button(ask, 'Send request'))
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape', code: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(button(view, 'Send'))
+  })
+
+  const movedOn = (plan: PlanState) => { plan.waitingFor = null }
+  const otherApproval = (plan: PlanState) => { plan.waitingFor = { kind: 'approval', step: 'S6', approval: 'A2', outputs: [] } as unknown as PlanState['waitingFor'] }
+  test.each([
+    ['the planner moved on, with the Approve dialog open', movedOn, 'dialog'],
+    ['it waits for another approval, with the Approve dialog open', otherApproval, 'dialog'],
+    ['the planner moved on, with only the review open', movedOn, 'none'],
+    ['the planner moved on, with a comment typed', movedOn, 'comment'],
+  ] as const)('when %s, nothing is sent, the buttons go, and the view says so (APU12)', async (_, change, open) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let current = a1()
+    const { posted } = serve(() => [entry(current)])
+    const view = await openReview()
+    if (open === 'dialog') fireEvent.click(button(view, 'Approve A1'))
+    if (open === 'comment') requestChanges(view, 'Use Cosmos DB')
+
+    current = a1()
+    current.revision = 32
+    change(current)
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+
+    await waitFor(() => expect(within(view).getByText('This plan no longer waits for A1.')).toBeDefined())
+    expect(screen.queryByRole('dialog')).toBeNull()
+    for (const name of ['Approve A1', 'Request changes', 'Send']) expect(within(view).queryByRole('button', { name })).toBeNull()
+    expect(within(view).queryByRole('textbox')).toBeNull()
+    expect(button(view, 'Back to plans')).toBeDefined()
+    if (open === 'comment') {
+      const kept = within(view).getByRole('figure', { name: 'Comment not sent' })
+      expect(within(kept).getByText('Not sent')).toBeDefined()
+      expect(within(kept).getByText('Use Cosmos DB')).toBeDefined()
+    } else {
+      expect(within(view).queryByRole('figure', { name: 'Comment not sent' })).toBeNull()
+    }
+    expect(posted).toEqual([])
+  })
+
+  test('a read that changes nothing leaves the view as it is: dialog open, comment kept, nothing read again (APU12)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { posted, reads } = serve(() => [entry(a1())])
+    const view = await openReview()
+    requestChanges(view, 'Use Cosmos DB')
+    fireEvent.click(button(view, 'Send'))
+    expect(dialog('Request changes to the stack review?')).toBeDefined()
+
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+
+    expect(dialog('Request changes to the stack review?')).toBeDefined()
+    expect(document.activeElement).toBe(button(dialog('Request changes to the stack review?'), 'Send request'))
+    expect((within(view).getByRole('textbox', { name: 'What should change?', hidden: true }) as HTMLTextAreaElement).value).toBe('Use Cosmos DB')
+    expect(reads).toEqual([ReviewUrl])
+    expect(within(view).queryByText(/The planner updated the plan|no longer|already sent/)).toBeNull()
+    expect(posted).toEqual([])
+  })
+
+  test.each([
+    ['leaves the list', () => [] as PlanEntry[], 'This plan is no longer there.'],
+    ['cannot be read', () => [{ ...entry(a1()), unreadable: true }], 'This plan cannot be read right now.'],
+  ])('when the plan %s while a comment is typed: nothing is sent, the buttons go, the comment stays as not sent (APU12)', async (_, after, sentence) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let plans: () => PlanEntry[] = () => [entry(a1())]
+    const { posted } = serve(() => plans())
+    const view = await openReview()
+    requestChanges(view, 'Use Cosmos DB')
+
+    plans = after
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+
+    const shown = await screen.findByRole('region', { name: 'Stack review for A1' })
+    await waitFor(() => expect(within(shown).getByText(sentence)).toBeDefined())
+    for (const name of ['Approve A1', 'Request changes', 'Send']) expect(within(shown).queryByRole('button', { name })).toBeNull()
+    expect(within(within(shown).getByRole('figure', { name: 'Comment not sent' })).getByText('Use Cosmos DB')).toBeDefined()
+    expect(button(shown, 'Back to plans')).toBeDefined()
+    expect(posted).toEqual([])
+  })
+
+  test('a read during Simon\'s own send that lists it as sent is not "from elsewhere": the dialog stays until the answer (APU9, APU12)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let release: () => void = () => {}
+    let sent: string[] = []
+    serve(() => [entry(a1(), sent)], { reply: () => new Promise((done) => { release = () => done(answer(201, { sent: 1, notice: 'sent' })) }) })
+    const view = await openReview()
+    fireEvent.click(button(view, 'Approve A1'))
+    fireEvent.click(button(dialog('Approve the stack review?'), 'Approve'))
+
+    sent = ['A1'] // The server saved the reply before it answered.
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+    expect(dialog('Approve the stack review?')).toBeDefined()
+    expect(within(view).queryByText('A decision on A1 is already sent.')).toBeNull()
+
+    await act(async () => release())
+    expect(await within(view).findByText('Sent. The planner is reading your decision.')).toBeDefined()
+    expect(within(view).queryByText('A decision on A1 is already sent.')).toBeNull()
+  })
+
+  test('after Simon\'s own send, the planner moving on keeps his confirmation (APU9, APU12)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let current = a1()
+    serve(() => [entry(current)])
+    const view = await openReview()
+    fireEvent.click(button(view, 'Approve A1'))
+    fireEvent.click(button(dialog('Approve the stack review?'), 'Approve'))
+    expect(await within(view).findByText('Sent. The planner is reading your decision.')).toBeDefined()
+
+    current = a1()
+    current.revision = 32
+    current.waitingFor = null
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+
+    expect(within(view).getByText('Sent. The planner is reading your decision.')).toBeDefined()
+    expect(within(view).queryByText('This plan no longer waits for A1.')).toBeNull()
+    expect(within(view).queryByText(/The planner updated the plan/)).toBeNull()
+  })
+
+  test('a decision sent from elsewhere while a dialog is open: it closes, nothing is sent, and the view says so (APU12)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let sent: string[] = []
+    const { posted } = serve(() => [entry(a1(), sent)])
+    const view = await openReview()
+    fireEvent.click(button(view, 'Approve A1'))
+    expect(dialog('Approve the stack review?')).toBeDefined()
+
+    sent = ['A1'] // Another tab sent it; the plan still waits for A1 until the planner reads it.
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(within(view).getByText('A decision on A1 is already sent.')).toBeDefined()
+    expect(within(view).queryByRole('button', { name: 'Approve A1' })).toBeNull()
+    expect(button(view, 'Back to plans')).toBeDefined()
+    expect(posted).toEqual([])
+  })
+})
+
+describe('boundaries (APU15–APU18)', () => {
+  test('a review at the largest size the schema allows is shown whole: 9 rows, 100 facts, 20 standard changes (APU15)', async () => {
+    const review: Review = structuredClone(stackReview)
+    review.facts = Array.from({ length: 100 }, (_, n) => ({ ...stackReview.facts[0], layer: stackReview.layers[n % 9].id, fact: `Fact number ${n + 1}` }))
+    ;(review as { standardChanges: unknown[] }).standardChanges = Array.from({ length: 20 }, (_, n) => ({ layer: stackReview.layers[n % 9].id, proposal: `Change number ${n + 1}` }))
+    serve(() => [entry(a1())], { review: () => answer(200, reviewOf(review)) })
+    const view = await openReview()
+
+    expect(within(view).getAllByRole('rowheader')).toHaveLength(9)
+    expect(within(view).getAllByText(/^Fact number \d+$/)).toHaveLength(100)
+    expect(within(within(view).getByRole('list', { name: 'Changes to the standard' })).getAllByRole('listitem')).toHaveLength(20)
+  })
+
+  test('there are no keyboard shortcuts: keys on the page send nothing and open nothing; every action is a button (APU16)', async () => {
+    const { posted } = serve(() => [entry(a1())])
+    const view = await openReview()
+    const heading = within(view).getByRole('heading', { name: 'Plant care — stack review' })
+    await waitFor(() => expect(document.activeElement).toBe(heading)) // Precondition: focus is inside the review.
+
+    const keys = [['a', 'KeyA'], ['A', 'KeyA'], ['r', 'KeyR'], ['Enter', 'Enter'], [' ', 'Space'], ['Enter', 'NumpadEnter']]
+    const modifiers = [{}, { metaKey: true }, { ctrlKey: true }, { altKey: true }, { shiftKey: true }, { metaKey: true, shiftKey: true }, { ctrlKey: true, shiftKey: true }]
+    for (const target of [heading, view, document.body, document]) {
+      for (const [key, code] of keys) for (const extra of modifiers) fireEvent.keyDown(target, { key, code, ...extra })
+    }
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(within(view).queryByRole('textbox')).toBeNull()
+    expect(posted).toEqual([])
+    for (const name of ['Approve A1', 'Request changes', 'Back to plans']) expect(button(view, name).tagName).toBe('BUTTON')
+  })
+
+  test('a failed send leaves the view as it was, the comment kept, so Simon can try again (APU17)', async () => {
+    let fail = true
+    const { posted } = serve(() => [entry(a1())], {
+      reply: () => (fail ? Promise.reject(new TypeError('offline')) : answer(201, { sent: 1, notice: 'sent' })),
+    })
+    const view = await openReview()
+    requestChanges(view, 'Use Cosmos DB')
+    fireEvent.click(button(view, 'Send'))
+    fireEvent.click(button(dialog('Request changes to the stack review?'), 'Send request'))
+
+    const alert = await within(view).findByRole('alert')
+    expect(alert.textContent).toMatch(/^Could not reach Switchboard\./)
+    expect(alert.textContent).not.toMatch(/answers/)
+    expect((within(view).getByRole('textbox', { name: 'What should change?' }) as HTMLTextAreaElement).value).toBe('Use Cosmos DB')
+    expect(within(view).getByRole('table', { name: 'Stack review' })).toBeDefined()
+
+    fail = false
+    fireEvent.click(button(view, 'Send'))
+    fireEvent.click(button(dialog('Request changes to the stack review?'), 'Send request'))
+    expect(await within(view).findByText('Sent. The planner is reading your decision.')).toBeDefined()
+    expect(posted).toHaveLength(2)
+  })
+
+  test('a double click on the confirming button sends once (APU18)', async () => {
+    let release: () => void = () => {}
+    const { posted } = serve(() => [entry(a1())], { reply: () => new Promise((done) => { release = () => done(answer(201, { sent: 1, notice: 'sent' })) }) })
+    const view = await openReview()
+    fireEvent.click(button(view, 'Approve A1'))
+    const confirm = button(dialog('Approve the stack review?'), 'Approve')
+
+    fireEvent.click(confirm)
+    fireEvent.click(confirm)
+    await act(async () => release())
+
+    expect(await within(view).findByText('Sent. The planner is reading your decision.')).toBeDefined()
+    expect(posted).toHaveLength(1)
+  })
+})
+
+function labelOf(layer: string): string {
+  return stackReview.layers.find((item) => item.id === layer)!.label
+}
