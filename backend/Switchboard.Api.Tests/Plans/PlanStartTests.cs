@@ -434,6 +434,75 @@ public sealed class PlanStartTests : IDisposable
         Assert.Empty(terminals.Starts);
     }
 
+
+    [Fact]
+    public async Task Starting_writes_a_private_planner_record_outside_the_plan_folder() // PF1, PF2
+    {
+        var records = Path.Combine(factory.StateDirectory, "planners");
+        Directory.CreateDirectory(records);
+        File.SetUnixFileMode(records, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.OtherRead);
+        var before = DateTimeOffset.UtcNow;
+        using var response = await StartAsync(Existing(Folder("Voxa")));
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var file = Path.Combine(records, "voxa.json");
+        Assert.True(File.Exists(file));
+        var record = JsonNode.Parse(File.ReadAllText(file))!;
+        Assert.Equal(1, (int)record["schemaVersion"]!);
+        Assert.Equal(Assert.Single(terminals.Starts).Id, (string)record["terminal"]!);
+        Assert.Equal("start", (string)record["source"]!);
+        Assert.InRange(DateTimeOffset.Parse((string)record["connectedAt"]!, System.Globalization.CultureInfo.InvariantCulture), before.AddMilliseconds(-1), DateTimeOffset.UtcNow);
+        Assert.EndsWith("Z", (string)record["connectedAt"]!, StringComparison.Ordinal);
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(file));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(records));
+        Assert.Equal([file], Directory.GetFiles(records));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Starting_refuses_a_blocked_records_folder_before_launching(bool linked) // PF2
+    {
+        var records = Path.Combine(factory.StateDirectory, "planners");
+        var outside = Folder("outside");
+        if (linked) Directory.CreateSymbolicLink(records, outside);
+        else File.WriteAllText(records, "blocked");
+        using var response = await StartAsync(Existing(Folder("Voxa")));
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Empty(terminals.Starts);
+        Assert.Empty(Directory.GetFileSystemEntries(outside));
+        Assert.False(Directory.Exists(Path.Combine(Plans, "voxa")));
+    }
+
+    [Fact]
+    public async Task A_failed_launch_removes_its_new_record() // PF2
+    {
+        terminals.AfterStart = _ => new InvalidOperationException("failed launch");
+        using var response = await StartAsync(Existing(Folder("Voxa")));
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        var records = Path.Combine(factory.StateDirectory, "planners");
+        Assert.False(Directory.Exists(records) && Directory.EnumerateFileSystemEntries(records).Any());
+        Assert.False(Directory.Exists(Path.Combine(Plans, "voxa")));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Starting_skips_ids_with_existing_records(bool archived, bool dangling) // PF3
+    {
+        var directory = archived ? Path.Combine(factory.StateDirectory, "archive", "planners") : Path.Combine(factory.StateDirectory, "planners");
+        Directory.CreateDirectory(directory);
+        var file = Path.Combine(directory, "voxa.json");
+        if (dangling) File.CreateSymbolicLink(file, Path.Combine(factory.StateDirectory, "missing"));
+        else File.WriteAllText(file, "kept");
+        using var response = await StartAsync(Existing(Folder("Voxa")));
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal("voxa-2", (string)JsonNode.Parse(await response.Content.ReadAsStringAsync())!["id"]!);
+        if (dangling) Assert.NotNull(new FileInfo(file).LinkTarget);
+        else Assert.Equal("kept", File.ReadAllText(file));
+    }
+
     private static object Existing(string folder) =>
         new { idea = HostileIdea, repository = new { path = folder, name = (string?)null, isNew = false }, agent = "claudeCode" };
 
