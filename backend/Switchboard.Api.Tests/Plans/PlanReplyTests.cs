@@ -81,7 +81,7 @@ public sealed class PlanReplyTests : IDisposable
         { "an old revision", """{"revision":6,"replies":[{"kind":"answer","target":"Q-07","text":"x"}]}""", HttpStatusCode.Conflict, "the plan has moved on: reload it" },
         { "one answered question beside a good one", """{"revision":7,"replies":[{"kind":"answer","target":"Q-07","text":"x"},{"kind":"answer","target":"Q-01","text":"x"}]}""", HttpStatusCode.Conflict, "Q-01 is already answered" },
         { "a question twice", """{"revision":7,"replies":[{"kind":"answer","target":"Q-07","text":"x"},{"kind":"later","target":"Q-07","text":null}]}""", HttpStatusCode.BadRequest, "Q-07 is in this send twice." },
-        { "an approval", """{"revision":7,"replies":[{"kind":"approve","target":"A1","text":null}]}""", HttpStatusCode.BadRequest, "Approve it in the planner's terminal." },
+        { "an approval while the plan waits for answers (APB7)", """{"revision":7,"replies":[{"kind":"approve","target":"A1","text":null}]}""", HttpStatusCode.Conflict, "the plan is not waiting for A1" },
         { "a target that is a path", """{"revision":7,"replies":[{"kind":"answer","target":"../Q-07","text":"x"}]}""", HttpStatusCode.BadRequest, "Switchboard could not read the request. Reload the page and try again." },
         { "an empty answer", """{"revision":7,"replies":[{"kind":"answer","target":"Q-07","text":"   "}]}""", HttpStatusCode.BadRequest, "Type an answer to Q-07 first." },
         { "not applicable without a reason", """{"revision":7,"replies":[{"kind":"notApplicable","target":"Q-07","text":null}]}""", HttpStatusCode.BadRequest, "Say why Q-07 does not apply." },

@@ -135,11 +135,13 @@ const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 /** Why a fact's source is not a plain https link to the host it shows, or null. Parsed, never only pattern-matched. */
 function sourceProblemOf(source) {
   if (HIDDEN.test(source)) return 'holds a hidden or control character';
+  const shown = /^https:\/\/([^/?#:]*)/i.exec(source)?.[1].toLowerCase() ?? '';
+  // A host whose last label is all digits is an IP address to a URL parser (WHATWG, IPv4): never a source (APB5).
+  if (/(^|\.)[0-9]+$/.test(shown)) return 'must not be an IP address';
   let url;
   try { url = new URL(source); } catch { return 'is not a URL'; }
   if (url.protocol !== 'https:') return 'must be https';
   if (url.username || url.password) return 'must not hold a user name or password';
-  const shown = /^https:\/\/([^/?#:]*)/i.exec(source)?.[1].toLowerCase() ?? '';
   if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(url.hostname) || url.hostname !== shown) return 'must open the host it shows';
   return null;
 }

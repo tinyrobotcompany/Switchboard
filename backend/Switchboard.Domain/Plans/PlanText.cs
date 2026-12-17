@@ -14,12 +14,18 @@ public static class PlanText
 {
     /// <summary>Properties whose values plan-state.schema.json limits to an identifier pattern, wherever they appear.</summary>
     private static readonly HashSet<string> Identifiers = ["id", "step", "approval", "target", "file", "terminal"];
-    public static JsonElement Masked(JsonElement plan)
+    public static JsonElement Masked(JsonElement plan) => Masked(plan, kept: new HashSet<string>());
+
+    /// <summary>
+    /// Masks every string except the values of the named properties (and the items of a list so named), which the
+    /// caller's schema fixes to a pattern or a list, so the mask can never change them (APB4).
+    /// </summary>
+    public static JsonElement Masked(JsonElement value, IReadOnlySet<string> kept)
     {
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer))
         {
-            Write(writer, plan);
+            Write(writer, value, kept, keep: false);
         }
 
         using var document = JsonDocument.Parse(buffer.WrittenMemory);
@@ -37,7 +43,7 @@ public static class PlanText
         _ => false,
     };
 
-    private static void Write(Utf8JsonWriter writer, JsonElement value)
+    private static void Write(Utf8JsonWriter writer, JsonElement value, IReadOnlySet<string> kept, bool keep)
     {
         switch (value.ValueKind)
         {
@@ -46,7 +52,7 @@ public static class PlanText
                 foreach (var property in value.EnumerateObject())
                 {
                     writer.WritePropertyName(property.Name);
-                    Write(writer, property.Value);
+                    Write(writer, property.Value, kept, kept.Contains(property.Name));
                 }
 
                 writer.WriteEndObject();
@@ -55,13 +61,13 @@ public static class PlanText
                 writer.WriteStartArray();
                 foreach (var item in value.EnumerateArray())
                 {
-                    Write(writer, item);
+                    Write(writer, item, kept, keep);
                 }
 
                 writer.WriteEndArray();
                 break;
             case JsonValueKind.String:
-                writer.WriteStringValue(SecretMask.Hide(value.GetString()));
+                writer.WriteStringValue(keep ? value.GetString() : SecretMask.Hide(value.GetString()));
                 break;
             default:
                 value.WriteTo(writer);

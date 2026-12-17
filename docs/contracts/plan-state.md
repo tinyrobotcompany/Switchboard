@@ -61,10 +61,20 @@ ADR-0004 rule 4 requires only of state-changing requests; no CORS headers are se
 |---|---|
 | `GET /api/plans` | `{ "plans": [ entry ] }` |
 | `GET /api/plans/{id}` | one `entry`, or `404` for an invalid or unknown id |
+| `GET /api/plans/{id}/outputs/{output}` | `{ "output": { id, title, kind, parts }, "review" }` for an output of kind `stackReview` |
 
 An `entry` is `{ "plan": <plan.json, masked>, "workflow": { name, version, steps: [{id, name}], approvals: [{id, step,
 what}] } | null, "unreadable"?: true }`; `workflow` is `null` when the copy cannot be read. Changes reach the event
 stream as `plan` and `planRemoved` events (session-model.md).
+
+**A stack review (APB1 to APB6).** `GET /api/plans/{id}/outputs/{output}` serves the output named in the checked
+`plan.json`, read from that plan's folder by its own `file` name, never by anything in the request: opened once
+without following a link, a plain file of at most 1 MiB. It is checked with `stack-review.schema.json` and then by the
+stack review rules (shared cases in `test/fixtures/plan/stack-review-cases.json`), and every string is masked as in
+plan reads. An unknown plan or output is `404`; an output of another kind is `404` ("Only stack reviews are shown
+here for now."); a review that is a link, a folder, over 1 MiB, or refused by its schema or rules is `409` with the
+first problem, never shown in part. A missing review makes the plan break its own rules, so it is `404` like any
+refused plan.
 
 ## Starting a plan (#170, #197)
 
@@ -142,8 +152,11 @@ with `followUpsDone`, so only one of the two is given for a revision. The planne
 (`moreFollowUps` in `history`), ends the wait, so S4 is `working` again, and asks the question.
 
 **Sending from the Plan tab (#171).** `POST /api/plans/{id}/replies` takes
-`{ "revision", "replies": [{ "kind", "target", "text" }] }`: at most 64 replies, answers, "later", "not applicable",
-"follow-ups done" and "more follow-ups" (approvals stay in the terminal, ADR-0005). Every reply is checked against
+`{ "revision", "replies": [{ "kind", "target", "text", "part"? }] }`: at most 64 replies, answers, "later", "not
+applicable", "follow-ups done", "more follow-ups", and for the approval the plan waits for, "approve", "request
+changes" and comments. Approvals are given only in the Plan tab (Simon, 2026-12-17). A send holds at most one decision
+(`approve` or `requestChanges`) and any number of comments, all for that approval, never mixed with answers; only a
+comment carries a `part`. Every reply is checked against
 `plan.json` as read in the same request before any file is written, with the same rules and sentences as
 `replyProblems` (shared cases in `test/fixtures/plan/reply-cases.json`), so a send is written whole or not at all.
 Texts are at most 4,000 characters, without control characters other than line breaks and tabs. A refusal is
@@ -160,8 +173,9 @@ where Enter would pick an answer. A planner that is not waiting, or that could n
 it waits, one notice at a time, however many sends arrived meanwhile, since it reads every reply. Saved answers are
 always answered as saved (201 or 202), whatever happens to the notice. After typing the line, Switchboard types it into that
 planner again only after a session update newer than the line. `GET /api/plans` gives each plan `sent`: the
-questions (or `S4`) with a reply file still in `replies/`, saved and not yet read, whatever its revision; the Plan
-tab never offers them again, and a send for one is refused (409).
+questions (or `S4`, or the approval) with a reply file still in `replies/`, saved and not yet read, whatever its
+revision; the Plan tab never offers them again, and a send for one is refused (409). Comments are never held back
+by it.
 
 ## Archiving and deleting plans (Simon, 2026-12-16)
 

@@ -3,7 +3,10 @@ using System.Text.Json;
 namespace Switchboard.Domain.Plans;
 
 /// <summary>One reply from Simon, as the Plan tab sends it (contract "Replies").</summary>
-public sealed record PlanReply(string PlanId, long Revision, string Kind, string Target, string? Text);
+public sealed record PlanReply(string PlanId, long Revision, string Kind, string Target, string? Text, PlanReplyPart? Part = null);
+
+/// <summary>The output and part a comment is about (contract "Replies").</summary>
+public sealed record PlanReplyPart(string Output, string Id);
 
 /// <summary>
 /// Whether a reply may act on the plan as it now stands (PIX-09, contract "Replies"): the same rules and sentences as
@@ -68,7 +71,31 @@ public static class PlanReplies
                 : ["the plan is not waiting for the follow-up questions to end"];
         }
 
-        // Approvals stay in the planner's terminal for now (ADR-0005); the endpoint never sends one here.
-        return [$"the plan is not waiting for {reply.Target}"];
+        // Approvals are given only in the Plan tab (Simon, 2026-12-17; APB7, APB8).
+        if (waitingKind != "approval" || waiting.GetProperty("approval").GetString() != reply.Target)
+        {
+            return [$"the plan is not waiting for {reply.Target}"];
+        }
+
+        if (reply.Part is { } part)
+        {
+            var output = plan.GetProperty("outputs").EnumerateArray().FirstOrDefault(o => o.GetProperty("id").GetString() == part.Output);
+            if (output.ValueKind == JsonValueKind.Undefined)
+            {
+                return [$"there is no output {part.Output}"];
+            }
+
+            if (!waiting.GetProperty("outputs").EnumerateArray().Any(o => o.GetString() == part.Output))
+            {
+                return [$"{reply.Target} is not for output {part.Output}"];
+            }
+
+            if (!output.GetProperty("parts").EnumerateArray().Any(p => p.GetProperty("id").GetString() == part.Id))
+            {
+                return [$"there is no part {part.Id} in {part.Output}"];
+            }
+        }
+
+        return [];
     }
 }
