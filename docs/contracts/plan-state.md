@@ -234,10 +234,14 @@ folder (0700), and are written through a temporary file and rename. Archive and 
 in either location. Linked record paths are never followed, and record moves never overwrite a destination.
 
 This is additive groundwork. The current planner selection, reply notification and UI still use their existing
-behavior. The separate connection endpoint, record-based selection and connection panel must ship together in the
-next change. Older plans without these records remain usable in this release. See `PF-planner-record-foundation.md`
+behavior. The record-based selection and connection panel must ship together in the
+following change; the backend endpoint is prepared separately below. Older plans without these records remain usable in this release. See `PF-planner-record-foundation.md`
 in `docs/rules/` for the tested lifecycle rules.
 
 ## Private planner metadata
 
 Plan list entries and live plan events include `plannerTerminal`, read from the private record or null. This additive field does not yet change sends or stops. Starting entries and the duplicate-start guard require a private `source: start` record dated within the previous ten minutes. Their terminal and time come from that record; `start.json` supplies descriptive text only. See `docs/rules/PRR-planner-record-reading.md`.
+
+## Connection endpoint groundwork
+
+`POST /api/plans/{id}/planner` accepts exactly `{ "terminal": "<running terminal ID>" }`, at most 1 KiB with a terminal ID of at most 64 characters. It records an owned running terminal only for a valid listed plan, refusing a running existing planner, a recent start, or a terminal already recorded by another listed or archived plan. Success is 204; refusals use `{ "error" }` with 400, 404, 409, 500 or 503. Existing unread answers are announced under the normal waiting-for-input rules. This backend prerequisite does not change UI, subsequent sends or stops; the following connection UI release makes that switch together. See `docs/rules/CP-connect-planner.md`.

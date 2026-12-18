@@ -92,6 +92,7 @@ public static class PlanKeepEndpoints
         // One change to this plan at a time, shared with sends of answers (R7), so two clicks never act twice.
         var gate = PlanLocks.For(id);
         await gate.WaitAsync();
+        await PlanLocks.Connects.WaitAsync(); // CP14: moving records cannot escape a connection scan.
         try
         {
             var folder = PlanLocks.FolderIn(parent, id);
@@ -124,6 +125,7 @@ public static class PlanKeepEndpoints
         }
         finally
         {
+            PlanLocks.Connects.Release();
             gate.Release();
         }
     }

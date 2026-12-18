@@ -52,6 +52,9 @@ public static class PlanLocks
             return null;
         }
     }
+    /// <summary>Serializes connection uniqueness checks with all record moves (CP14).</summary>
+    public static SemaphoreSlim Connects { get; } = new(1, 1);
+
     private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
     private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 

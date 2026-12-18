@@ -134,9 +134,17 @@ public sealed class FakeTerminalHost : ITerminalHost, ITerminalTyping
     /// <summary>Completes when a listing starts waiting on <see cref="ListHold"/>.</summary>
     public TaskCompletionSource ListWaiting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <summary>When set, listing fails with it, as a tmux that cannot answer.</summary>
+    public Exception? ListFailure { get; set; }
+
     public async Task<IReadOnlyList<OwnedTerminal>> ListAsync(CancellationToken cancellationToken)
     {
         ListRequests++;
+        if (ListFailure is not null)
+        {
+            throw ListFailure;
+        }
+
         if (ListHold is { } hold)
         {
             ListWaiting.TrySetResult();
