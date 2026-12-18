@@ -237,3 +237,7 @@ This is additive groundwork. The current planner selection, reply notification a
 behavior. The separate connection endpoint, record-based selection and connection panel must ship together in the
 next change. Older plans without these records remain usable in this release. See `PF-planner-record-foundation.md`
 in `docs/rules/` for the tested lifecycle rules.
+
+## Private planner metadata
+
+Plan list entries and live plan events include `plannerTerminal`, read from the private record or null. This additive field does not yet change sends or stops. Starting entries and the duplicate-start guard require a private `source: start` record dated within the previous ten minutes. Their terminal and time come from that record; `start.json` supplies descriptive text only. See `docs/rules/PRR-planner-record-reading.md`.

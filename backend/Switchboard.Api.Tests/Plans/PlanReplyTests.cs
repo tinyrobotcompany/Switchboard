@@ -404,7 +404,7 @@ public sealed class PlanReplyTests : IDisposable
 
 
     [Fact]
-    public async Task A_record_does_not_change_where_existing_replies_are_announced() // PF5
+    public async Task A_record_does_not_change_where_existing_replies_are_announced() // PF5, PRR4
     {
         var folder = Path.Combine(state.Root, "planners");
         Directory.CreateDirectory(folder);

@@ -38,6 +38,17 @@ public sealed class PlanEventTests : IDisposable
         Assert.Equal(("plan", ""), (first.Type, first.Id));
         Assert.Equal(7, (int)JsonNode.Parse(first.Data)!["plan"]!["revision"]!);
         Assert.Equal("standard", (string)JsonNode.Parse(first.Data)!["workflow"]!["name"]!);
+        Assert.Null((string?)JsonNode.Parse(first.Data)!["plannerTerminal"]);
+
+        state.WriteStart(id, "agent-written-terminal");
+        Directory.CreateDirectory(Path.Combine(state.Root, "planners"));
+        File.WriteAllText(Path.Combine(state.Root, "planners", id + ".json"), new JsonObject { ["schemaVersion"] = 1, ["terminal"] = "6f1c1b7e-2f4f-4c55-9d8a-3f1f1e0f9a01", ["source"] = "start", ["connectedAt"] = DateTimeOffset.UtcNow.ToString("O") }.ToJsonString());
+        await using (var again = await EventStreamClient.ConnectAsync(client, secret))
+        {
+            await again.NextAsync();
+            var recorded = await again.NextAsync(); // PRR2: the live updates carry the recorded planner, as GET /api/plans does.
+            Assert.Equal("6f1c1b7e-2f4f-4c55-9d8a-3f1f1e0f9a01", (string?)JsonNode.Parse(recorded.Data)!["plannerTerminal"]);
+        }
 
         var plan = state.ReadPlan(id);
         plan["revision"] = 8;
@@ -48,6 +59,7 @@ public sealed class PlanEventTests : IDisposable
 
         Assert.Equal("plan", change.Type);
         Assert.Equal(8, (int)JsonNode.Parse(change.Data)!["plan"]!["revision"]!);
+        Assert.Equal("6f1c1b7e-2f4f-4c55-9d8a-3f1f1e0f9a01", (string?)JsonNode.Parse(change.Data)!["plannerTerminal"]); // PRR2: actual live update.
         Assert.True(clock.Elapsed < Freshness, $"took {clock.Elapsed}");
     }
 

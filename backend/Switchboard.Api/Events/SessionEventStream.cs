@@ -16,7 +16,7 @@ namespace Switchboard.Api.Events;
 /// changed plan, and <c>planRemoved</c> (<c>{ id }</c>) for each plan whose folder is gone. Plan events carry no id, so
 /// <c>Last-Event-ID</c> keeps naming the last session change.
 /// </summary>
-public sealed class SessionEventStream(SessionCatalog catalog, PlanCatalog plans)
+public sealed class SessionEventStream(SessionCatalog catalog, PlanCatalog plans, Microsoft.Extensions.Options.IOptions<Switchboard.Api.Security.LocalServerOptions> options)
 {
     // Versions restart with the server, so an id is only resumable within the same start.
     private readonly string start = Guid.NewGuid().ToString("N");
@@ -93,7 +93,7 @@ public sealed class SessionEventStream(SessionCatalog catalog, PlanCatalog plans
         {
             if (change.Entry is { } entry)
             {
-                await WriteWithoutIdAsync(response, "plan", PlanView.Of(entry), stopping);
+                await WriteWithoutIdAsync(response, "plan", PlanView.Of(entry, options.Value.StateDirectory), stopping); // CP5: with its recorded planner.
             }
             else
             {
