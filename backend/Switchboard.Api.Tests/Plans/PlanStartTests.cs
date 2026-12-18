@@ -40,6 +40,8 @@ public sealed class PlanStartTests : IDisposable
     [InlineData("future")]
     [InlineData("connect")]
     [InlineData("stale")]
+    [InlineData("missing-terminal")]
+    [InlineData("non-string-terminal")]
     public async Task Starting_identity_and_time_come_only_from_the_private_record(string kind) // PRR3
     {
         using (var started = await StartAsync(Existing(Folder("Voxa")))) Assert.Equal(HttpStatusCode.Created, started.StatusCode);
@@ -52,6 +54,14 @@ public sealed class PlanStartTests : IDisposable
         File.WriteAllText(path, start.ToJsonString());
         File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(1));
         if (kind == "absent") File.Delete(Path.Combine(factory.StateDirectory, "planners", "voxa.json"));
+        if (kind is "missing-terminal" or "non-string-terminal")
+        {
+            var recordPath = Path.Combine(factory.StateDirectory, "planners", "voxa.json");
+            var record = JsonNode.Parse(File.ReadAllText(recordPath))!.AsObject();
+            if (kind == "missing-terminal") record.Remove("terminal");
+            else record["terminal"] = 42;
+            File.WriteAllText(recordPath, record.ToJsonString());
+        }
         var listed = (await ListAsync())["starting"]!.AsArray();
         if (kind != "valid") Assert.Empty(listed);
         else

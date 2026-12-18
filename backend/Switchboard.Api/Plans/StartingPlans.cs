@@ -59,6 +59,7 @@ public static class StartingPlans
             var start = new FileInfo(System.IO.Path.Combine(folder, "start.json"));
             if (start.LinkTarget is null && start.Exists && start.Length <= MaxBytes && !File.Exists(System.IO.Path.Combine(folder, "plan.json"))
                 && new DirectoryInfo(folder).LinkTarget is null && PlanId.IsValid(System.IO.Path.GetFileName(folder))
+                && PlanLocks.RecordedPlanner(System.IO.Path.GetDirectoryName(plans)!, System.IO.Path.GetFileName(folder)) is not null
                 && PlanLocks.StartRecordedAt(System.IO.Path.GetDirectoryName(plans)!, System.IO.Path.GetFileName(folder)) is { } at
                 && at <= DateTimeOffset.UtcNow && DateTimeOffset.UtcNow - at <= For)
             {
