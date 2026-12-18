@@ -54,6 +54,37 @@ public sealed class PlanApprovalReplyTests : IDisposable
         state.Dispose();
     }
 
+    [Theory]
+    [InlineData(28, false)]
+    [InlineData(29, true)]
+    [InlineData(30, true)]
+    [InlineData(31, true)]
+    [InlineData(32, false)]
+    public async Task Decision_uses_one_file_across_comment_revisions(int seen, bool accepted) // AR3
+    {
+        var plan = state.ReadPlan(id);
+        plan["waitingFor"]!["approvalRevision"] = 29;
+        state.WritePlan(id, plan);
+        using var result = await PostAsync($$"""{"revision":{{seen}},"replies":[{"kind":"approve","target":"A1","text":null}]}""");
+        if (!accepted)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, result.StatusCode);
+            Assert.Empty(Files);
+            Assert.Empty(terminals.Lines);
+            return;
+        }
+
+        Assert.Equal(HttpStatusCode.Created, result.StatusCode);
+        Assert.Equal(["A1-r29.json"], Files);
+        Assert.Equal(29, (int)Written("A1-r29.json")["revision"]!);
+        Directory.CreateDirectory(Path.Combine(Replies, "done"));
+        File.Move(Path.Combine(Replies, "A1-r29.json"), Path.Combine(Replies, "done", "A1-r29.json"));
+        using var repeat = await SendAsync(Reply("requestChanges", "A1", "Again"));
+        Assert.Equal(HttpStatusCode.Conflict, repeat.StatusCode);
+        Assert.Equal("A1 is already answered", await ErrorOf(repeat));
+        Assert.Equal(["done"], Files);
+    }
+
     [Fact]
     public async Task Approve_writes_one_private_reply_for_the_revision_and_tells_the_planner() // APB7, APB10, APB12
     {
