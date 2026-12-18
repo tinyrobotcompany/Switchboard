@@ -806,6 +806,164 @@
       "problems": [
         "A1 waits again after Simon asked for changes, but no output of S5 was recorded since"
       ]
+    },
+    {
+      "name": "RR14: rejected v0, then v1, then waits again on v0",
+      "history": [
+        {
+          "at": "2026-12-17T10:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T11:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T13:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T14:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "A1 waits again after Simon asked for changes, but no output of S5 was recorded since"
+      ]
+    },
+    {
+      "name": "RR14: rejected v0, then v1, then waits on a new v2",
+      "history": [
+        {
+          "at": "2026-12-17T10:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T11:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T13:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T14:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "RR15: the wait leaves out a rejected output of the step",
+      "patch": {
+        "outputs": [
+          {
+            "id": "stack-notes",
+            "step": "S5",
+            "title": "Plant care — stack notes",
+            "kind": "document",
+            "file": "stack-notes.md",
+            "pullRequest": null,
+            "parts": []
+          }
+        ],
+        "files": [
+          "stack-notes.md"
+        ],
+        "waitingFor": {
+          "kind": "approval",
+          "step": "S5",
+          "approval": "A1",
+          "outputs": [
+            "stack-review"
+          ]
+        }
+      },
+      "history": [
+        {
+          "at": "2026-12-17T10:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T10:01:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-notes sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T11:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "A1 waits again after Simon asked for changes, but no output of S5 was recorded since"
+      ]
     }
   ]
 }

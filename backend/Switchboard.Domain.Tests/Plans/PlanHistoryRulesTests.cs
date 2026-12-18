@@ -30,7 +30,7 @@ public sealed class PlanHistoryRulesTests
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void Every_shared_history_case_gets_exactly_the_problems_it_names(string name) // RR2, RR3, RR4, RR5, RR6, RR7, RR11, RR13
+    public void Every_shared_history_case_gets_exactly_the_problems_it_names(string name) // RR2, RR3, RR4, RR5, RR6, RR7, RR11, RR13, RR14, RR15
     {
         var item = Table()["cases"]!.AsArray().Single(c => (string)c!["name"]! == name)!;
         var plan = PlanFixtures.Plan("good/plant-care-a1");

@@ -82,14 +82,18 @@ function historyProblems(plan) {
   });
   const waiting = plan.waitingFor;
   if (waiting?.kind !== 'approval') return problems;
-  const asked = plan.history.findLastIndex((h) => h.kind === 'changesRequested' && h.target === waiting.approval);
-  if (asked < 0) return problems;
+  const asks = plan.history.flatMap((h, index) => (h.kind === 'changesRequested' && h.target === waiting.approval ? [index] : []));
+  if (asks.length === 0) return problems;
+  const asked = asks.at(-1);
   const recordedAnew = (output) => {
-    const before = recordings.findLast((r) => r.output === output && r.index < asked);
-    const latest = recordings.findLast((r) => r.output === output);
-    return latest !== undefined && latest.index > asked && latest.sha256 !== before?.sha256; // The output as it now is.
+    const latest = recordings.findLast((r) => r.output === output); // The output as it now is.
+    if (latest === undefined || latest.index < asked) return false;
+    // Each version Simon asked to change, in any round (RR14).
+    const rejected = asks.map((a) => recordings.findLast((r) => r.output === output && r.index < a)?.sha256);
+    return !rejected.includes(latest.sha256);
   };
-  if (!waiting.outputs.every(recordedAnew)) problems.push(`${waiting.approval} waits again after Simon asked for changes, but no output of ${waiting.step} was recorded since`);
+  // Every output of the step, not only those the wait lists (RR15).
+  if (!plan.outputs.filter((o) => o.step === waiting.step).every((o) => recordedAnew(o.id))) problems.push(`${waiting.approval} waits again after Simon asked for changes, but no output of ${waiting.step} was recorded since`);
   return problems;
 }
 

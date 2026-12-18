@@ -83,20 +83,31 @@ public static partial class PlanRules
         }
 
         var approval = Text(waiting, "approval");
-        var asked = history.FindLastIndex(h => Text(h, "kind") == "changesRequested" && Text(h, "target") == approval);
-        if (asked < 0)
+        var asks = Enumerable.Range(0, history.Count)
+            .Where(i => Text(history[i], "kind") == "changesRequested" && Text(history[i], "target") == approval)
+            .ToList();
+        if (asks.Count == 0)
         {
             return;
         }
 
+        var asked = asks[^1];
         bool RecordedAnew(string? output)
         {
-            var before = recordings.LastOrDefault(r => r.Output == output && r.Index < asked);
-            var latest = recordings.LastOrDefault(r => r.Output == output);
-            return latest.Output is not null && latest.Index > asked && latest.Sha256 != before.Sha256; // The output as it now is.
+            var latest = recordings.LastOrDefault(r => r.Output == output); // The output as it now is.
+            if (latest.Output is null || latest.Index < asked)
+            {
+                return false;
+            }
+
+            // Each version Simon asked to change, in any round (RR14).
+            var rejected = asks.Select(a => recordings.LastOrDefault(r => r.Output == output && r.Index < a).Sha256);
+            return !rejected.Contains(latest.Sha256);
         }
 
-        if (!waiting.GetProperty("outputs").EnumerateArray().All(o => RecordedAnew(o.GetString())))
+        // Every output of the step, not only those the wait lists (RR15).
+        var step = Text(waiting, "step");
+        if (!outputs.Where(o => Text(o, "step") == step).All(o => RecordedAnew(Text(o, "id"))))
         {
             problems.Add($"{approval} waits again after Simon asked for changes, but no output of {Text(waiting, "step")} was recorded since");
         }

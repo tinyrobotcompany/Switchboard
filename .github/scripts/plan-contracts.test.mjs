@@ -287,6 +287,9 @@ test('RR9: the plan-state contract describes recorded outputs and the rule on wa
   assert.match(contract, /waits again after Simon asked for changes, but no output of/);
   assert.match(contract, /which is not an output of/, 'RR11');
   assert.match(contract, /in the same write/, 'RR12: a request for changes ends the wait in the same write');
+  assert.match(contract, /in any earlier round/, 'RR14: a version rejected in any round stays refused');
+  assert.match(contract, /every output of the step/, 'RR15: every output of the step, not only those the wait lists');
+  assert.match(contract, /trust the planner's writer/, 'RR16: the rules read the history, not the files');
 });
 
 test('RR10: a minor changeset says the history records each recorded output', () => {

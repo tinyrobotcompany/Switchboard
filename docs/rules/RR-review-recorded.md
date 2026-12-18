@@ -29,6 +29,13 @@ in a file beside it (custom-skills #60, its local reviews of 6e9fbf3 and 499bbbf
   recording before it, so a review changed and then put back is refused. An output with no recording before the request
   has nothing to compare: any recording after it counts. The planner's writer records every output it writes
   (custom-skills #60), so only a plan written before that could be in this case, and none is.
+- RR14 A version Simon asked to change in any earlier round stays refused: the latest recording of an output may not
+  have the sha256 of that output's last recording before any `changesRequested` for the same approval. Rejecting v0, then
+  v1, and waiting again on v0 is refused.
+- RR15 Every output of the waiting step counts, not only those listed in `waitingFor.outputs`: a wait that leaves a
+  rejected output out of its list is refused all the same.
+- RR16 The rules read the history, not the files: a recording says the planner wrote that content, and Switchboard trusts
+  the planner's writer for it. Checking a file against its recorded sha256 is a separate change.
 - RR12 The planner records Simon's `changesRequested` and ends the wait in the same write: `waitingFor` becomes `null`
   and the step `working`, so a plan is never read in between waiting on a rejected output (RR3 would refuse it).
 - RR6 A plan without any `changesRequested` entry, or one not waiting for an approval, is unaffected: every good plan

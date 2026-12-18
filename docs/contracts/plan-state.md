@@ -151,10 +151,12 @@ had moved on), raises `revision`, writes `plan.json` (write a temporary file, th
 the reply to `replies/done/`. An answer typed in the planner's terminal is recorded the same way, with
 `source: "terminal"`.
 
-**Asking again after a request for changes (RR3, RR11, RR12).** The planner records Simon's `changesRequested`
+**Asking again after a request for changes (RR3, RR11, RR12, RR14 to RR16).** The planner records Simon's `changesRequested`
 and ends the wait in the same write: `waitingFor` becomes `null` and the step `working`. It may wait for that approval
-again only after recording every output the approval is for anew (`outputRecorded`, later in `history` than the last
-`changesRequested` for it, with a sha256 that differs from that output's recording before it). Otherwise the plan rules
+again only after recording every output of the step anew (`outputRecorded`, later in `history` than the last
+`changesRequested` for it, with a sha256 that differs from that output's recording before each `changesRequested` for
+it, so a version Simon asked to change in any earlier round stays refused). The rules read `history`, not the files:
+they trust the planner's writer to record the sha256 of what it wrote. Otherwise the plan rules
 refuse the plan: "<A> waits again after Simon asked for changes, but no output of <S> was recorded since". An
 `outputRecorded` entry naming an id that is not an output of its `target` step is refused: "history[<i>]:
 outputRecorded names <id>, which is not an output of <S>". "Later" is the order of `history`, never the `at` times.
