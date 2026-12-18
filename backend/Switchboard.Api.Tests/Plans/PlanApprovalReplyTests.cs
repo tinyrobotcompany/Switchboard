@@ -55,6 +55,39 @@ public sealed class PlanApprovalReplyTests : IDisposable
     }
 
     [Theory]
+    [InlineData("approve", 29)]
+    [InlineData("approve", 31)]
+    [InlineData("requestChanges", 29)]
+    [InlineData("requestChanges", 31)]
+    public async Task Processed_comment_never_occupies_the_decision_filename(string kind, int seen) // AR2, AR3, APB10
+    {
+        var plan = state.ReadPlan(id);
+        plan["revision"] = 29;
+        plan["waitingFor"]!["approvalRevision"] = 29;
+        state.WritePlan(id, plan);
+        using var comment = await PostCurrentAsync("""{"revision":29,"replies":[{"kind":"comment","target":"A1","text":"Why?"}]}""");
+        Assert.Equal(HttpStatusCode.Created, comment.StatusCode);
+        var name = Assert.Single(Files);
+        Assert.StartsWith("comment-", name, StringComparison.Ordinal);
+
+        // The planner records the comment, keeps the wait open, then archives the reply.
+        plan["revision"] = Revision;
+        state.WritePlan(id, plan);
+        var done = Directory.CreateDirectory(Path.Combine(Replies, "done"));
+        File.Move(Path.Combine(Replies, name), Path.Combine(done.FullName, name));
+        using var decision = await PostCurrentAsync(new JsonObject
+        {
+            ["revision"] = seen,
+            ["replies"] = new JsonArray(Reply(kind, "A1", "Decision")),
+        }.ToJsonString());
+
+        Assert.Equal(HttpStatusCode.Created, decision.StatusCode);
+        Assert.Equal(["A1-r29.json", "done"], Files);
+        Assert.Equal(kind, (string)Written("A1-r29.json")["kind"]!);
+        Assert.True(File.Exists(Path.Combine(done.FullName, name)));
+    }
+
+    [Theory]
     [InlineData(29, 31)]
     [InlineData(1000000000, 1000000002)]
     public async Task Pending_decision_blocks_another_tab_after_comments(int opening, int current) // AR4
