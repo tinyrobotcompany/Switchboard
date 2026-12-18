@@ -1,0 +1,969 @@
+{
+  "about": "Recorded outputs in the plan history (docs/rules/RR-review-recorded.md, planProblems): read by .github/scripts/plan-contracts.test.mjs and the backend's Domain tests, so both apply the same rules. Each case: the good plan plant-care-a1 (waiting for A1 on its stack review), an optional patch (waitingFor, step statuses, outputs and files added), history entries added after its own, and every plan problem expected, in order.",
+  "cases": [
+    {
+      "name": "RR6: waiting for A1, never asked to change",
+      "history": [
+        {
+          "at": "2026-12-17T11:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "RR3: asked to change, then recorded again: may wait again",
+      "history": [
+        {
+          "at": "2026-12-17T11:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "RR3: asked to change, waits again with no recording",
+      "history": [
+        {
+          "at": "2026-12-17T11:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        }
+      ],
+      "problems": [
+        "A1 waits again after Simon asked for changes, but no output of S5 was recorded since"
+      ]
+    },
+    {
+      "name": "RR5: only a recording before the request, then comments and a refused reply",
+      "history": [
+        {
+          "at": "2026-12-17T11:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T12:10:00Z",
+          "kind": "commented",
+          "target": "A1",
+          "text": "On backend: why .NET?",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T12:11:00Z",
+          "kind": "refused",
+          "target": "A1",
+          "text": "the plan is not waiting for A1",
+          "by": "simon",
+          "source": "tab"
+        }
+      ],
+      "problems": [
+        "A1 waits again after Simon asked for changes, but no output of S5 was recorded since"
+      ]
+    },
+    {
+      "name": "RR5: recorded after the first request, asked to change again, not recorded since",
+      "history": [
+        {
+          "at": "2026-12-17T10:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T11:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        }
+      ],
+      "problems": [
+        "A1 waits again after Simon asked for changes, but no output of S5 was recorded since"
+      ]
+    },
+    {
+      "name": "RR5: a recording for another step does not count",
+      "history": [
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S6",
+          "text": "prd sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "history[2]: outputRecorded names prd, which is not an output of S6",
+        "A1 waits again after Simon asked for changes, but no output of S5 was recorded since"
+      ]
+    },
+    {
+      "name": "RR5: a request for changes to another approval does not count",
+      "history": [
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "changesRequested",
+          "target": "A2",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "RR4: order is the history's, not the times: recorded after, with an earlier time",
+      "history": [
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T09:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "RR4: order is the history's, not the times: recorded before, with a later time",
+      "history": [
+        {
+          "at": "2026-12-17T23:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        }
+      ],
+      "problems": [
+        "A1 waits again after Simon asked for changes, but no output of S5 was recorded since"
+      ]
+    },
+    {
+      "name": "RR6: asked to change and not waiting: no rule applies",
+      "patch": {
+        "waitingFor": null,
+        "steps": {
+          "S5": "working"
+        }
+      },
+      "history": [
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "RR2: recorded by Simon",
+      "history": [
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "simon",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "history[1]: outputRecorded needs by planner, source planner, a step as target and \"<output id> sha256 <64 lowercase hex>\" as text"
+      ]
+    },
+    {
+      "name": "RR2: recorded from the Plan tab",
+      "history": [
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "tab"
+        }
+      ],
+      "problems": [
+        "history[1]: outputRecorded needs by planner, source planner, a step as target and \"<output id> sha256 <64 lowercase hex>\" as text"
+      ]
+    },
+    {
+      "name": "RR2: an approval as target",
+      "history": [
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "A1",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "history[1]: outputRecorded needs by planner, source planner, a step as target and \"<output id> sha256 <64 lowercase hex>\" as text"
+      ]
+    },
+    {
+      "name": "RR2: a question as target",
+      "history": [
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "Q-01",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "history[1]: outputRecorded needs by planner, source planner, a step as target and \"<output id> sha256 <64 lowercase hex>\" as text"
+      ]
+    },
+    {
+      "name": "RR2: no text",
+      "history": [
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": null,
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "history[1]: outputRecorded needs by planner, source planner, a step as target and \"<output id> sha256 <64 lowercase hex>\" as text"
+      ]
+    },
+    {
+      "name": "RR2: only the output id",
+      "history": [
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "history[1]: outputRecorded needs by planner, source planner, a step as target and \"<output id> sha256 <64 lowercase hex>\" as text"
+      ]
+    },
+    {
+      "name": "RR2: upper-case hex",
+      "history": [
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "history[1]: outputRecorded needs by planner, source planner, a step as target and \"<output id> sha256 <64 lowercase hex>\" as text"
+      ]
+    },
+    {
+      "name": "RR2: a short hash",
+      "history": [
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "history[1]: outputRecorded needs by planner, source planner, a step as target and \"<output id> sha256 <64 lowercase hex>\" as text"
+      ]
+    },
+    {
+      "name": "RR2: a line break after the hash",
+      "history": [
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "history[1]: outputRecorded needs by planner, source planner, a step as target and \"<output id> sha256 <64 lowercase hex>\" as text"
+      ]
+    },
+    {
+      "name": "RR2: an output id that is not a name",
+      "history": [
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "Stack_Review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "history[1]: outputRecorded needs by planner, source planner, a step as target and \"<output id> sha256 <64 lowercase hex>\" as text"
+      ]
+    },
+    {
+      "name": "RR2: two spaces",
+      "history": [
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review  sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "history[1]: outputRecorded needs by planner, source planner, a step as target and \"<output id> sha256 <64 lowercase hex>\" as text"
+      ]
+    },
+    {
+      "name": "RR2, RR3: a malformed recording after the request does not count",
+      "history": [
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "simon",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "history[2]: outputRecorded needs by planner, source planner, a step as target and \"<output id> sha256 <64 lowercase hex>\" as text",
+        "A1 waits again after Simon asked for changes, but no output of S5 was recorded since"
+      ]
+    },
+    {
+      "name": "RR5: recorded again with the same sha256 as the review Simon asked to change",
+      "history": [
+        {
+          "at": "2026-12-17T11:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "A1 waits again after Simon asked for changes, but no output of S5 was recorded since"
+      ]
+    },
+    {
+      "name": "RR5: changed, then recorded once more unchanged: the changed one counts",
+      "history": [
+        {
+          "at": "2026-12-17T11:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T12:40:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "RR11: a step the workflow does not have",
+      "history": [
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S99",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "history[1]: outputRecorded names stack-review, which is not an output of S99"
+      ]
+    },
+    {
+      "name": "RR11: step zero",
+      "history": [
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S0",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "history[1]: outputRecorded names stack-review, which is not an output of S0"
+      ]
+    },
+    {
+      "name": "RR11: an output the plan does not have",
+      "history": [
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "nonexistent sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "history[1]: outputRecorded names nonexistent, which is not an output of S5"
+      ]
+    },
+    {
+      "name": "RR11, RR5: a recording of an output the plan does not have does not count",
+      "history": [
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "nonexistent sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "history[2]: outputRecorded names nonexistent, which is not an output of S5",
+        "A1 waits again after Simon asked for changes, but no output of S5 was recorded since"
+      ]
+    },
+    {
+      "name": "RR3, RR5: two outputs, only one recorded again",
+      "patch": {
+        "outputs": [
+          {
+            "id": "stack-notes",
+            "step": "S5",
+            "title": "Plant care — stack notes",
+            "kind": "document",
+            "file": "stack-notes.md",
+            "pullRequest": null,
+            "parts": []
+          }
+        ],
+        "files": [
+          "stack-notes.md"
+        ],
+        "waitingFor": {
+          "kind": "approval",
+          "step": "S5",
+          "approval": "A1",
+          "outputs": [
+            "stack-review",
+            "stack-notes"
+          ]
+        }
+      },
+      "history": [
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "A1 waits again after Simon asked for changes, but no output of S5 was recorded since"
+      ]
+    },
+    {
+      "name": "RR3: two outputs, both recorded again",
+      "patch": {
+        "outputs": [
+          {
+            "id": "stack-notes",
+            "step": "S5",
+            "title": "Plant care — stack notes",
+            "kind": "document",
+            "file": "stack-notes.md",
+            "pullRequest": null,
+            "parts": []
+          }
+        ],
+        "files": [
+          "stack-notes.md"
+        ],
+        "waitingFor": {
+          "kind": "approval",
+          "step": "S5",
+          "approval": "A1",
+          "outputs": [
+            "stack-review",
+            "stack-notes"
+          ]
+        }
+      },
+      "history": [
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T12:31:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-notes sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "RR3: two outputs, neither recorded again: refused once",
+      "patch": {
+        "outputs": [
+          {
+            "id": "stack-notes",
+            "step": "S5",
+            "title": "Plant care — stack notes",
+            "kind": "document",
+            "file": "stack-notes.md",
+            "pullRequest": null,
+            "parts": []
+          }
+        ],
+        "files": [
+          "stack-notes.md"
+        ],
+        "waitingFor": {
+          "kind": "approval",
+          "step": "S5",
+          "approval": "A1",
+          "outputs": [
+            "stack-review",
+            "stack-notes"
+          ]
+        }
+      },
+      "history": [
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        }
+      ],
+      "problems": [
+        "A1 waits again after Simon asked for changes, but no output of S5 was recorded since"
+      ]
+    },
+    {
+      "name": "RR5: two different recordings before the request, none after",
+      "history": [
+        {
+          "at": "2026-12-17T10:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T11:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        }
+      ],
+      "problems": [
+        "A1 waits again after Simon asked for changes, but no output of S5 was recorded since"
+      ]
+    },
+    {
+      "name": "RR3: changed, then put back to the review Simon asked to change",
+      "history": [
+        {
+          "at": "2026-12-17T10:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T12:30:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T12:40:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "A1 waits again after Simon asked for changes, but no output of S5 was recorded since"
+      ]
+    },
+    {
+      "name": "RR14: rejected v0, then v1, then waits again on v0",
+      "history": [
+        {
+          "at": "2026-12-17T10:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T11:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T13:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T14:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "A1 waits again after Simon asked for changes, but no output of S5 was recorded since"
+      ]
+    },
+    {
+      "name": "RR14: rejected v0, then v1, then waits on a new v2",
+      "history": [
+        {
+          "at": "2026-12-17T10:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T11:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T13:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T14:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "RR15: the wait leaves out a rejected output of the step",
+      "patch": {
+        "outputs": [
+          {
+            "id": "stack-notes",
+            "step": "S5",
+            "title": "Plant care — stack notes",
+            "kind": "document",
+            "file": "stack-notes.md",
+            "pullRequest": null,
+            "parts": []
+          }
+        ],
+        "files": [
+          "stack-notes.md"
+        ],
+        "waitingFor": {
+          "kind": "approval",
+          "step": "S5",
+          "approval": "A1",
+          "outputs": [
+            "stack-review"
+          ]
+        }
+      },
+      "history": [
+        {
+          "at": "2026-12-17T10:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T10:01:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-notes sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "by": "planner",
+          "source": "planner"
+        },
+        {
+          "at": "2026-12-17T11:00:00Z",
+          "kind": "changesRequested",
+          "target": "A1",
+          "text": "Use Postgres",
+          "by": "simon",
+          "source": "tab"
+        },
+        {
+          "at": "2026-12-17T12:00:00Z",
+          "kind": "outputRecorded",
+          "target": "S5",
+          "text": "stack-review sha256 fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+          "by": "planner",
+          "source": "planner"
+        }
+      ],
+      "problems": [
+        "A1 waits again after Simon asked for changes, but no output of S5 was recorded since"
+      ]
+    }
+  ]
+}

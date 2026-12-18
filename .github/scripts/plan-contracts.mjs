@@ -61,6 +61,39 @@ export function planProblems(plan, workflow, files) {
       for (const id of waiting.outputs) if (!plan.outputs.some((o) => o.id === id)) problems.push(`waiting for unknown output ${id}`);
     }
   }
+  problems.push(...historyProblems(plan));
+  return problems;
+}
+
+const RECORDED = /^([a-z0-9][a-z0-9-]{0,63}) sha256 ([0-9a-f]{64})$/;
+
+/** Recorded outputs in the history (RR2, RR11), and an approval waited on again only on outputs recorded anew since
+ * Simon asked for changes (RR3 to RR5). "Since" is the order of the history, never its times (RR4). */
+function historyProblems(plan) {
+  const problems = [];
+  const recordings = []; // Sound recordings, in history order: { index, output, sha256 }.
+  plan.history.forEach((entry, index) => {
+    if (entry.kind !== 'outputRecorded') return;
+    const match = entry.by === 'planner' && entry.source === 'planner' && /^S[0-9]+$/.test(entry.target) && typeof entry.text === 'string' ? RECORDED.exec(entry.text) : null;
+    if (!match) { problems.push(`history[${index}]: outputRecorded needs by planner, source planner, a step as target and "<output id> sha256 <64 lowercase hex>" as text`); return; }
+    const [, output, sha256] = match;
+    if (!plan.outputs.some((o) => o.id === output && o.step === entry.target)) { problems.push(`history[${index}]: outputRecorded names ${output}, which is not an output of ${entry.target}`); return; }
+    recordings.push({ index, output, sha256 });
+  });
+  const waiting = plan.waitingFor;
+  if (waiting?.kind !== 'approval') return problems;
+  const asks = plan.history.flatMap((h, index) => (h.kind === 'changesRequested' && h.target === waiting.approval ? [index] : []));
+  if (asks.length === 0) return problems;
+  const asked = asks.at(-1);
+  const recordedAnew = (output) => {
+    const latest = recordings.findLast((r) => r.output === output); // The output as it now is.
+    if (latest === undefined || latest.index < asked) return false;
+    // Each version Simon asked to change, in any round (RR14).
+    const rejected = asks.map((a) => recordings.findLast((r) => r.output === output && r.index < a)?.sha256);
+    return !rejected.includes(latest.sha256);
+  };
+  // Every output of the step, not only those the wait lists (RR15).
+  if (!plan.outputs.filter((o) => o.step === waiting.step).every((o) => recordedAnew(o.id))) problems.push(`${waiting.approval} waits again after Simon asked for changes, but no output of ${waiting.step} was recorded since`);
   return problems;
 }
 

@@ -258,3 +258,42 @@ test('every shared reply case gets the problem it names, or none', () => {
     assert.equal(replyProblems(reply, plan)[0] ?? null, c.problem, c.name);
   }
 });
+
+// RR1 to RR7: recorded outputs in the history, as a shared table read here and by the backend's Domain tests.
+test('every shared history case matches the schema and gets exactly the plan problems it names (RR1 to RR7)', () => {
+  const { cases } = JSON.parse(readFileSync(path.join(fixtures, 'history-cases.json'), 'utf8'));
+  assert.ok(cases.length >= 20);
+  for (const c of cases) {
+    const plan = clone(loadPlan('plant-care-a1'));
+    const files = [...readdirSync(planFolder('plant-care-a1')), ...(c.patch?.files ?? [])];
+    plan.outputs.push(...(c.patch?.outputs ?? []));
+    if (c.patch && 'waitingFor' in c.patch) plan.waitingFor = c.patch.waitingFor;
+    for (const [id, status] of Object.entries(c.patch?.steps ?? {})) plan.steps.find((s) => s.id === id).status = status;
+    plan.history.push(...c.history);
+    assert.deepEqual(validate(schema.plan, plan), [], `${c.name}: an outputRecorded entry is a history kind (RR1)`);
+    assert.deepEqual(planProblems(plan, workflow, files), c.problems, c.name);
+  }
+});
+
+test('RR1: outputRecorded is the only history kind added', () => {
+  assert.deepEqual(schema.plan.properties.history.items.properties.kind.enum,
+    ['answered', 'later', 'notApplicable', 'followUpsDone', 'moreFollowUps', 'approved', 'changesRequested', 'commented', 'stepDone', 'refused', 'outputRecorded']);
+});
+
+test('RR9: the plan-state contract describes recorded outputs and the rule on waiting again', () => {
+  const contract = readFileSync(path.join(repo, 'docs/contracts/plan-state.md'), 'utf8');
+  assert.match(contract, /`outputRecorded`/);
+  assert.match(contract, /<output id> sha256 <64 lowercase hex>/);
+  assert.match(contract, /waits again after Simon asked for changes, but no output of/);
+  assert.match(contract, /which is not an output of/, 'RR11');
+  assert.match(contract, /in the same write/, 'RR12: a request for changes ends the wait in the same write');
+  assert.match(contract, /in any earlier round/, 'RR14: a version rejected in any round stays refused');
+  assert.match(contract, /every output of the step/, 'RR15: every output of the step, not only those the wait lists');
+  assert.match(contract, /trust the planner's writer/, 'RR16: the rules read the history, not the files');
+});
+
+test('RR10: a minor changeset says the history records each recorded output', () => {
+  const note = readFileSync(path.join(repo, '.changeset/plan-review-recorded.md'), 'utf8');
+  assert.match(note, /^---\n"switchboard": minor\n---\n/);
+  assert.match(note, /records each output the planner records/);
+});
