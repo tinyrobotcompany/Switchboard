@@ -17,10 +17,17 @@ public static class PlanReplies
     /// <summary>One decision file per approval wait, even when comments advance the plan revision.</summary>
     public static long ReplyRevision(JsonElement plan)
     {
+        return OpeningRevision(plan) ?? plan.GetProperty("revision").GetInt64();
+    }
+
+    internal static long? OpeningRevision(JsonElement plan)
+    {
         var waiting = plan.GetProperty("waitingFor");
-        return waiting.ValueKind == JsonValueKind.Object && waiting.TryGetProperty("approvalRevision", out var opening)
-            ? opening.GetInt64()
-            : plan.GetProperty("revision").GetInt64();
+        return waiting.ValueKind == JsonValueKind.Object && waiting.GetProperty("kind").GetString() == "approval"
+            && waiting.TryGetProperty("approvalRevision", out var opening) && opening.ValueKind == JsonValueKind.Number
+            && opening.TryGetInt64(out var first) && first >= 0
+            && plan.GetProperty("revision").TryGetInt64(out var current) && first <= current
+            ? first : null;
     }
 
     public static IReadOnlyList<string> Problems(PlanReply reply, JsonElement plan)

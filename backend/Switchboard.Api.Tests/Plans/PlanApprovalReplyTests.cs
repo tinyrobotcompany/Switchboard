@@ -55,6 +55,28 @@ public sealed class PlanApprovalReplyTests : IDisposable
     }
 
     [Theory]
+    [InlineData(29, 31)]
+    [InlineData(1000000000, 1000000002)]
+    public async Task Pending_decision_blocks_another_tab_after_comments(int opening, int current) // AR4
+    {
+        var plan = state.ReadPlan(id);
+        plan["revision"] = current;
+        plan["waitingFor"]!["approvalRevision"] = opening;
+        state.WritePlan(id, plan);
+        Directory.CreateDirectory(Replies);
+        var name = $"A1-r{opening}.json";
+        var file = Path.Combine(Replies, name);
+        const string pending = """{"kind":"approve","target":"A1"}""";
+        File.WriteAllText(file, pending);
+        using var response = await PostCurrentAsync($$"""{"revision":{{current}},"replies":[{"kind":"requestChanges","target":"A1","text":"Again"}]}""");
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("A1 is already sent: the planner has not read it yet.", await ErrorOf(response));
+        Assert.Equal([name], Files);
+        Assert.Equal(pending, File.ReadAllText(file));
+        Assert.Empty(terminals.Lines);
+    }
+
+    [Theory]
     [InlineData(28, false)]
     [InlineData(29, true)]
     [InlineData(30, true)]
@@ -305,6 +327,17 @@ public sealed class PlanApprovalReplyTests : IDisposable
             Assert.Equal((Revision, "approval", "A1"), ((int)plan["revision"]!, (string)plan["waitingFor"]!["kind"]!, (string)plan["waitingFor"]!["approval"]!));
         }
 
+        return await SubmitAsync(client, secret, body);
+    }
+
+    private async Task<HttpResponseMessage> PostCurrentAsync(string body)
+    {
+        using var client = app.CreateLocalClient();
+        return await SubmitAsync(client, await app.SignInAsync(client), body);
+    }
+
+    private async Task<HttpResponseMessage> SubmitAsync(HttpClient client, string secret, string body)
+    {
         var request = new HttpRequestMessage(HttpMethod.Post, $"/api/plans/{id}/replies") { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         request.Headers.Add("Origin", SwitchboardFactory.LocalOrigin);
         return await client.SendAsync(SwitchboardFactory.WithCookie(request, secret));
