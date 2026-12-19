@@ -12,7 +12,7 @@ public sealed record StartingRepository(string Path, string? Name, bool IsNew);
 public sealed record StartingPlan(string Id, string Idea, StartingRepository Repository, string Agent, string Terminal, DateTimeOffset StartedAt);
 
 /// <summary>
-/// The plans still starting: a plan folder of Switchboard's own with a fresh, readable start.json and no plan.json yet
+/// The plans still starting: a readable start.json, a recent private start record and no plan.json yet
 /// (option A, Simon, #170; listed for the Plan tab in #197). Anything else is a failed or foreign start and is skipped,
 /// never an error: an old or unreadable start.json, a link in place of the folder or the file, or one too large.
 /// </summary>
@@ -46,7 +46,7 @@ public static class StartingPlans
     public static bool Names(string plans, string folder) =>
         RecentStartFiles(plans).Any(start => PathOf(start) is { } path && string.Equals(path, folder, ProjectFolder.PathComparison));
 
-    /// <summary>Start files written in the last ten minutes whose planner has not written plan.json yet.</summary>
+    /// <summary>Start files with a private start record from the last ten minutes, before plan.json exists (PRR3).</summary>
     private static IEnumerable<FileInfo> RecentStartFiles(string plans)
     {
         if (!Directory.Exists(plans))
@@ -58,7 +58,10 @@ public static class StartingPlans
         {
             var start = new FileInfo(System.IO.Path.Combine(folder, "start.json"));
             if (start.LinkTarget is null && start.Exists && start.Length <= MaxBytes && !File.Exists(System.IO.Path.Combine(folder, "plan.json"))
-                && DateTime.UtcNow - start.LastWriteTimeUtc <= For)
+                && new DirectoryInfo(folder).LinkTarget is null && PlanId.IsValid(System.IO.Path.GetFileName(folder))
+                && PlanLocks.RecordedPlanner(System.IO.Path.GetDirectoryName(plans)!, System.IO.Path.GetFileName(folder)) is not null
+                && PlanLocks.StartRecordedAt(System.IO.Path.GetDirectoryName(plans)!, System.IO.Path.GetFileName(folder)) is { } at
+                && at <= DateTimeOffset.UtcNow && DateTimeOffset.UtcNow - at <= For)
             {
                 yield return start;
             }
@@ -85,13 +88,15 @@ public static class StartingPlans
             using var document = JsonDocument.Parse(File.ReadAllBytes(start.FullName));
             var root = document.RootElement;
             var repository = root.GetProperty("repository");
+            var state = start.Directory!.Parent!.Parent!.FullName;
             return root.GetProperty("idea").GetString() is { } idea
                 && repository.GetProperty("path").GetString() is { } path
                 && root.GetProperty("agent").GetString() is { } agent
-                && root.GetProperty("terminal").GetString() is { } terminal
+                && PlanLocks.RecordedPlanner(state, id) is { } terminal
+                && PlanLocks.StartRecordedAt(state, id) is { } startedAt
                 // Every text is masked as a plan's is (PSEC-04, #197 review): a key in the idea is never shown.
                 ? new StartingPlan(id, SecretMask.Hide(idea)!, new StartingRepository(SecretMask.Hide(path)!, SecretMask.Hide(repository.GetProperty("name").GetString()), repository.GetProperty("isNew").GetBoolean()),
-                    agent, terminal, new DateTimeOffset(start.LastWriteTimeUtc, TimeSpan.Zero))
+                    agent, terminal, startedAt)
                 : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException)

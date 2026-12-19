@@ -65,6 +65,22 @@ public static class PlanLocks
     public static string RecordsFolder(string stateDirectory, bool archived = false) =>
         archived ? Path.Combine(stateDirectory, "archive", "planners") : Path.Combine(stateDirectory, "planners");
 
+    /// <summary>
+    /// The plan's recorded planner (PRR1): the terminal in Switchboard's own record, written when it started the plan
+    /// or when Simon connected it. Nothing in the plan folder (plan.json, start.json, their times) ever chooses it (PRR3).
+    /// </summary>
+    public static string? RecordedPlanner(string stateDirectory, string planId, bool archived = false) =>
+        RecordsAreOwn(stateDirectory, archived) ? Field(RecordFile(stateDirectory, planId, archived), "terminal") : null;
+
+    /// <summary>When Switchboard recorded the plan's start, by the record's own <c>connectedAt</c>; null for a connect's record or none (PRR3).</summary>
+    public static DateTimeOffset? StartRecordedAt(string stateDirectory, string planId) =>
+        RecordsAreOwn(stateDirectory, archived: false)
+        && Field(RecordFile(stateDirectory, planId), "source") == "start"
+        && Field(RecordFile(stateDirectory, planId), "connectedAt") is { } at
+        && DateTimeOffset.TryParse(at, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed)
+            ? parsed
+            : null;
+
     /// <summary>Whether a records folder (and the archive above it) is absent or a real folder, never a link (PF4).</summary>
     public static bool RecordsAreOwn(string stateDirectory, bool archived = false)
     {
@@ -176,4 +192,26 @@ public static class PlanLocks
         || new FileInfo(RecordFile(stateDirectory, planId)).LinkTarget is not null
         || new FileInfo(RecordFile(stateDirectory, planId, archived: true)).LinkTarget is not null;
 
+    /// <summary>A string field of a small JSON file of Switchboard's; null for a link, a file over 32 KiB or anything unreadable (PRR1).</summary>
+    private static string? Field(string path, string name)
+    {
+        var file = new FileInfo(path);
+        if (!file.Exists || file.LinkTarget is not null || file.Length > 32 * 1024)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(file.FullName));
+            return document.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                && document.RootElement.TryGetProperty(name, out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String
+                ? value.GetString()
+                : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
 }
