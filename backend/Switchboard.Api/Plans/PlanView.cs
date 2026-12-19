@@ -23,11 +23,11 @@ internal sealed record PlanView(
     /// With <c>sent</c>: the questions with a reply file still in the replies folder, saved and not yet read (the planner
     /// moves what it read to <c>replies/done/</c>), whatever their revision, so the Plan tab never offers them again (R23).
     /// </summary>
-    public static PlanView Of(PlanEntry entry, string stateDirectory) => Of(entry) with { Sent = SentOf(entry.Plan, stateDirectory), PlannerTerminal = RecordedOf(entry.Plan, stateDirectory) };
+    public static PlanView Of(PlanEntry entry, string stateDirectory) => Of(entry) with { Sent = SentOf(entry.Plan, stateDirectory), PlannerTerminal = RecordedOf(entry.Id, stateDirectory) };
 
     // PRR1: only private metadata supplies the planner identity.
-    private static string? RecordedOf(JsonElement plan, string stateDirectory) =>
-        plan.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String && id.GetString() is { } planId && PlanId.IsValid(planId)
+    private static string? RecordedOf(string planId, string stateDirectory) =>
+        PlanId.IsValid(planId)
             ? PlanLocks.RecordedPlanner(stateDirectory, planId) : null;
 
     private static IReadOnlyList<string> SentOf(JsonElement plan, string stateDirectory) =>

@@ -1,5 +1,9 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Switchboard.Application.Plans;
+using Switchboard.Api.Tests.Events;
 using Switchboard.Api.Tests.Security;
 using Switchboard.Api.Tests.Terminals;
 
@@ -22,6 +26,48 @@ public sealed class PlanRecordReadTests : IDisposable
     }
 
     public void Dispose() { app.Dispose(); factory.Dispose(); state.Dispose(); }
+
+    [Theory]
+    [InlineData("list", true)]
+    [InlineData("single", true)]
+    [InlineData("events", true)]
+    [InlineData("list", false)]
+    [InlineData("single", false)]
+    [InlineData("events", false)]
+    public async Task Private_metadata_uses_catalog_identity_even_for_inconsistent_entries(string route, bool ownRecord) // PRR1, PRR2
+    {
+        Assert.Null(await ReadTerminal()); // Starts the real reader before injecting inconsistent catalog state.
+        var records = Path.Combine(state.Root, "planners");
+        Directory.CreateDirectory(records);
+        var record = new JsonObject { ["schemaVersion"] = 1, ["terminal"] = "other-terminal", ["source"] = "connect", ["connectedAt"] = "2026-01-01T00:00:00Z" };
+        File.WriteAllText(Path.Combine(records, "other-plan.json"), record.ToJsonString());
+        if (ownRecord)
+        {
+            record["terminal"] = Terminal;
+            File.WriteAllText(Path.Combine(records, id + ".json"), record.ToJsonString());
+        }
+        var plan = state.ReadPlan(id);
+        plan["id"] = "other-plan";
+        app.Server.Services.GetRequiredService<PlanCatalog>().Read(id, JsonSerializer.SerializeToElement(plan), null);
+        using var client = app.CreateLocalClient();
+        var secret = await app.SignInAsync(client);
+        JsonNode entry;
+        if (route == "events")
+        {
+            await using var events = await EventStreamClient.ConnectAsync(client, secret);
+            await events.NextAsync();
+            entry = JsonNode.Parse((await events.NextAsync()).Data)!;
+        }
+        else
+        {
+            using var response = await client.SendAsync(SwitchboardFactory.WithCookie(new HttpRequestMessage(HttpMethod.Get,
+                route == "list" ? "/api/plans" : $"/api/plans/{id}"), secret));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+            entry = route == "list" ? Assert.Single(body["plans"]!.AsArray())! : body;
+        }
+        Assert.Equal(ownRecord ? Terminal : null, (string?)entry["plannerTerminal"]);
+    }
 
     [Theory]
     [InlineData("valid")]
