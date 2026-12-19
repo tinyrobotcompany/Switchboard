@@ -35,7 +35,17 @@ public static partial class PlanRules
         QuestionProblems(questions, problems);
         problems.AddRange(Twice(outputs.Select(o => Text(o, "id")!)).Select(id => $"output {id} appears twice"));
         problems.AddRange(outputs.Select(o => Text(o, "file")!).Where(file => !files.Contains(file)).Select(file => $"output file {file} is missing"));
-        WaitingProblems(plan.GetProperty("waitingFor"), steps, questions, outputs, workflow, problems);
+        var waiting = plan.GetProperty("waitingFor");
+        if (waiting.ValueKind == JsonValueKind.Object && waiting.TryGetProperty("approvalRevision", out var opening)
+            && PlanReplies.OpeningRevision(plan) is null)
+        {
+            problems.Add(opening.ValueKind == JsonValueKind.Number && opening.TryGetInt64(out var first)
+                && plan.GetProperty("revision").TryGetInt64(out var current) && first > current
+                ? "approvalRevision exceeds the plan revision"
+                : "approvalRevision must be a nonnegative integer on an approval wait");
+        }
+
+        WaitingProblems(waiting, steps, questions, outputs, workflow, problems);
         HistoryProblems(plan, outputs, problems);
         return problems;
     }
