@@ -131,8 +131,8 @@ describe('planners shown in Sessions (#170)', () => {
     vi.unstubAllGlobals()
   })
 
-  test('the Sessions tab is told which terminals run a plan\'s planner', async () => {
-    const running = { plan: { ...building, planner: { agent: 'claudeCode', terminal: 'tmux-planner-1' } } as PlanState, workflow: null }
+  test('CP5: the Sessions tab is told the recorded planners, never the terminal a plan file names', async () => {
+    const running = { plan: { ...building, planner: { agent: 'claudeCode', terminal: 'tmux-agent-named' } } as PlanState, workflow: null, plannerTerminal: 'tmux-planner-1' }
     vi.stubGlobal('fetch', vi.fn(async (url: string) => url === '/api/plans' ? answer(200, { plans: [running, { plan: building as PlanState, workflow: null }] }) : answer(404, {})))
     function Planners({ view }: { view: SessionsView }) {
       useEffect(() => view.onSignedIn('signed-in'), [view])
@@ -141,6 +141,6 @@ describe('planners shown in Sessions (#170)', () => {
 
     render(<PlanTabs sessions={(view) => <Planners view={view} />} />)
 
-    expect(await screen.findByText('tmux-planner-1')).toBeDefined()
+    expect((await screen.findByText(/tmux-/)).textContent).toBe('tmux-planner-1')
   })
 })

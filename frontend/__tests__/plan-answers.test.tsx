@@ -10,7 +10,8 @@ import s3 from '../../test/fixtures/plan/good/plant-care-s3/plan.json'
 // terminal. Rules A1–A9 and K1–K4 in the PR, agreed with Simon before these tests.
 const answer = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) })
 const plan = () => structuredClone(s3) as unknown as PlanState
-const entry = (state: PlanState): PlanEntry => ({ plan: state, workflow: null })
+// Switchboard recorded the planner its fixture names, as for a plan it started (CP1).
+const entry = (state: PlanState): PlanEntry => ({ plan: state, workflow: null, plannerTerminal: state.planner.terminal })
 
 function Overview({ view }: { view: SessionsView }) {
   useEffect(() => view.onSignedIn('signed-in'), [view])
@@ -156,6 +157,16 @@ describe('answering the planner in the Plan tab, one question at a time (#173, #
     send(form, 'Send 1 answer to the planner')
 
     expect(await screen.findByText('Saved. Its planner has ended: start it again to read them.')).toBeDefined()
+  })
+
+  test('CP7: a plan with no recorded planner says, after Send, how to connect it; never that it was sent', async () => {
+    const unknown = "Saved. Switchboard does not know this plan's planner: connect it from the plan's card."
+    serve(() => ({ plans: [entry(plan())], starting: [] }), () => answer(202, { sent: 1, notice: 'plannerUnknown', message: unknown }))
+    const form = await openForm()
+    fireEvent.change(field(form), { target: { value: 'Web' } })
+    send(form, 'Send 1 answer to the planner')
+
+    expect((await screen.findByRole('status')).textContent).toBe(unknown)
   })
 
   test('a refused send says why and keeps every answer (A9)', async () => {

@@ -261,7 +261,7 @@ public sealed class PlanReplyTests : IDisposable
     [Fact]
     public async Task A_plan_Switchboard_did_not_start_has_its_answers_saved_and_nothing_typed() // R6
     {
-        File.Delete(Path.Combine(state.Plans, id, "start.json"));
+        File.Delete(Path.Combine(state.Root, "planners", $"{id}.json")); // No record: its start.json alone counts for nothing (CP17).
 
         using var response = await SendAsync(7, Answer("Q-07", "x"));
 
@@ -404,15 +404,17 @@ public sealed class PlanReplyTests : IDisposable
 
 
     [Fact]
-    public async Task A_record_does_not_change_where_existing_replies_are_announced() // PF5, PRR4
+    public async Task Only_the_record_chooses_where_replies_are_announced() // CP5, CP17
     {
         var folder = Path.Combine(state.Root, "planners");
         Directory.CreateDirectory(folder);
         const string other = "7a2d2c8f-3f5a-4d66-8e9b-4a2a2f1fab02";
         File.WriteAllText(Path.Combine(folder, id + ".json"), new JsonObject { ["schemaVersion"] = 1, ["terminal"] = other, ["source"] = "start", ["connectedAt"] = "2026-01-01T00:00:00.000Z" }.ToJsonString());
+        terminals.Listed.Add(new OwnedTerminal(other, AgentKind.ClaudeCode, "/p/other", DateTimeOffset.UnixEpoch, SessionId: "recorded-session"));
+        Waiting(AttentionKind.Finished, "recorded-session");
         using var response = await SendAsync(7, Answer("Q-07", "x"));
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        Assert.Equal([(Planner, Notice)], terminals.Lines);
+        Assert.Equal([(other, Notice)], terminals.Lines);
     }
 
     private void Waiting(AttentionKind kind, string session = PlannerSession) =>

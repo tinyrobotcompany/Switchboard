@@ -22,7 +22,7 @@ public sealed class PlanRecordReadTests : IDisposable
         factory = new SwitchboardFactory(state.Root);
         app = new TerminalsApp(factory, new FakeTerminalHost());
         id = state.AddFixture("good/plant-care-s3");
-        state.WriteStart(id, "agent-written-terminal");
+        state.WriteStartOnly(id, "agent-written-terminal");
     }
 
     public void Dispose() { app.Dispose(); factory.Dispose(); state.Dispose(); }

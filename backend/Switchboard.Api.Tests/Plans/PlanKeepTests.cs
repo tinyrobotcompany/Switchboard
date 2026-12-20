@@ -39,6 +39,21 @@ public sealed class PlanKeepTests : IDisposable
 
     private string Archived => Path.Combine(state.Root, "archive", "plans", id);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Archived_cards_use_only_their_own_private_planner_record(bool known) // CP18
+    {
+        using (var response = await SendAsync(HttpMethod.Post, $"/api/plans/{id}/archive"))
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        if (!known) File.Delete(Record(archived: true));
+        Directory.CreateDirectory(Path.GetDirectoryName(Record())!);
+        File.WriteAllText(Record(), new JsonObject { ["schemaVersion"] = 1, ["terminal"] = "different-listed-planner", ["source"] = "start", ["connectedAt"] = DateTimeOffset.UtcNow.ToString("O") }.ToJsonString());
+        var archived = Assert.Single((await ListAsync())["archived"]!.AsArray())!;
+        Assert.True(archived.AsObject().ContainsKey("plannerTerminal"));
+        Assert.Equal(known ? Planner : null, (string?)archived["plannerTerminal"]);
+    }
+
     public void Dispose()
     {
         app.Dispose();
@@ -114,6 +129,7 @@ public sealed class PlanKeepTests : IDisposable
         var starting = Path.Combine(state.Plans, "game-two");
         Directory.CreateDirectory(starting);
         File.WriteAllText(Path.Combine(starting, "start.json"), $$"""{"idea":"x","repository":{"path":"/p","name":null,"isNew":true},"agent":"claudeCode","terminal":"{{Planner}}"}""");
+        state.WriteRecord("game-two", Planner, DateTimeOffset.UtcNow, source: "start"); // As Switchboard records it at start (CP4).
 
         using var response = await SendAsync(HttpMethod.Delete, "/api/plans/game-two");
 
@@ -167,7 +183,7 @@ public sealed class PlanKeepTests : IDisposable
     [Fact]
     public async Task A_plan_Switchboard_did_not_start_ends_no_terminal() // R6
     {
-        File.Delete(Path.Combine(Live, "start.json"));
+        File.Delete(Path.Combine(state.Root, "planners", $"{id}.json")); // No record: its start.json alone counts for nothing (CP17).
 
         using var response = await SendAsync(HttpMethod.Delete, $"/api/plans/{id}");
 
@@ -198,7 +214,7 @@ public sealed class PlanKeepTests : IDisposable
         const string notYet = "8b3e3d9f-4a6b-4e77-9fac-5b3b3a2abc03";
         var folder = Path.Combine(state.Plans, starting);
         Directory.CreateDirectory(folder);
-        state.WriteStart(starting, notYet);
+        state.WriteStart(starting, notYet, ago: TimeSpan.FromSeconds(5));
 
         using var refused = await SendAsync(new HttpMethod(method), $"/api/plans/{starting}{suffix}");
 
@@ -206,7 +222,7 @@ public sealed class PlanKeepTests : IDisposable
         Assert.Equal("This plan is still starting. Try again in a moment.", await ErrorOf(refused));
         Assert.True(Directory.Exists(folder));
 
-        File.SetLastWriteTimeUtc(Path.Combine(folder, "start.json"), DateTime.UtcNow.AddMinutes(-2)); // A start that never ran.
+        state.WriteRecord(starting, notYet, DateTimeOffset.UtcNow.AddMinutes(-2), source: "start"); // Its own time, never start.json.
         using var done = await SendAsync(new HttpMethod(method), $"/api/plans/{starting}{suffix}");
         Assert.Equal(HttpStatusCode.NoContent, done.StatusCode);
     }
@@ -268,10 +284,12 @@ public sealed class PlanKeepTests : IDisposable
 
     private string Record(bool archived = false) => Path.Combine(state.Root, archived ? "archive/planners" : "planners", id + ".json");
 
+    private static readonly string RecordText = new JsonObject { ["schemaVersion"] = 1, ["terminal"] = Planner, ["source"] = "start", ["connectedAt"] = "2026-01-01T00:00:00.000Z" }.ToJsonString();
+
     private void WriteRecord(bool archived = false)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Record(archived))!);
-        File.WriteAllText(Record(archived), "record to keep");
+        File.WriteAllText(Record(archived), RecordText);
     }
 
     [Fact]
@@ -280,10 +298,10 @@ public sealed class PlanKeepTests : IDisposable
         WriteRecord();
         using (var response = await SendAsync(HttpMethod.Post, $"/api/plans/{id}/archive")) Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.False(File.Exists(Record()));
-        Assert.Equal("record to keep", File.ReadAllText(Record(true)));
+        Assert.Equal(RecordText, File.ReadAllText(Record(true)));
         using (var response = await SendAsync(HttpMethod.Post, $"/api/plans/archived/{id}/restore")) Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.False(File.Exists(Record(true)));
-        Assert.Equal("record to keep", File.ReadAllText(Record()));
+        Assert.Equal(RecordText, File.ReadAllText(Record()));
         using (var response = await SendAsync(HttpMethod.Delete, $"/api/plans/{id}")) Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.False(File.Exists(Record()));
     }
@@ -309,6 +327,7 @@ public sealed class PlanKeepTests : IDisposable
     [InlineData(true, "taken-record")]
     public async Task A_record_move_failure_keeps_both_records_and_the_plan(bool restore, string obstacle) // PF4
     {
+        Directory.Delete(Path.Combine(state.Root, "planners"), recursive: true);
         if (restore)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Archived)!);
@@ -331,7 +350,7 @@ public sealed class PlanKeepTests : IDisposable
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.True(Directory.Exists(restore ? Archived : Live));
         Assert.False(Directory.Exists(restore ? Live : Archived));
-        Assert.Equal("record to keep", File.ReadAllText(source));
+        Assert.Equal(RecordText, File.ReadAllText(source));
         if (obstacle == "taken-record") Assert.Equal("different destination", File.ReadAllText(destination));
     }
 
@@ -344,6 +363,7 @@ public sealed class PlanKeepTests : IDisposable
     [InlineData(true, "folder")]
     public async Task A_linked_source_record_refuses_a_move_without_touching_its_target(bool restore, string kind) // PF4
     {
+        Directory.Delete(Path.Combine(state.Root, "planners"), recursive: true);
         if (restore)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Archived)!);
@@ -374,6 +394,7 @@ public sealed class PlanKeepTests : IDisposable
     [InlineData(true)]
     public async Task Delete_never_follows_record_links(bool directoryLink) // PF4
     {
+        Directory.Delete(Path.Combine(state.Root, "planners"), recursive: true);
         var outside = Path.Combine(state.Root, "record-outside");
         Directory.CreateDirectory(outside);
         var target = Path.Combine(outside, id + ".json");
@@ -393,7 +414,7 @@ public sealed class PlanKeepTests : IDisposable
     [Theory]
     [InlineData("DELETE", "")]
     [InlineData("POST", "/archive")]
-    public async Task A_record_does_not_change_which_existing_planner_is_stopped(string method, string suffix) // PF5, PRR4
+    public async Task Only_the_record_chooses_which_planner_is_stopped(string method, string suffix) // CP5, CP17
     {
         WriteRecord();
         const string other = "7a2d2c8f-3f5a-4d66-8e9b-4a2a2f1fab02";
@@ -401,7 +422,7 @@ public sealed class PlanKeepTests : IDisposable
         terminals.Listed.Add(new OwnedTerminal(other, AgentKind.ClaudeCode, "/p/other", DateTimeOffset.UnixEpoch));
         using var response = await SendAsync(new HttpMethod(method), $"/api/plans/{id}{suffix}");
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-        Assert.Equal([Planner], terminals.Stops);
+        Assert.Equal([other], terminals.Stops);
     }
 
     [Fact]
@@ -435,7 +456,7 @@ public sealed class PlanKeepTests : IDisposable
         Assert.Equal(HttpStatusCode.NoContent, archived.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, deleted.StatusCode);
         Assert.True(Directory.Exists(Archived));
-        Assert.Equal("record to keep", File.ReadAllText(Record(true)));
+        Assert.Equal(RecordText, File.ReadAllText(Record(true)));
         Assert.False(File.Exists(Record()));
     }
 
@@ -447,6 +468,7 @@ public sealed class PlanKeepTests : IDisposable
     {
         if (restore)
         {
+            File.Delete(Record());
             Directory.CreateDirectory(Path.GetDirectoryName(Archived)!);
             Directory.Move(Live, Archived);
         }
@@ -460,7 +482,7 @@ public sealed class PlanKeepTests : IDisposable
             using var response = await SendAsync(HttpMethod.Post, restore ? $"/api/plans/archived/{id}/restore" : $"/api/plans/{id}/archive");
             Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
             Assert.True(Directory.Exists(source));
-            Assert.Equal("record to keep", File.ReadAllText(Record(restore)));
+            Assert.Equal(RecordText, File.ReadAllText(Record(restore)));
             Assert.False(File.Exists(Record(!restore)));
         }
         finally { File.SetUnixFileMode(parent, permissions); }
@@ -487,7 +509,7 @@ public sealed class PlanKeepTests : IDisposable
             using var refused = await SendAsync(HttpMethod.Delete, path);
             Assert.Equal(HttpStatusCode.InternalServerError, refused.StatusCode);
             Assert.True(Directory.Exists(archived ? Archived : Live));
-            Assert.Equal("record to keep", File.ReadAllText(Record(archived)));
+            Assert.Equal(RecordText, File.ReadAllText(Record(archived)));
         }
         finally { File.SetUnixFileMode(records, permissions); }
         using var retried = await SendAsync(HttpMethod.Delete, path);
