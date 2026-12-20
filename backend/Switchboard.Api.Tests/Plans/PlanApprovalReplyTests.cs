@@ -54,6 +54,92 @@ public sealed class PlanApprovalReplyTests : IDisposable
         state.Dispose();
     }
 
+    [Theory]
+    [InlineData("approve", 29)]
+    [InlineData("approve", 31)]
+    [InlineData("requestChanges", 29)]
+    [InlineData("requestChanges", 31)]
+    public async Task Processed_comment_never_occupies_the_decision_filename(string kind, int seen) // AR2, AR3, APB10
+    {
+        var plan = state.ReadPlan(id);
+        plan["revision"] = 29;
+        plan["waitingFor"]!["approvalRevision"] = 29;
+        state.WritePlan(id, plan);
+        using var comment = await PostCurrentAsync("""{"revision":29,"replies":[{"kind":"comment","target":"A1","text":"Why?"}]}""");
+        Assert.Equal(HttpStatusCode.Created, comment.StatusCode);
+        var name = Assert.Single(Files);
+        Assert.StartsWith("comment-", name, StringComparison.Ordinal);
+
+        // The planner records the comment, keeps the wait open, then archives the reply.
+        plan["revision"] = Revision;
+        state.WritePlan(id, plan);
+        var done = Directory.CreateDirectory(Path.Combine(Replies, "done"));
+        File.Move(Path.Combine(Replies, name), Path.Combine(done.FullName, name));
+        using var decision = await PostCurrentAsync(new JsonObject
+        {
+            ["revision"] = seen,
+            ["replies"] = new JsonArray(Reply(kind, "A1", "Decision")),
+        }.ToJsonString());
+
+        Assert.Equal(HttpStatusCode.Created, decision.StatusCode);
+        Assert.Equal(["A1-r29.json", "done"], Files);
+        Assert.Equal(kind, (string)Written("A1-r29.json")["kind"]!);
+        Assert.True(File.Exists(Path.Combine(done.FullName, name)));
+    }
+
+    [Theory]
+    [InlineData(29, 31)]
+    [InlineData(1000000000, 1000000002)]
+    public async Task Pending_decision_blocks_another_tab_after_comments(int opening, int current) // AR4
+    {
+        var plan = state.ReadPlan(id);
+        plan["revision"] = current;
+        plan["waitingFor"]!["approvalRevision"] = opening;
+        state.WritePlan(id, plan);
+        Directory.CreateDirectory(Replies);
+        var name = $"A1-r{opening}.json";
+        var file = Path.Combine(Replies, name);
+        const string pending = """{"kind":"approve","target":"A1"}""";
+        File.WriteAllText(file, pending);
+        using var response = await PostCurrentAsync($$"""{"revision":{{current}},"replies":[{"kind":"requestChanges","target":"A1","text":"Again"}]}""");
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("A1 is already sent: the planner has not read it yet.", await ErrorOf(response));
+        Assert.Equal([name], Files);
+        Assert.Equal(pending, File.ReadAllText(file));
+        Assert.Empty(terminals.Lines);
+    }
+
+    [Theory]
+    [InlineData(28, false)]
+    [InlineData(29, true)]
+    [InlineData(30, true)]
+    [InlineData(31, true)]
+    [InlineData(32, false)]
+    public async Task Decision_uses_one_file_across_comment_revisions(int seen, bool accepted) // AR3
+    {
+        var plan = state.ReadPlan(id);
+        plan["waitingFor"]!["approvalRevision"] = 29;
+        state.WritePlan(id, plan);
+        using var result = await PostAsync($$"""{"revision":{{seen}},"replies":[{"kind":"approve","target":"A1","text":null}]}""");
+        if (!accepted)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, result.StatusCode);
+            Assert.Empty(Files);
+            Assert.Empty(terminals.Lines);
+            return;
+        }
+
+        Assert.Equal(HttpStatusCode.Created, result.StatusCode);
+        Assert.Equal(["A1-r29.json"], Files);
+        Assert.Equal(29, (int)Written("A1-r29.json")["revision"]!);
+        Directory.CreateDirectory(Path.Combine(Replies, "done"));
+        File.Move(Path.Combine(Replies, "A1-r29.json"), Path.Combine(Replies, "done", "A1-r29.json"));
+        using var repeat = await SendAsync(Reply("requestChanges", "A1", "Again"));
+        Assert.Equal(HttpStatusCode.Conflict, repeat.StatusCode);
+        Assert.Equal("A1 is already answered", await ErrorOf(repeat));
+        Assert.Equal(["done"], Files);
+    }
+
     [Fact]
     public async Task Approve_writes_one_private_reply_for_the_revision_and_tells_the_planner() // APB7, APB10, APB12
     {
@@ -274,6 +360,17 @@ public sealed class PlanApprovalReplyTests : IDisposable
             Assert.Equal((Revision, "approval", "A1"), ((int)plan["revision"]!, (string)plan["waitingFor"]!["kind"]!, (string)plan["waitingFor"]!["approval"]!));
         }
 
+        return await SubmitAsync(client, secret, body);
+    }
+
+    private async Task<HttpResponseMessage> PostCurrentAsync(string body)
+    {
+        using var client = app.CreateLocalClient();
+        return await SubmitAsync(client, await app.SignInAsync(client), body);
+    }
+
+    private async Task<HttpResponseMessage> SubmitAsync(HttpClient client, string secret, string body)
+    {
         var request = new HttpRequestMessage(HttpMethod.Post, $"/api/plans/{id}/replies") { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         request.Headers.Add("Origin", SwitchboardFactory.LocalOrigin);
         return await client.SendAsync(SwitchboardFactory.WithCookie(request, secret));

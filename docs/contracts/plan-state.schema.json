@@ -202,6 +202,10 @@
             "step": {
               "$ref": "#/$defs/stepId"
             },
+            "approvalRevision": {
+              "type": "integer",
+              "minimum": 0
+            },
             "approval": {
               "$ref": "#/$defs/approvalId"
             },
