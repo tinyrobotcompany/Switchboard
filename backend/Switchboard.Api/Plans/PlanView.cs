@@ -12,7 +12,8 @@ internal sealed record PlanView(
     JsonElement Plan,
     WorkflowView? Workflow,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Unreadable,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Sent = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Sent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? PlannerTerminal = null)
 {
     private static readonly System.Text.RegularExpressions.Regex ReplyFile = new(@"^(?<target>(?:Q|F)-[0-9]{2,3}|S[0-9]{1,2}|A[0-9]{1,2})-r(?<revision>[0-9]{1,19})\.json$"); // ASCII digits only (R15).
 
@@ -22,7 +23,12 @@ internal sealed record PlanView(
     /// With <c>sent</c>: the questions with a reply file still in the replies folder, saved and not yet read (the planner
     /// moves what it read to <c>replies/done/</c>), whatever their revision, so the Plan tab never offers them again (R23).
     /// </summary>
-    public static PlanView Of(PlanEntry entry, string stateDirectory) => Of(entry) with { Sent = SentOf(entry.Plan, stateDirectory) };
+    public static PlanView Of(PlanEntry entry, string stateDirectory) => Of(entry) with { Sent = SentOf(entry.Plan, stateDirectory), PlannerTerminal = RecordedOf(entry.Id, stateDirectory) };
+
+    // PRR1: only private metadata supplies the planner identity.
+    private static string? RecordedOf(string planId, string stateDirectory) =>
+        PlanId.IsValid(planId)
+            ? PlanLocks.RecordedPlanner(stateDirectory, planId) : null;
 
     private static IReadOnlyList<string> SentOf(JsonElement plan, string stateDirectory) =>
         plan.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String && id.GetString() is { } planId && PlanId.IsValid(planId)

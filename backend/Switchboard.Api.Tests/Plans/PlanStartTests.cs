@@ -26,6 +26,54 @@ public sealed class PlanStartTests : IDisposable
 
     public PlanStartTests() => app = new TerminalsApp(factory, terminals);
 
+
+    private void OwnStart(string id, string terminal, DateTimeOffset at, string source = "start")
+    {
+        var folder = Path.Combine(factory.StateDirectory, "planners");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, id + ".json"), new JsonObject { ["schemaVersion"] = 1, ["terminal"] = terminal, ["source"] = source, ["connectedAt"] = at.ToString("O") }.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData("valid")]
+    [InlineData("absent")]
+    [InlineData("future")]
+    [InlineData("connect")]
+    [InlineData("stale")]
+    [InlineData("missing-terminal")]
+    [InlineData("non-string-terminal")]
+    public async Task Starting_identity_and_time_come_only_from_the_private_record(string kind) // PRR3
+    {
+        using (var started = await StartAsync(Existing(Folder("Voxa")))) Assert.Equal(HttpStatusCode.Created, started.StatusCode);
+        var ownTerminal = terminals.Starts[0].Id!;
+        var at = DateTimeOffset.UtcNow.AddMinutes(kind == "future" ? 5 : kind == "stale" ? -11 : -2);
+        OwnStart("voxa", ownTerminal, at, kind == "connect" ? "connect" : "start");
+        var path = Path.Combine(Plans, "voxa", "start.json");
+        var start = JsonNode.Parse(File.ReadAllText(path))!;
+        start["terminal"] = "agent-controlled-terminal";
+        File.WriteAllText(path, start.ToJsonString());
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(1));
+        if (kind == "absent") File.Delete(Path.Combine(factory.StateDirectory, "planners", "voxa.json"));
+        if (kind is "missing-terminal" or "non-string-terminal")
+        {
+            var recordPath = Path.Combine(factory.StateDirectory, "planners", "voxa.json");
+            var record = JsonNode.Parse(File.ReadAllText(recordPath))!.AsObject();
+            if (kind == "missing-terminal") record.Remove("terminal");
+            else record["terminal"] = 42;
+            File.WriteAllText(recordPath, record.ToJsonString());
+        }
+        var listed = (await ListAsync())["starting"]!.AsArray();
+        if (kind != "valid") Assert.Empty(listed);
+        else
+        {
+            var entry = Assert.Single(listed)!;
+            Assert.Equal(ownTerminal, (string)entry["terminal"]!);
+            Assert.Equal(at, DateTimeOffset.Parse((string)entry["startedAt"]!, System.Globalization.CultureInfo.InvariantCulture));
+        }
+        using var again = await StartAsync(Existing(Folder("Voxa")));
+        Assert.Equal(kind == "valid" ? HttpStatusCode.Conflict : HttpStatusCode.Created, again.StatusCode);
+    }
+
     private string Plans => Path.Combine(factory.StateDirectory, "plans");
 
     public void Dispose()
@@ -259,6 +307,7 @@ public sealed class PlanStartTests : IDisposable
             ["terminal"] = "0c9a2d1e-5b7f-4e3a-9c1d-2f4e6a8b0c1d",
         };
         File.WriteAllText(Path.Combine(plan, "start.json"), start.ToJsonString());
+        OwnStart("voxa", (string)start["terminal"]!, DateTimeOffset.UtcNow);
 
         var body = (await ListAsync()).ToJsonString();
 
@@ -275,6 +324,7 @@ public sealed class PlanStartTests : IDisposable
         Directory.CreateDirectory(plan);
         File.WriteAllText(Path.Combine(plan, "start.json"), $$"""{"repository":{"path":{{JsonSerializer.Serialize(folder)}}},"terminal":null}""");
 
+        OwnStart("voxa", "starting-terminal", DateTimeOffset.UtcNow);
         using var again = await StartAsync(Existing(folder));
 
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
@@ -282,7 +332,7 @@ public sealed class PlanStartTests : IDisposable
     }
 
     [Theory]
-    [InlineData("its start.json is over ten minutes old")]
+    [InlineData("its own start record is over ten minutes old")]
     [InlineData("its start.json is not JSON")]
     [InlineData("its start.json is a link")]
     [InlineData("its folder is a link")]
@@ -301,7 +351,7 @@ public sealed class PlanStartTests : IDisposable
         switch (because)
         {
             case var stale when stale.Contains("old", StringComparison.Ordinal):
-                File.SetLastWriteTimeUtc(start, DateTime.UtcNow.AddMinutes(-11));
+                OwnStart("voxa", terminals.Starts[0].Id!, DateTimeOffset.UtcNow.AddMinutes(-11));
                 break;
             case var large when large.Contains("KiB", StringComparison.Ordinal):
                 var grown = JsonNode.Parse(File.ReadAllText(start))!;
@@ -413,7 +463,7 @@ public sealed class PlanStartTests : IDisposable
         }
         else
         {
-            File.SetLastWriteTimeUtc(Path.Combine(planFolder, "start.json"), DateTime.UtcNow.AddMinutes(-11));
+            OwnStart("voxa", terminals.Starts[0].Id!, DateTimeOffset.UtcNow.AddMinutes(-11));
         }
 
         using var again = await StartAsync(Existing(folder));

@@ -393,7 +393,7 @@ public sealed class PlanKeepTests : IDisposable
     [Theory]
     [InlineData("DELETE", "")]
     [InlineData("POST", "/archive")]
-    public async Task A_record_does_not_change_which_existing_planner_is_stopped(string method, string suffix) // PF5
+    public async Task A_record_does_not_change_which_existing_planner_is_stopped(string method, string suffix) // PF5, PRR4
     {
         WriteRecord();
         const string other = "7a2d2c8f-3f5a-4d66-8e9b-4a2a2f1fab02";
