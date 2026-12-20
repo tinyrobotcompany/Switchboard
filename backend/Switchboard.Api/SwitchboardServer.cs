@@ -73,6 +73,7 @@ public static class SwitchboardServer
         app.MapPlanStart();
         app.MapPlanReplies();
         app.MapPlanKeeping();
+        app.MapPlanConnect();
         return app;
     }
 
