@@ -17,7 +17,8 @@ vi.mock('../app/_terminal/TerminalView', () => ({
 // #197 (Simon's first review): Start gives feedback at once, every status has an action, and the way to a planner is
 // one click from its plan. Rules in the PR, agreed with Simon before these tests.
 const answer = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) })
-const entry = (plan: unknown): PlanEntry => ({ plan: plan as PlanState, workflow: null })
+// Switchboard recorded the planner each fixture names, as for a plan it started (CP1).
+const entry = (plan: unknown): PlanEntry => ({ plan: plan as PlanState, workflow: null, plannerTerminal: (plan as PlanState).planner.terminal })
 const planner = 'swb-plan-plant-care' // The fixtures' planner terminal.
 const startingGame: StartingPlan = {
   id: 'game-two', idea: 'A game where LLM agents are part of the play.', agent: 'claudeCode', terminal: '0c9a2d1e-5b7f-4e3a-9c1d-2f4e6a8b0c1d',

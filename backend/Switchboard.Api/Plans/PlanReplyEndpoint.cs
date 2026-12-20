@@ -101,14 +101,19 @@ public static partial class PlanReplyEndpoint
                 return written;
             }
 
-            planner = PlanLocks.PlannerTerminal(planFolder); // Only the terminal Switchboard started it in (R6).
+            planner = PlanLocks.RecordedPlanner(options.Value.StateDirectory, id); // Only one Switchboard recorded (R6, CP5).
         }
         finally
         {
             gate.Release();
         }
 
-        var notice = planner is null ? NoticeState.PlannerEnded : await notices.RequestAsync(planner, CancellationToken.None);
+        if (planner is null)
+        {
+            return Results.Json(new { sent = send.Replies.Count, notice = "plannerUnknown", message = "Saved. Switchboard does not know this plan's planner: connect it from the plan's card." }, statusCode: StatusCodes.Status202Accepted); // CP7
+        }
+
+        var notice = await notices.RequestAsync(planner, CancellationToken.None);
         return notice == NoticeState.PlannerEnded
             ? Results.Json(new { sent = send.Replies.Count, notice = "plannerEnded", message = "Saved. Its planner has ended: start it again to read them." }, statusCode: StatusCodes.Status202Accepted)
             : Results.Json(new { sent = send.Replies.Count, notice = notice == NoticeState.Sent ? "sent" : "waiting" }, statusCode: StatusCodes.Status201Created);

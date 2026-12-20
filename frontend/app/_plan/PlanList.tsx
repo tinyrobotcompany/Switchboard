@@ -1,8 +1,9 @@
 'use client'
 
 import { refusalText } from '../_overview/refusal'
-import { useState } from 'react'
-import { changePlan, type ArchivedPlan, type PlanEntry, type ReadFailure, type StartingPlan } from './api'
+import { useEffect, useRef, useState } from 'react'
+import { readTerminals, type OwnedTerminal } from '../_overview/terminals'
+import { changePlan, connectPlanner, type ArchivedPlan, type PlanEntry, type ReadFailure, type StartingPlan } from './api'
 import { AnswerForm } from './AnswerForm'
 import { ApprovalReview } from './ApprovalReview'
 import { clearDraft } from './answers'
@@ -39,6 +40,10 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
   const [starting, setStarting] = useState(false)
   // The plan whose questions Simon is answering here (#173), shown in place of the list.
   const [answering, setAnswering] = useState<string | null>(null)
+  // The plan whose planner Simon just connected: its card's main action takes focus once it shows (CP15).
+  const [connected, setConnected] = useState<{ planId: string; terminal: string } | null>(null)
+  // A plan that left the list drops the request (CP15); its card clears it once a read shows its recorded planner.
+  if (connected !== null && plans !== null && !plans.some((entry) => entry.plan?.id === connected.planId)) setConnected(null)
   const answeringEntry = (plans ?? []).find((entry) => entry.plan?.id === answering) ?? null
   const answeringPlan = answeringEntry?.plan ?? null
   // The approval whose stack review Simon is reading here (APU1), shown in place of the list. It stays open when its
@@ -51,7 +56,7 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
   const listedIds = new Set((plans ?? []).map((entry) => entry.plan?.id))
   const fresh = startingPlans.filter((plan) => !listedIds.has(plan.id))
   const any = (plans !== null && plans.length > 0) || fresh.length > 0
-  const planner: PlannerLinks = { live: liveTerminals, readAt: liveReadAt, ended: endedPlanners, note: plannerNote, open: onOpenPlanner, answer: setAnswering, review: setReviewing, changed: onChanged }
+  const planner: PlannerLinks = { live: liveTerminals, readAt: liveReadAt, ended: endedPlanners, note: plannerNote, open: onOpenPlanner, answer: setAnswering, review: setReviewing, changed: onChanged, connected, setConnected }
   // Folders of the plans already listed, so the start form can offer them. Read outside the cards' boundary, so read
   // with care: nothing here may stop New plan or the form from showing.
   const folders = [...new Set([...(plans ?? []).flatMap((entry) => (entry.plan?.repository?.path ? [entry.plan.repository.path] : [])), ...recentProjects])]
@@ -137,6 +142,9 @@ interface PlannerLinks {
   review: (opened: { planId: string; approval: string; output: string }) => void
   /** Reads the plans again after a change. */
   changed: () => void
+  /** The plan whose planner was just connected, to which terminal, and how to set or clear it (CP15). */
+  connected: { planId: string; terminal: string } | null
+  setConnected: (connected: { planId: string; terminal: string } | null) => void
 }
 
 function PlanCards({ plans, starting, planner }: { plans: PlanEntry[]; starting: StartingPlan[]; planner: PlannerLinks }) {
@@ -185,7 +193,7 @@ function PlannerLink({ terminal, planner, primary = false, startedAt }: { termin
   if (gone) return <span className="text-xs text-muted">Its planner has ended.</span>
   return (
     <>
-    <button type="button" onClick={() => planner.open(terminal, startedAt)}
+    <button type="button" data-main-action onClick={() => planner.open(terminal, startedAt)}
       className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] ${primary ? 'bg-accent font-semibold text-bg' : 'border border-line text-text'}`}>
       Open its planner in Sessions
     </button>
@@ -194,7 +202,112 @@ function PlannerLink({ terminal, planner, primary = false, startedAt }: { termin
   )
 }
 
-/** start.json is written just before its planner's terminal starts: a read this soon before it may not list it yet. */
+/**
+ * Connect its planner (CP1–CP15): Simon picks which running agent is this plan's planner. The one plan.json names comes
+ * first, marked, but is never chosen for Simon: the agent wrote that file.
+ */
+function ConnectPlanner({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks }) {
+  const [open, setOpen] = useState(false)
+  const [terminals, setTerminals] = useState<OwnedTerminal[] | null | 'failed'>(null)
+  const [chosen, setChosen] = useState<string | null>(null)
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const toggle = useRef<HTMLButtonElement>(null)
+  const group = useRef<HTMLDivElement>(null)
+  const busy = useRef(false)
+  const refocus = useRef(false)
+  // A terminal Sessions no longer lists has ended: dropped, and the choice cleared (CP15).
+  const shown = Array.isArray(terminals)
+    ? [...terminals.filter((t) => t.id === plan.named), ...terminals.filter((t) => t.id !== plan.named)]
+      .filter((t) => planner.live === null || planner.live.includes(t.id))
+    : []
+  if (chosen !== null && !shown.some((t) => t.id === chosen)) setChosen(null)
+  const loaded = Array.isArray(terminals)
+
+  useEffect(() => {
+    if (open && loaded) group.current?.querySelector<HTMLInputElement>('input[type="radio"]')?.focus()
+    if (!open && refocus.current) {
+      refocus.current = false
+      toggle.current?.focus() // Back to Connect its planner once it shows again (CP15).
+    }
+  }, [open, loaded])
+
+  const show = async () => {
+    setOpen(true)
+    setTerminals(null)
+    setChosen(null)
+    setError(null)
+    setTerminals((await readTerminals()) ?? 'failed')
+  }
+  const close = () => {
+    if (busy.current) return
+    refocus.current = true
+    setOpen(false)
+  }
+  const connect = async () => {
+    if (chosen === null || busy.current) return
+    busy.current = true
+    setSending(true)
+    setError(null)
+    const done = await connectPlanner(plan.id, chosen)
+    busy.current = false
+    setSending(false)
+    if ('error' in done) {
+      setError(done.error)
+      return
+    }
+    setOpen(false)
+    planner.setConnected({ planId: plan.id, terminal: chosen })
+    planner.changed()
+  }
+
+  return (
+    <div className="flex flex-col items-start gap-2 md:col-span-3">
+      {!open && (
+        <button ref={toggle} type="button" onClick={show} className="rounded-lg border border-line px-3 py-1.5 text-[13px] text-text">
+          Connect its planner
+        </button>
+      )}
+      {open && (
+        <div className="flex w-full flex-col gap-2 rounded-lg border border-line p-3"
+          onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
+          <p className="m-0 text-[13px] text-muted">Switchboard does not know which terminal runs this plan&apos;s planner. Pick it once.</p>
+          {terminals === 'failed' && <p className="m-0 text-[13px] text-attn">Switchboard could not read its terminals. Try again.</p>}
+          {terminals === null && <p className="m-0 text-[13px] text-muted">Reading the running agents…</p>}
+          {loaded && (
+            <div ref={group} role="radiogroup" aria-label="Which terminal is this plan's planner?" className="flex flex-col gap-1">
+              {shown.length === 0 && <p className="m-0 text-[13px] text-muted">No agent is running in Switchboard.</p>}
+              {shown.map((t) => (
+                <label key={t.id} className="flex items-center gap-2 text-[13px]">
+                  <input type="radio" name={`planner-${plan.id}`} value={t.id} disabled={sending} checked={chosen === t.id} onChange={() => setChosen(t.id)} />
+                  {choiceLabel(t, t.id === plan.named)}
+                </label>
+              ))}
+            </div>
+          )}
+          {error !== null && <p role="alert" className="m-0 text-[13px] text-attn">{error}</p>}
+          <div className="flex gap-2">
+            <button type="button" onClick={connect} disabled={chosen === null || sending || !loaded}
+              className="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-semibold text-bg disabled:opacity-50">
+              Connect
+            </button>
+            <button type="button" onClick={close} disabled={sending} className="rounded-lg border border-line px-3 py-1.5 text-[13px] text-text">Cancel</button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** "Claude Code in plant-care, started 08:15", in local time (CP2, CP12); the one plan.json names is marked (CP3). */
+function choiceLabel(terminal: OwnedTerminal, named: boolean): string {
+  const agent = terminal.agent === 'codex' ? 'Codex' : 'Claude Code'
+  const folder = terminal.projectDirectory.split('/').filter(Boolean).pop() ?? terminal.projectDirectory
+  const at = new Date(terminal.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return `${agent} in ${folder}, started ${at}${named ? ' (The plan names this one)' : ''}`
+}
+
+/** The private start record precedes terminal launch: an early read may not list the terminal yet. */
 export const StartGraceMs = 30_000
 
 function failureText(failure: ReadFailure): string {
@@ -205,8 +318,20 @@ function failureText(failure: ReadFailure): string {
 
 function PlanCard({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks }) {
   const waiting = plan.state.kind === 'waiting'
+  const card = useRef<HTMLElement>(null)
+  // CP1: offered with no recorded planner, or one Sessions no longer lists; never while it runs or before it is known.
+  const recordedRuns = plan.planner !== null && (planner.live === null || planner.live.includes(plan.planner))
+  const offerConnect = plan.state.kind !== 'done' && plan.state.kind !== 'unreadable' && !recordedRuns // CP1
+  // CP15: after a connect, the card's main action takes focus once, on the first read that shows its recorded planner
+  // (a read begun before the connect may still show none); never on a later read.
+  useEffect(() => {
+    // The read must show the terminal Simon chose: on a reconnect the card first still shows the old one (CP15).
+    if (planner.connected?.planId !== plan.id || plan.planner !== planner.connected.terminal) return
+    card.current?.querySelector<HTMLElement>('[data-main-action]')?.focus()
+    planner.setConnected(null)
+  })
   return (
-    <article className={`grid grid-cols-1 items-center gap-4 rounded-xl border bg-surface px-5 py-[18px] md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,1fr)] md:gap-5 ${waiting ? 'border-attn' : 'border-line'}`}>
+    <article ref={card} className={`grid grid-cols-1 items-center gap-4 rounded-xl border bg-surface px-5 py-[18px] md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,1fr)] md:gap-5 ${waiting ? 'border-attn' : 'border-line'}`}>
       <div className="min-w-0">
         {/* Written by an agent, so shown as text only (PSEC-05). */}
         <p className="m-0 line-clamp-2 break-words text-[15px] font-semibold">{plan.idea}</p>
@@ -223,7 +348,8 @@ function PlanCard({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks 
         {plan.nextApproval && <p className="m-0 mt-1 text-xs text-muted">Next approval {plan.nextApproval.id}: {plan.nextApproval.what}</p>}
       </div>
       <PlanBadge plan={plan} planner={planner} />
-      <KeepActions planId={plan.id} archived={false} onChanged={planner.changed} />
+      {offerConnect && <ConnectPlanner plan={plan} planner={planner} />}
+      <KeepActions planId={plan.id} archived={false} onChanged={planner.changed} plannerKnown={plan.planner !== null} />
     </article>
   )
 }
@@ -261,7 +387,7 @@ function PlanBadge({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks
         <span className="text-xs text-text">{plan.sent ? plan.sent.text : state.where}</span>
         {state.here
           ? plan.offered ? (
-            <button type="button" className="whitespace-nowrap rounded-lg bg-accent px-3 py-1.5 text-[13px] font-semibold text-bg"
+            <button type="button" data-main-action className="whitespace-nowrap rounded-lg bg-accent px-3 py-1.5 text-[13px] font-semibold text-bg"
               onClick={() => (state.review ? planner.review({ planId: plan.id, ...state.review }) : planner.answer(plan.id))}>
               {state.review ? `Review ${state.review.approval}` : state.label === 'Answer questions' ? 'Answer questions' : 'Say if they are done'}
             </button>
@@ -286,7 +412,8 @@ function PlanBadge({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks
 }
 
 /** Archive (or Restore) and Delete for one plan; Delete asks first, in place (K1–K4). */
-function KeepActions({ planId, archived, onChanged }: { planId: string; archived: boolean; onChanged: () => void }) {
+/** `plannerKnown` false: Switchboard has no record of the plan's planner, so it cannot end it, and says so (CP18). */
+function KeepActions({ planId, archived, onChanged, plannerKnown = true }: { planId: string; archived: boolean; onChanged: () => void; plannerKnown?: boolean }) {
   // Archive and Delete both end the planner, so both ask first (K3, R26); Restore does not.
   const [confirming, setConfirming] = useState<'Archive' | 'Delete' | null>(null)
   const [busy, setBusy] = useState(false)
@@ -320,9 +447,11 @@ function KeepActions({ planId, archived, onChanged }: { planId: string; archived
         <div role="group" aria-label={`${confirming} this plan?`} className="flex flex-wrap items-center gap-2">
           <span className="text-[13px] font-semibold">{confirming} this plan?</span>
           <span className="text-xs text-muted">
-            {confirming === 'Delete'
-              ? 'Its plan files are removed for good, and its planner is ended. The project folder is not touched.'
-              : 'Its planner is ended. You can restore the plan later.'}
+            {plannerKnown
+              ? confirming === 'Delete'
+                ? 'Its plan files are removed for good, and its planner is ended. The project folder is not touched.'
+                : 'Its planner is ended. You can restore the plan later.'
+              : `${confirming === 'Delete' ? 'Its plan files are removed for good. The project folder is not touched.' : 'You can restore the plan later.'} Switchboard doesn't know this plan's planner. End it yourself in Sessions first.`}
           </span>
           <button type="button" disabled={busy}
             onClick={() => (confirming === 'Delete' ? act(base, 'DELETE', 'delete the plan') : act(`${base}/archive`, 'POST', 'archive the plan'))}
@@ -349,7 +478,7 @@ function Archived({ plans, onChanged }: { plans: ArchivedPlan[]; onChanged: () =
             <li key={plan.id}>
               <article className="grid grid-cols-1 gap-2 rounded-xl border border-line bg-surface px-5 py-3">
                 <p className="m-0 line-clamp-2 break-words text-[14px]">{plan.idea}</p>
-                <KeepActions planId={plan.id} archived onChanged={onChanged} />
+                <KeepActions planId={plan.id} archived onChanged={onChanged} plannerKnown={plan.plannerTerminal != null} />
               </article>
             </li>
           ))}

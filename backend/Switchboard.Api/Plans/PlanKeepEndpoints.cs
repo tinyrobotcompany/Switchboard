@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using Switchboard.Api.Security;
 using Switchboard.Application.Terminals;
@@ -61,8 +62,12 @@ public static class PlanKeepEndpoints
             return []; // Never fails the plan list (R25).
         }
 
-        return [.. archived.OrderBy(a => a.Id, StringComparer.Ordinal).Select(a => new { id = a.Id, idea = a.Idea })];
+        return [.. archived.OrderBy(a => a.Id, StringComparer.Ordinal).Select(a =>
+            new ArchivedView(a.Id, a.Idea, PlanLocks.RecordedPlanner(stateDirectory, a.Id, archived: true)))];
     }
+
+    private sealed record ArchivedView(string Id, string Idea,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? PlannerTerminal);
 
     /// <summary>
     /// The plan id as one folder name of Switchboard's own naming, or null: checked against the id pattern, then reduced to
@@ -109,9 +114,10 @@ public static class PlanKeepEndpoints
                 return refused;
             }
 
-            var planner = PlanLocks.PlannerTerminal(folder);
+            var state = archived ? Path.GetDirectoryName(Path.GetDirectoryName(parent))! : Path.GetDirectoryName(parent)!;
+            var planner = PlanLocks.RecordedPlanner(state, id, archived);
             var running = planner is not null && (await terminals.ListAsync(CancellationToken.None)).Any(t => t.Id == planner);
-            if (!archived && !running && StillStarting(folder))
+            if (!archived && !running && StillStarting(state, id, folder))
             {
                 return Error(StatusCodes.Status409Conflict, "This plan is still starting. Try again in a moment."); // R21
             }
@@ -130,11 +136,12 @@ public static class PlanKeepEndpoints
         }
     }
 
-    /// <summary>A plan whose start.json is fresh and whose planner has not written plan.json or shown its terminal yet (R21).</summary>
-    private static bool StillStarting(string folder)
+    /// <summary>A recent private start record whose planner has not written plan.json or appeared yet (R21, CP17).</summary>
+    private static bool StillStarting(string state, string id, string folder)
     {
-        var start = new FileInfo(Path.Combine(folder, "start.json"));
-        return start.Exists && !File.Exists(Path.Combine(folder, "plan.json")) && start.LastWriteTimeUtc > DateTime.UtcNow - StartWindow;
+        var now = DateTimeOffset.UtcNow;
+        return !File.Exists(Path.Combine(folder, "plan.json")) && PlanLocks.StartRecordedAt(state, id) is { } at
+            && at <= now && at > now - StartWindow;
     }
 
     private static readonly TimeSpan StartWindow = TimeSpan.FromMinutes(1);

@@ -1,7 +1,6 @@
 # PF: planner record groundwork
 
-This release adds storage alongside existing planning behavior. Record-based planner selection and the connection
-panel arrive together in the subsequent release. Existing plans continue to use their current controls.
+The foundation release added storage alongside existing planning behavior. Its temporary selection-compatibility rule is superseded by the connection rules CP5 and CP17; the storage rules below remain in force.
 
 - PF1 A successful start writes a whole JSON record outside the plan folder, under `planners/<id>.json`, with
   schemaVersion 1, the started terminal, UTC connectedAt and source `start`; file mode 0600 and directory mode 0700.
@@ -13,7 +12,5 @@ panel arrive together in the subsequent release. Existing plans continue to use 
   refused on moves (including dangling links), and deletion removes the link only. Record destinations cannot silently overwrite
   another record. Record removal must succeed before deleting the plan, so a failed removal can be retried.
   A subsequent plan-deletion failure may leave partial plan files but never a stale record. A failed record move leaves the plan and source record together and reports failure.
-- PF5 The foundation does not change planner selection: sends and archive/delete retain existing behavior even when
-  a record names another terminal. No connect endpoint or frontend behavior is introduced.
 - PF6 Existing per-plan locks serialize record lifecycle changes with archive, restore and delete. Distinct listed
   and archived plans with the same id do not share a record. All paths stay inside the state directory on macOS/Linux.

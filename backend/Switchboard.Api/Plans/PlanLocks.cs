@@ -29,31 +29,9 @@ public static class PlanLocks
     public static SemaphoreSlim For(string planId) => Locks.GetOrAdd(planId, _ => new SemaphoreSlim(1, 1));
 
     /// <summary>
-    /// The terminal Switchboard started the plan's planner in, as it recorded it in the plan's start.json (rule R6).
-    /// plan.json's <c>planner.terminal</c> is written by the agent, so it is never used to choose where to type or what to end.
+    /// Every connect, across all plans, one at a time (CP14): the check that a terminal is no other plan's planner and the
+    /// write that records it are never interleaved with another connect.
     /// </summary>
-    public static string? PlannerTerminal(string planFolder)
-    {
-        var file = new FileInfo(Path.Combine(planFolder, "start.json"));
-        try
-        {
-            // The metadata checks sit inside the try too, so a record that changes or turns unreadable is null, never an error (PRR1).
-            if (!file.Exists || file.LinkTarget is not null || file.Length > 32 * 1024)
-            {
-                return null;
-            }
-
-            using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(file.FullName));
-            return document.RootElement.TryGetProperty("terminal", out var terminal) && terminal.ValueKind == System.Text.Json.JsonValueKind.String
-                ? terminal.GetString()
-                : null;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        {
-            return null;
-        }
-    }
-    /// <summary>Serializes connection uniqueness checks with all record moves (CP14).</summary>
     public static SemaphoreSlim Connects { get; } = new(1, 1);
 
     private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;

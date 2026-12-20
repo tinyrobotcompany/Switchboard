@@ -189,13 +189,15 @@ by `at`, reads them at the revision they were written for. Every reply is checke
 `replyProblems` (shared cases in `test/fixtures/plan/reply-cases.json`), so a send is written whole or not at all.
 Texts are at most 4,000 characters, without control characters other than line breaks and tabs. A refusal is
 `{ "error" }` (400, 404 or 409). The answer is `201 { "sent", "notice": "sent" | "waiting" }`, or
-`202 { "sent", "notice": "plannerEnded", "message" }` when the planner's terminal has ended (the replies stay).
+`202 { "sent", "notice": "plannerEnded", "message" }` when the planner's terminal has ended (the replies stay), or
+`202 { "sent", "notice": "plannerUnknown", "message" }` when Switchboard has recorded no planner for the plan.
 
 **Telling the planner.** After writing a reply that acts, Switchboard sends the planner's own
 Switchboard-owned session the fixed line `Simon replied in the Plan tab. Read the plan state file.`,
-only when it waits for input, and never anything else (ADR-0011). The planner's session is the terminal Switchboard
-recorded in the plan's `start.json` when it started the plan; `planner.terminal` in plan.json, written by the
-agent, is never used to choose it. A plan with no such terminal gets nothing typed (`plannerEnded`). Its agent waits
+only when it waits for input, and never anything else (ADR-0011). The planner's session is the plan's recorded planner, from Switchboard's own planner
+record (below), written when it started the plan or when Simon connected it. Nothing in the plan folder, which the agent
+writes (`plan.json`'s `planner.terminal`, `start.json`, their times), is ever used to choose it. A plan with no recorded planner gets nothing typed
+(`plannerUnknown`). Its agent waits
 for input when its turn has finished, with no tool running: never at a permission prompt or in a question dialog,
 where Enter would pick an answer. A planner that is not waiting, or that could not be typed into, gets the line once
 it waits, one notice at a time, however many sends arrived meanwhile, since it reads every reply. Saved answers are
@@ -205,17 +207,33 @@ questions (or `S4`, or the approval) with a reply file still in `replies/`, save
 revision; the Plan tab never offers them again, and a send for one is refused (409). Comments are never held back
 by it.
 
+## Connecting a plan's planner (Simon, 2026-12-17)
+
+Switchboard keeps its own planner record for each plan, `<state>/planners/<id>.json`
+(`{ "schemaVersion": 1, "terminal", "connectedAt", "source": "start" | "connect" }`, 0600, folder 0700), outside the
+plan folder the agent writes in. It writes one when it starts a plan; Archive moves it to
+`<state>/archive/planners/<id>.json`, Restore moves it back, Delete removes it, and a new plan never takes an id that
+still has one. A plan started by hand has none: `POST /api/plans/{id}/planner` with exactly `{ "terminal" }` (at
+most 1 KiB, the id at most 64 characters) records which of Switchboard's running terminals is its planner. The terminal must be in Switchboard's
+own list now; a connect is refused (409) while the plan's recorded planner runs, or when the terminal is already
+another listed or archived plan's recorded planner. Answers saved and not yet read are announced at once. The answer is 204, or
+`{ "error" }` (400, 404, 409, 500 or 503). Plans started before planner records existed offer Connect once.
+`GET /api/plans` gives each plan `plannerTerminal`: its recorded planner, even when ended, or null. Rules CP1–CP18
+in `docs/rules/CP-connect-planner.md`.
+
 ## Archiving and deleting plans (Simon, 2026-12-16)
 
 `POST /api/plans/{id}/archive` moves `<state>/plans/<id>` to `<state>/archive/plans/<id>`;
 `POST /api/plans/archived/{id}/restore` moves it back, refused with 409 when a plan with that id is listed.
 `DELETE /api/plans/{id}` and `DELETE /api/plans/archived/{id}` remove the plan folder (a plan still starting too):
 links inside it are removed as links, and the project folder is never touched. Archiving or deleting first ends the
-plan's planner terminal (the one in its `start.json`) if it still runs, after every check that could refuse the
-change, so nothing writes to the plan afterwards. Both are refused with 409 while the plan is still starting (a start.json under a
-minute old, no plan.json, its terminal not listed yet). A new plan never takes an archived plan's id, and an archive
+plan's recorded planner if it still runs, after every check that could refuse the
+change, so nothing writes to the plan afterwards. Both are refused with 409 while the plan is still starting (a private source:start record under a
+minute old, no plan.json, its terminal not listed yet; future timestamps do not count). A new plan never takes an archived plan's id, and an archive
 folder that is a link is never used. Sends, archives, restores and deletes of one plan run one at a time. An id that is not a plan of Switchboard's own, or a folder that is a link,
-is 404. `GET /api/plans` also answers `archived: [{ "id", "idea" }]`, the idea masked.
+is 404. `GET /api/plans` also answers `archived: [{ "id", "idea", "plannerTerminal" }]`, the idea masked.
+The archived planner identity comes only from its archived private record and is null when unknown; a listed
+record with the same id is never used. Archived Delete shows the same unknown-planner warning as listed cards.
 
 ## Writing outside the repository
 
@@ -237,7 +255,7 @@ building with a board copy), a hostile but valid plan, and bad files each refuse
 `.github/scripts/plan-contracts.test.mjs` checks them all on every commit, and checks that
 `workflows/standard-1.json` is the workflow in `docs/plan/PRD.md`, word for word.
 
-## Planner-record groundwork
+## Planner-record storage
 
 Switchboard now also writes `<state>/planners/<id>.json` when it starts a plan. The record contains
 `schemaVersion: 1`, the terminal ID, `connectedAt` in UTC and `source: "start"`. Files are private (0600), in a private
@@ -245,15 +263,4 @@ folder (0700), and are written through a temporary file and rename. Archive and 
 `planners/` and `archive/planners/`; deletion removes the corresponding record. New starts reserve IDs with records
 in either location. Linked record paths are never followed, and record moves never overwrite a destination.
 
-This is additive groundwork. The current planner selection, reply notification and UI still use their existing
-behavior. The record-based selection and connection panel must ship together in the
-following change; the backend endpoint is prepared separately below. Older plans without these records remain usable in this release. See `PF-planner-record-foundation.md`
-in `docs/rules/` for the tested lifecycle rules.
-
-## Private planner metadata
-
-Plan list entries and live plan events include `plannerTerminal`, read from the private record or null. This additive field does not yet change sends or stops. Starting entries and the duplicate-start guard require a private `source: start` record dated within the previous ten minutes. Their terminal and time come from that record; `start.json` supplies descriptive text only. See `docs/rules/PRR-planner-record-reading.md`.
-
-## Connection endpoint groundwork
-
-`POST /api/plans/{id}/planner` accepts exactly `{ "terminal": "<running terminal ID>" }`, at most 1 KiB with a terminal ID of at most 64 characters. It records an owned running terminal only for a valid listed plan, refusing a running existing planner, a recent start, or a terminal already recorded by another listed or archived plan. Success is 204; refusals use `{ "error" }` with 400, 404, 409, 500 or 503. Existing unread answers are announced under the normal waiting-for-input rules. This backend prerequisite does not change UI, subsequent sends or stops; the following connection UI release makes that switch together. See `docs/rules/CP-connect-planner.md`.
+The connection endpoint, record-based selection and panel now ship together. Older plans need connecting once; an unknown planner is never inferred from agent-written files. See `PF-planner-record-foundation.md` and `CP-connect-planner.md` in `docs/rules/` for the tested lifecycle and connection rules.

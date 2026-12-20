@@ -96,11 +96,49 @@ public sealed class PlanConnectTests : IDisposable
         Assert.Equal(Planner, await KnownPlannerAsync()); // CP1: known from now on.
     }
 
+    [Fact]
+    public async Task The_connected_terminal_is_told_after_a_send_never_the_one_the_plan_file_names() // CP5
+    {
+        using (await ConnectAsync(Planner)) { }
 
+        using var response = await SendAsync(Answer("Q-07", "x"));
 
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal([(Planner, Notice)], terminals.Lines);
+    }
 
+    [Theory]
+    [InlineData("archive")]
+    [InlineData("delete")]
+    public async Task Archive_and_delete_end_the_connected_planner(string action) // CP5
+    {
+        using (await ConnectAsync(Planner)) { }
 
+        using var response = action == "archive"
+            ? await RequestAsync(HttpMethod.Post, $"/api/plans/{id}/archive")
+            : await RequestAsync(HttpMethod.Delete, $"/api/plans/{id}");
 
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal([Planner], terminals.Stops);
+    }
+
+    [Fact]
+    public async Task A_planner_file_the_agent_writes_in_its_plan_folder_is_never_trusted() // CP4
+    {
+        File.WriteAllText(Path.Combine(Folder, "planner.json"), $$"""{"schemaVersion":1,"terminal":"{{Other}}","source":"connect","connectedAt":"2026-12-17T08:00:00Z"}""");
+
+        Assert.Null(await KnownPlannerAsync());
+        using (var sent = await SendAsync(Answer("Q-07", "x")))
+        {
+            Assert.Equal("plannerUnknown", await NoticeOf(sent));
+        }
+
+        using var deleted = await RequestAsync(HttpMethod.Delete, $"/api/plans/{id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        await Task.Delay(300);
+        Assert.Empty(terminals.Lines);
+        Assert.Empty(terminals.Stops);
+    }
 
     [Fact]
     public async Task Archive_moves_the_record_with_the_plan_restore_brings_it_back_and_delete_removes_it() // CP4
@@ -127,7 +165,26 @@ public sealed class PlanConnectTests : IDisposable
         Assert.False(File.Exists(Connection));
     }
 
+    [Fact]
+    public async Task A_start_json_alone_chooses_no_planner_whatever_its_time() // CP17
+    {
+        state.WriteStartOnly(id, Other); // Written, or rewritten, by the agent in its own plan folder.
+        File.SetLastWriteTimeUtc(Path.Combine(Folder, "start.json"), DateTime.UtcNow + TimeSpan.FromDays(1));
 
+        Assert.Null(await KnownPlannerAsync());
+        using (var sent = await SendAsync(Answer("Q-07", "x")))
+        {
+            Assert.Equal("plannerUnknown", await NoticeOf(sent));
+        }
+
+        using (var connected = await ConnectAsync(Planner)) // Never "still starting": its time is the agent's (CP16).
+        {
+            Assert.Equal(HttpStatusCode.NoContent, connected.StatusCode);
+        }
+
+        state.WriteStartOnly(id, Other); // Touched again after the connect: the record still wins.
+        Assert.Equal(Planner, await KnownPlannerAsync());
+    }
 
     [Fact]
     public async Task Answers_saved_before_connecting_are_announced_at_once() // CP6
@@ -156,29 +213,28 @@ public sealed class PlanConnectTests : IDisposable
         Assert.Empty(terminals.Lines);
     }
 
-    [Theory]
-    [InlineData("busy")]
-    [InlineData("permission")]
-    [InlineData("question")]
-    public async Task Connecting_announces_saved_answers_only_after_the_planner_waits(string stateBefore) // CP6
+    [Fact]
+    public async Task A_send_to_a_plan_whose_planner_is_not_known_says_how_to_connect_it_never_that_it_ended() // CP7
     {
-        using (var saved = await SendAsync(Answer("Q-07", "x"))) Assert.Equal(HttpStatusCode.Accepted, saved.StatusCode);
-        app.Sessions.Receive(new SessionEvent(PlannerSession, null, DateTimeOffset.UtcNow, "{}",
-            stateBefore == "busy" ? new ToolCallStarted("t1", "Bash", "ls")
-                : new AttentionRaised(stateBefore == "permission" ? AttentionKind.PermissionPrompt : AttentionKind.QuestionToSimon, null)));
-        using var connected = await ConnectAsync(Planner);
-        Assert.Equal(HttpStatusCode.NoContent, connected.StatusCode);
-        await Task.Delay(300);
-        Assert.Empty(terminals.Lines);
-        Waiting(PlannerSession);
-        await Eventually(() => terminals.Lines.Count == 1);
-        await Task.Delay(300);
-        Assert.Equal([(Planner, Notice)], terminals.Lines);
+        using var response = await SendAsync(Answer("Q-07", "x"));
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("plannerUnknown", body.GetProperty("notice").GetString());
+        Assert.Equal("Saved. Switchboard does not know this plan's planner: connect it from the plan's card.", body.GetProperty("message").GetString());
     }
 
+    [Fact]
+    public async Task A_send_to_a_connected_planner_that_has_ended_still_says_it_ended() // CP7
+    {
+        using (await ConnectAsync(Planner)) { }
+        terminals.Listed.RemoveAll(t => t.Id == Planner);
 
+        using var response = await SendAsync(Answer("Q-07", "x"));
 
-
+        Assert.Equal("plannerEnded", await NoticeOf(response));
+        Assert.Equal(Planner, await KnownPlannerAsync()); // CP1: recorded, even when ended.
+    }
 
     [Fact]
     public async Task Connecting_again_is_refused_while_the_connected_planner_runs() // CP8
@@ -196,7 +252,7 @@ public sealed class PlanConnectTests : IDisposable
     [Fact]
     public async Task Connecting_is_refused_while_the_planner_Switchboard_started_runs() // CP8
     {
-        WriteStart(id, Planner);
+        state.WriteStart(id, Planner);
 
         using var response = await ConnectAsync(Other);
 
@@ -276,7 +332,40 @@ public sealed class PlanConnectTests : IDisposable
         Assert.False(Directory.Exists(Connections) && Directory.EnumerateFileSystemEntries(Connections).Any());
     }
 
+    [Theory]
+    [InlineData("a link")]
+    [InlineData("too large")]
+    [InlineData("not JSON")]
+    [InlineData("no terminal")]
+    public async Task A_planner_file_Switchboard_cannot_trust_is_no_connection_and_never_fails_the_list(string because) // CP11
+    {
+        state.WriteRecord(id, Planner, DateTimeOffset.UtcNow);
+        Assert.Equal(Planner, await KnownPlannerAsync());
+        File.Delete(Connection);
+        switch (because)
+        {
+            case "a link":
+                var elsewhere = Path.Combine(state.Root, "elsewhere.json");
+                File.WriteAllText(elsewhere, $$"""{"schemaVersion":1,"terminal":"{{Planner}}","source":"connect","connectedAt":"2026-12-17T08:00:00Z"}""");
+                File.CreateSymbolicLink(Connection, elsewhere);
+                break;
+            case "too large":
+                File.WriteAllText(Connection, $$"""{"schemaVersion":1,"terminal":"{{Planner}}","source":"connect","connectedAt":"2026-12-17T08:00:00Z","pad":"{{new string('a', 33 * 1024)}}"}""");
+                break;
+            case "not JSON":
+                File.WriteAllText(Connection, "{ not json");
+                break;
+            default:
+                File.WriteAllText(Connection, """{"schemaVersion":1,"source":"connect","connectedAt":"2026-12-17T08:00:00Z"}""");
+                break;
+        }
 
+        Assert.Null(await KnownPlannerAsync());
+        using var response = await SendAsync(Answer("Q-07", "x"));
+        Assert.Equal("plannerUnknown", await NoticeOf(response));
+        await Task.Delay(300);
+        Assert.Empty(terminals.Lines);
+    }
 
     [Fact]
     public async Task A_write_that_fails_leaves_no_file_and_the_plan_unchanged() // CP13
@@ -367,7 +456,7 @@ public sealed class PlanConnectTests : IDisposable
     public async Task A_terminal_already_the_planner_of_another_listed_plan_is_refused() // CP14
     {
         var second = state.AddFixture("good/switchboard-build");
-        WriteStart(second, Planner);
+        state.WriteStart(second, Planner);
 
         using var response = await ConnectAsync(Planner);
 
@@ -422,6 +511,34 @@ public sealed class PlanConnectTests : IDisposable
         Assert.False(File.Exists(Connection));
     }
 
+    [Theory]
+    [InlineData("planners", "planners")]
+    [InlineData("archive/planners", "archive/planners")]
+    [InlineData("archive/planners", "archive")] // Cannot enter the archive: whether its records exist cannot be told.
+    public async Task Planner_records_that_cannot_be_listed_refuse_the_connect_and_write_nothing(string records, string locked) // CP13, CP14
+    {
+        var folder = Path.Combine(state.Root, records);
+        var closed = Path.Combine(state.Root, locked);
+        Directory.CreateDirectory(folder);
+        File.SetUnixFileMode(closed, locked == records ? UnixFileMode.UserWrite | UnixFileMode.UserExecute : UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        try
+        {
+            // Precondition: the folder really cannot be listed (not true as root or where modes are ignored).
+            Assert.ThrowsAny<UnauthorizedAccessException>(() => Directory.EnumerateFiles(folder).ToList());
+
+            using var response = await ConnectAsync(Planner);
+
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+            Assert.Equal("Switchboard could not read its planner records. Try again.", await ErrorOf(response));
+        }
+        finally
+        {
+            File.SetUnixFileMode(closed, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        Assert.False(File.Exists(Connection));
+    }
+
     [Fact]
     public async Task A_terminal_already_the_planner_of_an_archived_plan_is_refused() // CP14
     {
@@ -431,7 +548,7 @@ public sealed class PlanConnectTests : IDisposable
             Assert.Equal(HttpStatusCode.NoContent, archived.StatusCode);
         }
 
-        WriteRecord(second, Planner, DateTimeOffset.UtcNow - TimeSpan.FromHours(1), archived: true);
+        state.WriteRecord(second, Planner, DateTimeOffset.UtcNow - TimeSpan.FromHours(1), archived: true);
 
         using var response = await ConnectAsync(Planner);
 
@@ -443,7 +560,7 @@ public sealed class PlanConnectTests : IDisposable
     [Fact]
     public async Task A_plan_still_starting_is_never_connected() // CP16
     {
-        WriteStart(id, "1e1e1e1e-2f4f-4c55-9d8a-3f1f1e0f9a09", ago: TimeSpan.FromSeconds(5)); // Its terminal is not listed yet.
+        state.WriteStart(id, "1e1e1e1e-2f4f-4c55-9d8a-3f1f1e0f9a09", ago: TimeSpan.FromSeconds(5)); // Its terminal is not listed yet.
 
         using var response = await ConnectAsync(Planner);
 
@@ -455,7 +572,7 @@ public sealed class PlanConnectTests : IDisposable
     [Fact]
     public async Task A_record_dated_in_the_future_never_blocks_connecting() // CP16
     {
-        WriteRecord(id, "1e1e1e1e-2f4f-4c55-9d8a-3f1f1e0f9a09", DateTimeOffset.UtcNow + TimeSpan.FromDays(1), source: "start");
+        state.WriteRecord(id, "1e1e1e1e-2f4f-4c55-9d8a-3f1f1e0f9a09", DateTimeOffset.UtcNow + TimeSpan.FromDays(1), source: "start");
 
         using var response = await ConnectAsync(Planner);
 
@@ -463,14 +580,41 @@ public sealed class PlanConnectTests : IDisposable
         Assert.Equal(Planner, await KnownPlannerAsync());
     }
 
+    [Fact]
+    public async Task A_listed_plan_and_an_archived_plan_with_the_same_id_never_share_a_record() // CP4
+    {
+        state.WriteRecord(id, Other, DateTimeOffset.UtcNow - TimeSpan.FromHours(1), archived: true);
+        Directory.CreateDirectory(Path.Combine(state.Root, "archive", "plans", id));
+        File.Copy(state.PlanFile(id), Path.Combine(state.Root, "archive", "plans", id, "plan.json"));
+        using (var connected = await ConnectAsync(Planner))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, connected.StatusCode);
+        }
 
+        using var deleted = await RequestAsync(HttpMethod.Delete, $"/api/plans/archived/{id}");
+
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Equal([Other], terminals.Stops); // The archived plan's own planner, never the listed one's.
+        Assert.Equal(Planner, await KnownPlannerAsync());
+    }
 
     private void Waiting(string session) =>
         app.Sessions.Receive(new SessionEvent(session, null, DateTimeOffset.UtcNow, "{}", new AttentionRaised(AttentionKind.Finished, null)));
 
     /// <summary>The terminal GET /api/plans says Switchboard knows as this plan's planner (CP1, CP5).</summary>
 
-
+    [Theory]
+    [InlineData("POST", "/archive")]
+    [InlineData("DELETE", "")]
+    public async Task An_agent_written_start_time_never_blocks_keep_actions(string method, string suffix) // CP17
+    {
+        File.Delete(Path.Combine(Folder, "plan.json"));
+        state.WriteStartOnly(id, "not-a-running-terminal");
+        File.SetLastWriteTimeUtc(Path.Combine(Folder, "start.json"), DateTime.UtcNow.AddDays(1));
+        using var response = await RequestAsync(new HttpMethod(method), $"/api/plans/{id}{suffix}");
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Empty(terminals.Stops);
+    }
 
 
     [Fact]
@@ -524,7 +668,7 @@ public sealed class PlanConnectTests : IDisposable
         var listed = Path.Combine(state.Plans, second);
         var archived = Path.Combine(state.Root, "archive", "plans", second);
         if (restore) { Directory.CreateDirectory(Path.GetDirectoryName(archived)!); Directory.Move(listed, archived); }
-        WriteRecord(second, Planner, DateTimeOffset.UtcNow.AddHours(-1), archived: restore);
+        state.WriteRecord(second, Planner, DateTimeOffset.UtcNow.AddHours(-1), archived: restore);
         var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         terminals.ListHold = hold;
         var connect = ConnectAsync(Planner);
@@ -607,20 +751,23 @@ public sealed class PlanConnectTests : IDisposable
 
         Assert.True(condition());
     }
-
-    private void WriteStart(string plan, string terminal, TimeSpan? ago = null)
+    [Theory]
+    [InlineData("busy")]
+    [InlineData("permission")]
+    [InlineData("question")]
+    public async Task Connecting_announces_saved_answers_only_after_the_planner_waits(string stateBefore) // CP6
     {
-        state.WriteStart(plan, terminal);
-        WriteRecord(plan, terminal, DateTimeOffset.UtcNow - (ago ?? TimeSpan.FromMinutes(2)), source: "start");
-    }
-
-    private void WriteRecord(string plan, string terminal, DateTimeOffset at, bool archived = false, string source = "connect")
-    {
-        var folder = archived ? Path.Combine(state.Root, "archive", "planners") : Connections;
-        Directory.CreateDirectory(folder);
-        File.WriteAllText(Path.Combine(folder, plan + ".json"), new JsonObject
-        {
-            ["schemaVersion"] = 1, ["terminal"] = terminal, ["connectedAt"] = at.ToString("O"), ["source"] = source
-        }.ToJsonString());
+        using (var saved = await SendAsync(Answer("Q-07", "x"))) Assert.Equal(HttpStatusCode.Accepted, saved.StatusCode);
+        app.Sessions.Receive(new SessionEvent(PlannerSession, null, DateTimeOffset.UtcNow, "{}",
+            stateBefore == "busy" ? new ToolCallStarted("t1", "Bash", "ls")
+                : new AttentionRaised(stateBefore == "permission" ? AttentionKind.PermissionPrompt : AttentionKind.QuestionToSimon, null)));
+        using var connected = await ConnectAsync(Planner);
+        Assert.Equal(HttpStatusCode.NoContent, connected.StatusCode);
+        await Task.Delay(300);
+        Assert.Empty(terminals.Lines);
+        Waiting(PlannerSession);
+        await Eventually(() => terminals.Lines.Count == 1);
+        await Task.Delay(300);
+        Assert.Equal([(Planner, Notice)], terminals.Lines);
     }
 }
