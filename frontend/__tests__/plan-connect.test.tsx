@@ -78,6 +78,14 @@ describe('Connect its planner (CP)', () => {
     expect(within(card).queryByRole('button', { name: 'Open its planner in Sessions' })).toBeNull()
   })
 
+  test('CP1: a card whose plan cannot be read never offers Connect its planner', async () => {
+    serve(() => ({ plans: [{ ...entry(null), unreadable: true }], starting: [] }))
+    const { card } = await showCard()
+
+    expect(within(card).getByText('Could not be read')).toBeDefined() // Precondition: the card is the unreadable one.
+    expect(within(card).queryByRole('button', { name: 'Connect its planner' })).toBeNull()
+  })
+
   test('CP1: a list from an older Switchboard, with no plannerTerminal, offers Connect its planner and no link', async () => {
     const older: Partial<PlanEntry> = entry(null, a2)
     delete older.plannerTerminal

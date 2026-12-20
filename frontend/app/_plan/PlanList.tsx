@@ -321,7 +321,7 @@ function PlanCard({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks 
   const card = useRef<HTMLElement>(null)
   // CP1: offered with no recorded planner, or one Sessions no longer lists; never while it runs or before it is known.
   const recordedRuns = plan.planner !== null && (planner.live === null || planner.live.includes(plan.planner))
-  const offerConnect = plan.state.kind !== 'done' && !recordedRuns
+  const offerConnect = plan.state.kind !== 'done' && plan.state.kind !== 'unreadable' && !recordedRuns // CP1
   // CP15: after a connect, the card's main action takes focus once, on the first read that shows its recorded planner
   // (a read begun before the connect may still show none); never on a later read.
   useEffect(() => {

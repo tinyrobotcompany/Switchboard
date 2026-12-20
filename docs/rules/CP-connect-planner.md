@@ -12,7 +12,8 @@ is in Switchboard's own list of terminals now.
 ## Behaviours
 
 - CP1 A plan card offers **Connect its planner** when the plan has no recorded planner, or its recorded planner is not
-  running. A card whose recorded planner runs never offers it. `GET /api/plans` gives every plan `plannerTerminal`: the
+  running. A card whose recorded planner runs never offers it, and neither does a card whose plan cannot be read (it says
+  "Could not be read"; Connect would only answer that the plan is not there). `GET /api/plans` gives every plan `plannerTerminal`: the
   recorded planner, even when it has ended, or null. The Plan tab treats a missing `plannerTerminal` (an older
   Switchboard) as null; any other value that is not a string makes the list unreadable, like any malformed entry.
 - CP2 Connect its planner opens a panel on the card listing the agents running now in Switchboard's own terminals,
@@ -31,7 +32,8 @@ is in Switchboard's own list of terminals now.
 - CP6 Answers already saved and not yet read when Simon connects are announced at once: the planner is told with the
   usual fixed line, under the usual rules (only when it waits for input, one notice at a time).
 - CP7 A send to a plan with no recorded planner says so and how to fix it, both in the answer and on the answer form's
-  screen after Send: "Saved. Switchboard does not know this plan's planner: connect it from the plan's card." A plan
+  screen and the approval review's screen after Send: "Saved. Switchboard does not know this plan's planner: connect it
+  from the plan's card." A plan
   whose recorded planner is not running still gets "Saved. Its planner has ended: start it again to read them."
 - CP8 Connecting again is allowed only while the recorded planner is not running (it ended, or Simon resumed the plan
   in another terminal); while it runs, Connect is refused with "This plan's planner is connected and running."
@@ -50,7 +52,10 @@ is in Switchboard's own list of terminals now.
 - CP13 (e) A failed write (disk full, no permission) leaves no `planner.json` and no temporary file, and answers 500
   with "Switchboard could not record the planner. Try again."; the plan is unchanged. When Switchboard cannot read its
   own list of terminals, Connect answers 503 with "Switchboard could not read its terminals. Try again." and writes
-  nothing.
+  nothing. When it cannot list its listed or archived planner records folder, or cannot tell whether one
+  exists (a folder above it cannot be entered), Connect answers 503 with "Switchboard could not read its planner
+  records. Try again." and writes nothing: only a folder that is not there is an empty one. A single record file that
+  cannot be read stays no record (CP11).
 - CP14 (f) Connect runs under the plan's lock, shared with sends, archive, restore and delete, so two connects, or a
   connect during a delete, never interleave: a connect waiting behind a delete answers 404 and makes nothing. The check
   that a terminal is not already the recorded planner of another plan, listed or archived, and the write, run under one lock shared

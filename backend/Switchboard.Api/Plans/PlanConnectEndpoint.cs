@@ -92,7 +92,13 @@ public static class PlanConnectEndpoint
                     }
                 }
 
-                if (OtherRecordsName(state, id, terminal))
+                var taken = OtherRecordsName(state, id, terminal);
+                if (taken is null)
+                {
+                    return Error(StatusCodes.Status503ServiceUnavailable, "Switchboard could not read its planner records. Try again."); // CP13
+                }
+
+                if (taken.Value)
                 {
                     return Error(StatusCodes.Status409Conflict, "That terminal is already the planner of another plan."); // CP14
                 }
@@ -146,15 +152,18 @@ public static class PlanConnectEndpoint
         }
     }
 
-    /// <summary>Whether another plan's record, listed or archived, already names this terminal (CP14).</summary>
-    private static bool OtherRecordsName(string state, string id, string terminal)
+    /// <summary>
+    /// Whether another plan's record, listed or archived, already names this terminal (CP14); null when a records folder
+    /// cannot be listed, or whether it exists cannot be told, so the check never passes on an error (CP13).
+    /// </summary>
+    private static bool? OtherRecordsName(string state, string id, string terminal)
     {
         foreach (var archived in new[] { false, true })
         {
             var folder = PlanLocks.RecordsFolder(state, archived);
-            if (!PlanLocks.RecordsAreOwn(state, archived) || !Directory.Exists(folder))
+            if (!PlanLocks.RecordsAreOwn(state, archived))
             {
-                continue;
+                continue; // A link is never read (PF4).
             }
 
             IEnumerable<string> files;
@@ -162,9 +171,13 @@ public static class PlanConnectEndpoint
             {
                 files = [.. Directory.EnumerateFiles(folder, "*.json")];
             }
+            catch (DirectoryNotFoundException)
+            {
+                continue; // Only a folder that is not there is an empty one.
+            }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                continue;
+                return null;
             }
 
             foreach (var file in files)

@@ -511,6 +511,34 @@ public sealed class PlanConnectTests : IDisposable
         Assert.False(File.Exists(Connection));
     }
 
+    [Theory]
+    [InlineData("planners", "planners")]
+    [InlineData("archive/planners", "archive/planners")]
+    [InlineData("archive/planners", "archive")] // Cannot enter the archive: whether its records exist cannot be told.
+    public async Task Planner_records_that_cannot_be_listed_refuse_the_connect_and_write_nothing(string records, string locked) // CP13, CP14
+    {
+        var folder = Path.Combine(state.Root, records);
+        var closed = Path.Combine(state.Root, locked);
+        Directory.CreateDirectory(folder);
+        File.SetUnixFileMode(closed, locked == records ? UnixFileMode.UserWrite | UnixFileMode.UserExecute : UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        try
+        {
+            // Precondition: the folder really cannot be listed (not true as root or where modes are ignored).
+            Assert.ThrowsAny<UnauthorizedAccessException>(() => Directory.EnumerateFiles(folder).ToList());
+
+            using var response = await ConnectAsync(Planner);
+
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+            Assert.Equal("Switchboard could not read its planner records. Try again.", await ErrorOf(response));
+        }
+        finally
+        {
+            File.SetUnixFileMode(closed, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        Assert.False(File.Exists(Connection));
+    }
+
     [Fact]
     public async Task A_terminal_already_the_planner_of_an_archived_plan_is_refused() // CP14
     {

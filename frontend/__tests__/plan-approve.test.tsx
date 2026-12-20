@@ -516,6 +516,7 @@ describe('deciding (APU7–APU10)', () => {
   test.each([
     ['waiting', { sent: 1, notice: 'waiting' }, 201, 'Saved. The planner is told once it finishes what it is doing.'],
     ['plannerEnded', { sent: 1, notice: 'plannerEnded', message: 'Saved. Its planner has ended: start it again to read them.' }, 202, 'Saved. Its planner has ended: start it again to read them.'],
+    ['plannerUnknown (CP7)', { sent: 1, notice: 'plannerUnknown', message: "Saved. Switchboard does not know this plan's planner: connect it from the plan's card." }, 202, "Saved. Switchboard does not know this plan's planner: connect it from the plan's card."],
   ])('a send the planner reads later (%s) says so (APU9)', async (_, body, status, text) => {
     serve(() => [entry(a1())], { reply: () => answer(status, body) })
     const view = await openReview()

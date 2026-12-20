@@ -235,7 +235,7 @@ function Outcome({ result, ending, approval, updated, comment }: {
   if (result) {
     return (
       <p role="status" className="m-0 text-[15px]">
-        {result.notice === 'plannerEnded'
+        {result.notice === 'plannerEnded' || result.notice === 'plannerUnknown'
           ? result.message
           : result.notice === 'waiting'
             ? 'Saved. The planner is told once it finishes what it is doing.'
