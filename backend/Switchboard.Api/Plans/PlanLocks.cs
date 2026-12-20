@@ -35,13 +35,14 @@ public static class PlanLocks
     public static string? PlannerTerminal(string planFolder)
     {
         var file = new FileInfo(Path.Combine(planFolder, "start.json"));
-        if (!file.Exists || file.LinkTarget is not null || file.Length > 32 * 1024)
-        {
-            return null;
-        }
-
         try
         {
+            // The metadata checks sit inside the try too, so a record that changes or turns unreadable is null, never an error (PRR1).
+            if (!file.Exists || file.LinkTarget is not null || file.Length > 32 * 1024)
+            {
+                return null;
+            }
+
             using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(file.FullName));
             return document.RootElement.TryGetProperty("terminal", out var terminal) && terminal.ValueKind == System.Text.Json.JsonValueKind.String
                 ? terminal.GetString()
@@ -199,13 +200,14 @@ public static class PlanLocks
     private static string? Field(string path, string name)
     {
         var file = new FileInfo(path);
-        if (!file.Exists || file.LinkTarget is not null || file.Length > 32 * 1024)
-        {
-            return null;
-        }
-
         try
         {
+            // The metadata checks sit inside the try too, so a record that changes or turns unreadable is null, never an error (PRR1).
+            if (!file.Exists || file.LinkTarget is not null || file.Length > 32 * 1024)
+            {
+                return null;
+            }
+
             using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(file.FullName));
             return document.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
                 && document.RootElement.TryGetProperty(name, out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String
