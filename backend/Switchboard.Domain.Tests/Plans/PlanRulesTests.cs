@@ -12,6 +12,21 @@ public sealed class PlanRulesTests
     private static readonly PlanWorkflow Workflow = PlanFixtures.Workflow();
 
     [Theory]
+    [InlineData("plant-care-a1", -1)]
+    [InlineData("plant-care-a1", 32)]
+    [InlineData("plant-care-s3", 1)]
+    public void Invalid_opening_revision_cannot_change_the_reply_revision(string fixture, int opening) // AR5
+    {
+        var folder = $"good/{fixture}";
+        var plan = PlanFixtures.Plan(folder);
+        plan["waitingFor"]!["approvalRevision"] = opening;
+        var element = PlanFixtures.Element(plan);
+        Assert.Contains(PlanRules.Problems("plant-care", element, Workflow, PlanFixtures.FilesOf(folder)),
+            problem => problem.Contains("approvalRevision", StringComparison.Ordinal));
+        Assert.Equal((long)plan["revision"]!, PlanReplies.ReplyRevision(element));
+    }
+
+    [Theory]
     [InlineData("good/plant-care-s3", "plant-care")]
     [InlineData("good/plant-care-a2", "plant-care")]
     [InlineData("good/switchboard-build", "switchboard-plan")]

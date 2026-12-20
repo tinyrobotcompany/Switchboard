@@ -246,6 +246,18 @@ test('replies: "more follow-ups" answers the wait for the end of the follow-up q
   assert.deepEqual(validate(schema.plan, recorded), []);
 });
 
+test('AR1 only approval waits accept a nonnegative integer approvalRevision', () => {
+  for (const [fixture, value, valid] of [
+    ['plant-care-a1', 0, true], ['plant-care-a1', -1, false], ['plant-care-a1', 1.5, false],
+    ['plant-care-a1', '29', false], ['plant-care-a1', null, false], ['plant-care-s3', 1, false],
+  ]) {
+    const plan = loadPlan(fixture);
+    plan.waitingFor.approvalRevision = value;
+    assert.equal(validate(schema.plan, plan).length === 0, valid, fixture + ' ' + value);
+  }
+});
+
+// AR2 covers the same wait across comment revisions.
 // #171: the reply rules as a shared table, read here and by the backend's Domain tests, so the two never drift.
 test('every shared reply case gets the problem it names, or none', () => {
   const { cases } = JSON.parse(readFileSync(path.join(fixtures, 'reply-cases.json'), 'utf8'));

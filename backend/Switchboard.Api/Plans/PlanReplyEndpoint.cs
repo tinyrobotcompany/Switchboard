@@ -76,6 +76,9 @@ public static partial class PlanReplyEndpoint
                 return Error(StatusCodes.Status404NotFound, NotThere); // Never made again by the send (R7).
             }
 
+            // AR3. Validate what the tab saw first, then use one revision for both the file and its contents.
+            send = send with { Revision = PlanReplies.ReplyRevision(good.Plan) };
+
             // A reply the planner has not read yet is never sent again, whatever revision it was for (R23, APB11);
             // comments are never held back by it.
             var unread = PlanView.Unread(Path.Combine(planFolder, "replies"));
