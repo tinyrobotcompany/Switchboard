@@ -1,6 +1,10 @@
 {
   "about": "Recorded outputs in the plan history (docs/rules/RR-review-recorded.md, planProblems): read by .github/scripts/plan-contracts.test.mjs and the backend's Domain tests, so both apply the same rules. Each case: the good plan plant-care-a1 (waiting for A1 on its stack review), an optional patch (waitingFor, step statuses, outputs and files added), history entries added after its own, and every plan problem expected, in order.",
   "cases": [
+    {"name":"AR1 opening revision 0","patch":{"waitingFor":{"kind":"approval","step":"S5","approval":"A1","outputs":["stack-review"],"approvalRevision":0}},"history":[],"problems":[]},
+    {"name":"AR1 opening revision 29","patch":{"waitingFor":{"kind":"approval","step":"S5","approval":"A1","outputs":["stack-review"],"approvalRevision":29}},"history":[],"problems":[]},
+    {"name":"AR1 opening revision 31","patch":{"waitingFor":{"kind":"approval","step":"S5","approval":"A1","outputs":["stack-review"],"approvalRevision":31}},"history":[],"problems":[]},
+    {"name":"AR1 opening revision 32","patch":{"waitingFor":{"kind":"approval","step":"S5","approval":"A1","outputs":["stack-review"],"approvalRevision":32}},"history":[],"problems":["approvalRevision exceeds the plan revision"]},
     {
       "name": "RR6: waiting for A1, never asked to change",
       "history": [

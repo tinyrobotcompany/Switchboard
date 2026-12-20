@@ -56,6 +56,7 @@ export function planProblems(plan, workflow, files) {
     }
     if (waiting.kind === 'followUpsDone' && waiting.step !== 'S4') problems.push('the end of the follow-up questions is only waited for in S4');
     if (waiting.kind === 'approval') {
+      if (waiting.approvalRevision > plan.revision) problems.push('approvalRevision exceeds the plan revision');
       const closes = workflow.steps.find((s) => s.id === waiting.step)?.approval;
       if (closes !== waiting.approval) problems.push(`${waiting.approval} does not close ${waiting.step}`);
       for (const id of waiting.outputs) if (!plan.outputs.some((o) => o.id === id)) problems.push(`waiting for unknown output ${id}`);
@@ -100,8 +101,11 @@ function historyProblems(plan) {
 /** Problems with a reply Switchboard is about to write, against the plan as it stands. */
 export function replyProblems(reply, plan) {
   if (reply.planId !== plan.id) return ['the reply is for another plan'];
-  if (reply.revision !== plan.revision) return ['the plan has moved on: reload it'];
   const waiting = plan.waitingFor;
+  const sameApproval = waiting?.kind === 'approval' && waiting.approval === reply.target
+    && ['approve', 'requestChanges', 'comment'].includes(reply.kind);
+  const opening = sameApproval ? waiting.approvalRevision ?? plan.revision : plan.revision;
+  if (!(reply.revision >= opening && reply.revision <= plan.revision)) return ['the plan has moved on: reload it'];
   if (reply.target.startsWith('Q-') || reply.target.startsWith('F-')) {
     const question = plan.questions.find((q) => q.id === reply.target);
     if (!question) return [`there is no question ${reply.target}`];

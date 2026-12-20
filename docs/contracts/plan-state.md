@@ -34,7 +34,7 @@ express are in `.github/scripts/plan-contracts.mjs` (`planProblems`, `replyProbl
 |---|---|
 | `schemaVersion` | `1`. |
 | `id` | The folder name: lower case, digits and `-`, at most 64 characters. |
-| `revision` | Raised by the planner on every write. A reply names the revision Simon saw. |
+| `revision` | Raised by the planner on every write. The tab submits the revision Simon saw. See approval waits below. |
 | `updatedAt` | When the planner last wrote the file. |
 | `idea` | Simon's idea, as he typed it (at most 4,000 characters). |
 | `repository` | `path` (absolute; for a new repository the folder it is created in, or `null` when not yet chosen), `name` (`owner/name`, `null` until known), `isNew`. |
@@ -133,7 +133,19 @@ Switchboard never writes `plan.json`. Each reply from Simon is one new file in `
 | `requestChanges` | the approval the plan waits for | the comment, required | `null` |
 | `comment` | the approval the plan waits for | the comment, required | `null` (the whole output) or `{ "output", "id" }` (one part of an output that approval is for) |
 
-Each also carries `schemaVersion`, `planId`, the `revision` Simon saw, `at` and `source` (`tab`).
+Each also carries `schemaVersion`, `planId`, `revision`, `at` and `source` (`tab`).
+
+**Approval waits (AR1–AR3).** The planner sets the optional `waitingFor.approvalRevision` to the plan
+revision that first waits for this approval. It stays fixed as comments advance the plan revision.
+Ending the wait discards it. A revised review opens a new wait with its own revision. Only approval
+waits allow this field. It is a nonnegative integer no greater than the plan revision.
+
+Switchboard checks the submitted revision before writing. For comments, approval and requests for changes
+on the same approval, both Switchboard and the planner accept revisions from the opening revision through
+the current one inclusive. Switchboard writes the opening revision in these replies and uses it for the
+decision filename and the check in `done/`. This gives every tab the same decision file for the entire wait.
+Other replies and plans without the field still require the current revision. Upgrade Switchboard before
+using a planner that writes the new field because older readers refuse unknown fields.
 
 **Acting once (PIX-09).** Before writing, Switchboard reads `plan.json` and refuses the reply when
 `replyProblems` finds one: another plan, an old revision ("the plan has moved on: reload it"), an

@@ -14,6 +14,22 @@ public sealed record PlanReplyPart(string Output, string Id);
 /// </summary>
 public static class PlanReplies
 {
+    /// <summary>One decision file per approval wait, even when comments advance the plan revision.</summary>
+    public static long ReplyRevision(JsonElement plan)
+    {
+        return OpeningRevision(plan) ?? plan.GetProperty("revision").GetInt64();
+    }
+
+    internal static long? OpeningRevision(JsonElement plan)
+    {
+        var waiting = plan.GetProperty("waitingFor");
+        return waiting.ValueKind == JsonValueKind.Object && waiting.GetProperty("kind").GetString() == "approval"
+            && waiting.TryGetProperty("approvalRevision", out var opening) && opening.ValueKind == JsonValueKind.Number
+            && opening.TryGetInt64(out var first) && first >= 0
+            && plan.GetProperty("revision").TryGetInt64(out var current) && first <= current
+            ? first : null;
+    }
+
     public static IReadOnlyList<string> Problems(PlanReply reply, JsonElement plan)
     {
         if (reply.PlanId != plan.GetProperty("id").GetString())
@@ -21,13 +37,16 @@ public static class PlanReplies
             return ["the reply is for another plan"];
         }
 
-        if (reply.Revision != plan.GetProperty("revision").GetInt64())
+        var waiting = plan.GetProperty("waitingFor");
+        var waitingKind = waiting.ValueKind == JsonValueKind.Object ? waiting.GetProperty("kind").GetString() : null;
+        var current = plan.GetProperty("revision").GetInt64();
+        var sameApproval = waitingKind == "approval" && waiting.GetProperty("approval").GetString() == reply.Target
+            && reply.Kind is "approve" or "requestChanges" or "comment";
+        if (reply.Revision < (sameApproval ? ReplyRevision(plan) : current) || reply.Revision > current)
         {
             return ["the plan has moved on: reload it"];
         }
 
-        var waiting = plan.GetProperty("waitingFor");
-        var waitingKind = waiting.ValueKind == JsonValueKind.Object ? waiting.GetProperty("kind").GetString() : null;
         if (reply.Target.StartsWith("Q-", StringComparison.Ordinal) || reply.Target.StartsWith("F-", StringComparison.Ordinal))
         {
             JsonElement? found = null;
