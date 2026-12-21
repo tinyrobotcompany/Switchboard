@@ -58,10 +58,19 @@ export function Delivery({ receipt, remaining = false, ended = false }: { receip
   )
 }
 
+/** Comments can advance the revision without opening a new approval (AR1). */
+export function pending({ plan, unreadable }: PlanEntry, receipt: Receipt) {
+  const wait = plan.waitingFor
+  if (unreadable || plan.revision < receipt.revision) return false
+  return wait?.kind === 'approval'
+    ? receipt.targets.includes(wait.approval) && (wait.approvalRevision ?? plan.revision) <= receipt.revision
+    : plan.revision === receipt.revision
+}
+
 export function withReceipts(plans: PlanEntry[], receipts: Map<string, Receipt>): PlanEntry[] {
   return plans.map(entry => {
     const receipt = receipts.get(entry.plan?.id)
-    if (!receipt || entry.unreadable || entry.plan.revision !== receipt.revision) return entry
+    if (!receipt || !pending(entry, receipt)) return entry
     return { ...entry, sent: [...new Set([...(entry.sent ?? []), ...receipt.targets])] }
   })
 }

@@ -9,7 +9,7 @@ export type PlannerAgent = 'claudeCode' | 'codex'
 /** What a plan waits for from Simon (plan-state.md, `waitingFor`). */
 export type WaitingFor =
   | { kind: 'answers' | 'followUpsDone'; step: string; approval: null; outputs: [] }
-  | { kind: 'approval'; step: string; approval: string; outputs: string[] }
+  | { kind: 'approval'; step: string; approval: string; approvalRevision?: number; outputs: string[] }
 
 export interface PlanQuestion {
   id: string

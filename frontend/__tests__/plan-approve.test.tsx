@@ -877,6 +877,10 @@ test('PTC7 PTC8 PTC10 PTC14 PTC15 PTC16 changes receipt is focused, read-only an
   expect(within(view).queryByRole('button', { name: /Approve A1|Request changes/ })).toBeNull()
   const changed = a1()
   changed.revision++
+  current = entry({...changed, waitingFor: Object.assign({}, changed.waitingFor, {approvalRevision: changed.revision - 1})})
+  await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+  expect(result.textContent).toContain('reading your decision')
+  changed.revision++
   changed.waitingFor = null
   changed.steps.find(step => step.id === 'S5')!.status = 'working'
   current = { ...entry(changed), plannerTerminal:'running' }

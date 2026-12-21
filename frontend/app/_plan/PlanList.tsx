@@ -4,7 +4,7 @@ import { refusalText } from '../_overview/refusal'
 import { useEffect, useRef, useState } from 'react'
 import { readTerminals, type OwnedTerminal } from '../_overview/terminals'
 import { changePlan, connectPlanner, type ArchivedPlan, type PlanEntry, type ReadFailure, type StartingPlan } from './api'
-import { withReceipts, Activity, Delivery, complete, decisionTitle, type Receipt } from './Activity'
+import { withReceipts, pending, Activity, Delivery, complete, decisionTitle, type Receipt } from './Activity'
 import { AnswerForm } from './AnswerForm'
 import { ApprovalReview } from './ApprovalReview'
 import { clearDraft } from './answers'
@@ -206,7 +206,7 @@ function PlanCards({ plans, starting, planner, receipts, dates }: {
 }) {
   const rows = plans.map(entry => {
     const receipt = receipts.get(entry.plan.id)
-    const current = entry.plan.revision === receipt?.revision && !entry.unreadable ? receipt : undefined
+    const current = receipt && pending(entry, receipt) ? receipt : undefined
     return {
       id: entry.plan.id,
       at: dates.get(entry.plan.id),
@@ -229,6 +229,7 @@ function PlanCards({ plans, starting, planner, receipts, dates }: {
 
 /** A plan just started: shown at once, until its planner writes plan.json (#197, B2). */
 function StartingCard({ plan, planner }: { plan: StartingPlan; planner: PlannerLinks }) {
+  const ended = plannerGone(plan.terminal, planner, plan.startedAt)
   const folder = plan.repository.path.split('/').filter(Boolean).pop() ?? plan.repository.path
   return (
     <article className="grid grid-cols-1 items-center gap-4 rounded-xl border border-line bg-surface px-5 py-[18px] md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,1fr)] md:gap-5">
@@ -240,9 +241,9 @@ function StartingCard({ plan, planner }: { plan: StartingPlan; planner: PlannerL
           <span className="truncate">{plan.repository.path}</span>
         </p>
       </div>
-      <p className="m-0 text-[13px] text-muted">Its planner is reading your idea.</p>
+      <p className="m-0 text-[13px] text-muted">{ended ? 'Startup stopped.' : 'Its planner is reading your idea.'}</p>
       <div className="flex flex-col items-start gap-1 md:items-end md:text-right">
-        <Activity label="Starting" startedAt={plan.startedAt} />
+        {!ended && <Activity label="Starting" startedAt={plan.startedAt} />}
         <PlannerLink terminal={plan.terminal} planner={planner} startedAt={plan.startedAt} />
       </div>
       <KeepActions planId={plan.id} archived={false} onChanged={planner.changed} />
