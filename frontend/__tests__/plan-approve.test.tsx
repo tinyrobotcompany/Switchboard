@@ -205,7 +205,11 @@ describe('the review (APU3–APU6)', () => {
     const keep = rowOf(view, 'Language and runtime')
     expect(within(keep).getByText('Keep')).toBeDefined()
     expect(within(keep).getByText('An iPhone app with a small backend (Q-07, Q-13)')).toBeDefined()
-    expect(within(keep).getByText('Based on Q-07, Q-13')).toBeDefined()
+    // PSR1 PSR2 Both older and improved planner output use the recorded questions.
+    expect(keep.textContent).toContain('Keeps the standard: ' + stackReview.layers[0].standard)
+    for (const index of [6,12]) expect(keep.textContent).toContain(waitingForA1.questions[index].text)
+    expect(keep.textContent!.indexOf(waitingForA1.questions[6].text)).toBeLessThan(keep.textContent!.indexOf(waitingForA1.questions[12].text))
+    expect(keep.textContent).not.toContain('Based on Q-07')
     expect(within(keep).getByText('Kotlin Multiplatform')).toBeDefined()
     expect(within(keep).getByText('For: Familiar to many developers')).toBeDefined()
     expect(within(keep).getByText('Against: Outside the standard; a second toolchain to maintain')).toBeDefined()
@@ -216,13 +220,64 @@ describe('the review (APU3–APU6)', () => {
     const change = rowOf(view, 'Frontend or mobile')
     expect(within(change).getByText('Change')).toBeDefined()
     expect(within(change).getByText('SwiftUI only')).toBeDefined()
+    expect(change.textContent).toMatch(/From\s*:?\s*SwiftUI; Next.js for web.*To\s*:?\s*SwiftUI only/)
     expect(within(change).getByText('ADR: Plant care ships no web front end')).toBeDefined()
     expect(within(rowOf(view, 'AI and agent frameworks')).getByText('Not applicable')).toBeDefined()
+    const unused = rowOf(view, 'AI and agent frameworks')
+    expect(unused.textContent).toContain(stackReview.layers[8].reason)
+    expect(unused.textContent).not.toMatch(/From:|To:|Keeps the standard/)
 
     // Each fact sits in its own layer's row, and nowhere else.
     const shown = stackReview.facts.filter((fact) => within(rowOf(view, labelOf(fact.layer))).queryByText(fact.fact) !== null)
     expect(shown).toHaveLength(stackReview.facts.length)
     expect(within(view).getAllByText(/^checked \d{4}-\d{2}-\d{2}$/)).toHaveLength(stackReview.facts.length)
+  })
+
+  test('PSR1 PSR2 PSR3 legacy labels, missing references and the exact submitted review', async () => {
+    vi.useFakeTimers({shouldAdvanceTime:true})
+    const review = structuredClone(stackReview)
+    const layer = review.layers[2]
+    layer.adr = 'ADR: ADR: Use a native app'
+    layer.basedOn = ['Q-07','F-99']
+    const plan = a1()
+    plan.questions[6].text = '<img src=x> Which device?'
+    let current = plan
+    serve(() => [entry(current)], {review: () => answer(200, reviewOf(current === plan ? review : stackReview))})
+    const view = await openReview()
+    const check = () => {
+      const legend = within(view).getByText(/Keep.*Change.*Not applicable.*A1.*stack/i)
+      expect(legend.compareDocumentPosition(within(view).getByRole('table')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      const row = rowOf(view, 'Frontend or mobile')
+      expect(within(row).getByText('ADR: Use a native app')).toBeDefined()
+      expect(row.textContent).toContain(plan.questions[6].text)
+      expect(row.querySelector('img')).toBeNull()
+      expect(row.textContent).toMatch(/question unavailable.*F-99/i)
+    }
+    check()
+    fireEvent.click(button(view, 'Approve A1'))
+    fireEvent.click(button(dialog('Approve the stack review?'), 'Approve'))
+    const expand = await within(view).findByRole('button', {name:'Show the stack review you approved'})
+    current = a1()
+    current.revision++
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+    fireEvent.click(expand)
+    check()
+    expect(within(view).queryByRole('button', {name:/Approve A1|Request changes|Send/})).toBeNull()
+    expect(within(view).queryByRole('textbox')).toBeNull()
+  })
+
+  test.each(['missing','refused'])('PSR3 the visible review keeps its question text when a refresh is %s', async mode => {
+    vi.useFakeTimers({shouldAdvanceTime:true})
+    const original = a1()
+    let rows = [entry(original)]
+    serve(() => rows, {review: () => rows[0]?.plan === original ? answer(200, reviewOf()) : answer(404, {})})
+    const view = await openReview()
+    const newer = a1()
+    newer.revision++
+    newer.questions[6].text = 'Changed after the review'
+    rows = mode === 'missing' ? [] : [entry(newer)]
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+    expect(rowOf(view, 'Frontend or mobile').textContent).toContain(original.questions[6].text)
   })
 
   test('each fact is shown in its own layer\'s row, whatever the order of the facts (APU4)', async () => {
@@ -369,12 +424,15 @@ describe('deciding (APU7–APU10)', () => {
     const { posted } = serve(() => [entry(a1())], { review: () => answer(200, reviewOf(stackReview, 33)) })
     const view = await openReview()
     expect(a1().revision).toBe(31) // Precondition: the list says 31; the server read the review at 33.
+    expect(rowOf(view, 'Frontend or mobile').textContent).toContain(waitingForA1.questions[6].text) // PSR2
 
     fireEvent.click(button(view, 'Approve A1'))
     fireEvent.click(button(dialog('Approve the stack review?'), 'Approve'))
 
     await waitFor(() => expect(posted).toHaveLength(1))
     expect(posted[0].body.revision).toBe(33)
+    fireEvent.click(await within(view).findByRole('button', {name:'Show the stack review you approved'}))
+    expect(rowOf(view, 'Frontend or mobile').textContent).toContain(waitingForA1.questions[6].text)
   })
 
   test('a review answer without the revision it was read at is not shown (APU13, APB20)', async () => {
