@@ -45,6 +45,17 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
   const [connected, setConnected] = useState<{ planId: string; terminal: string } | null>(null)
   // A plan that left the list drops the request (CP15); its card clears it once a read shows its recorded planner.
   if (connected !== null && plans !== null && !plans.some((entry) => entry.plan?.id === connected.planId)) setConnected(null)
+  // A reconnect replaces the private start record. Keep the date already shown for each
+  // continuously listed plan, even while the answer form or review replaces the cards.
+  const [dates, setDates] = useState(new Map<string, string>())
+  const currentDates = new Map<string, string>()
+  for (const { plan, startedAt } of plans ?? []) {
+    const at = startedAt ?? dates.get(plan?.id) ?? plan?.history?.[0]?.at
+    if (at && plan?.id) currentDates.set(plan.id, at)
+  }
+  if (plans && (dates.size !== currentDates.size || [...currentDates].some(([id, at]) => dates.get(id) !== at))) {
+    setDates(currentDates)
+  }
   const [receipts, setReceipts] = useState(new Map<string, Receipt>())
   const focusId = useRef<string | null>(null)
   const list = useRef<HTMLElement>(null)
@@ -136,14 +147,14 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
       {reviewing !== null && (
         // Inside the boundary too: a review of unexpected shape breaks only this view, never the tab (APU2, R11).
         <PlanBoundary resetKey={reviewing} onBack={() => setReviewing(null)}>
-          <ApprovalReview entry={reviewingEntry} approval={reviewing.approval} outputId={reviewing.output}
+          <ApprovalReview entry={reviewingEntry} ended={!!reviewingEntry?.plannerTerminal && plannerGone(reviewingEntry.plannerTerminal, planner, reviewingEntry.startedAt)} approval={reviewing.approval} outputId={reviewing.output}
             onClose={() => { focusId.current = reviewing.planId; setReviewing(null) }} onSent={receipt => saved(reviewing.planId, receipt)} />
         </PlanBoundary>
       )}
 
       {plans !== null && any && answeringPlan === null && reviewing === null && (
         <PlanBoundary resetKey={plans}>
-          <PlanCards receipts={receipts} plans={visible} starting={fresh} planner={planner} />
+          <PlanCards dates={currentDates} receipts={receipts} plans={visible} starting={fresh} planner={planner} />
         </PlanBoundary>
       )}
 
@@ -170,15 +181,15 @@ interface PlannerLinks {
   setConnected: (connected: { planId: string; terminal: string } | null) => void
 }
 
-function PlanCards({ plans, starting, planner, receipts }: {
-  plans: PlanEntry[]; starting: StartingPlan[]; planner: PlannerLinks; receipts: Map<string, Receipt>
+function PlanCards({ plans, starting, planner, receipts, dates }: {
+  plans: PlanEntry[]; starting: StartingPlan[]; planner: PlannerLinks; receipts: Map<string, Receipt>; dates: Map<string, string>
 }) {
   const rows = plans.map(entry => {
     const receipt = receipts.get(entry.plan.id)
     const current = entry.plan.revision === receipt?.revision && !entry.unreadable ? receipt : undefined
     return {
       id: entry.plan.id,
-      at: entry.startedAt ?? entry.plan.history?.[0]?.at,
+      at: dates.get(entry.plan.id),
       card: <PlanCard plan={summarise(entry)} planner={planner} receipt={current} />,
     }
   })
@@ -351,7 +362,7 @@ function PlanCard({ plan, planner, receipt }: { plan: PlanSummary; planner: Plan
   const waiting = plan.state.kind === 'waiting' && (plan.offered || !plan.state.here)
   const card = useRef<HTMLElement>(null)
   // CP1: offered with no recorded planner, or one Sessions no longer lists; never while it runs or before it is known.
-  const recordedRuns = plan.planner !== null && !plannerGone(plan.planner, planner)
+  const recordedRuns = plan.planner !== null && !plannerGone(plan.planner, planner, plan.startedAt)
   const offerConnect = plan.state.kind !== 'paused' && plan.state.kind !== 'done' && plan.state.kind !== 'unreadable' && !recordedRuns // CP1
   // CP15: after a connect, the card's main action takes focus once, on the first read that shows its recorded planner
   // (a read begun before the connect may still show none); never on a later read.
@@ -382,7 +393,7 @@ function PlanCard({ plan, planner, receipt }: { plan: PlanSummary; planner: Plan
             <strong>{decisionTitle(receipt.kind)}</strong>
             <p className="my-1 text-sm">{decisionNext(receipt.kind)}</p>
           </>}
-          <Delivery receipt={receipt} remaining={plan.offered} />
+          <Delivery receipt={receipt} remaining={plan.offered} ended={!!plan.planner && !recordedRuns} />
         </div>}
       </div>
       <PlanBadge receipt={receipt} plan={plan} planner={planner} />
@@ -417,14 +428,14 @@ function segmentColour(step: StepMark, waiting: boolean): string {
 function PlanBadge({ plan, planner, receipt }: { plan: PlanSummary; planner: PlannerLinks; receipt?: Receipt }) {
   const { state } = plan
   const terminal = plan.planner ?? null
-  if (state.kind === 'working' && terminal && plannerGone(terminal, planner)) {
+  if (state.kind === 'working' && terminal && plannerGone(terminal, planner, plan.startedAt)) {
     return <span role="status" className="text-sm text-attn">Its planner has ended. Connect a planner to continue.</span>
   }
   if (state.kind === 'paused') return <p role="status" className="m-0 text-sm">{complete}</p>
   if (state.kind === 'waiting' && !plan.offered && plan.sent) {
     return <div className="flex flex-col items-start gap-1 md:items-end md:text-right">
       {!receipt && <span role="status">{plan.sent.text}</span>}
-      <PlannerLink terminal={terminal} planner={planner} primary />
+      <PlannerLink terminal={terminal} startedAt={plan.startedAt} planner={planner} primary />
     </div>
   }
   if (state.kind === 'waiting') {
@@ -440,8 +451,8 @@ function PlanBadge({ plan, planner, receipt }: { plan: PlanSummary; planner: Pla
               onClick={() => (state.review ? planner.review({ planId: plan.id, ...state.review }) : planner.answer(plan.id))}>
               {state.review ? `Review ${state.review.approval}` : state.label === 'Answer questions' ? 'Answer questions' : 'Say if they are done'}
             </button>
-          ) : <PlannerLink terminal={terminal} planner={planner} primary /> /* Everything sent: still leads to its planner (R16). */
-          : <PlannerLink terminal={terminal} planner={planner} primary />}
+          ) : <PlannerLink terminal={terminal} startedAt={plan.startedAt} planner={planner} primary /> /* Everything sent: still leads to its planner (R16). */
+          : <PlannerLink terminal={terminal} startedAt={plan.startedAt} planner={planner} primary />}
       </div>
     )
   }
@@ -460,7 +471,7 @@ function PlanBadge({ plan, planner, receipt }: { plan: PlanSummary; planner: Pla
           Last updated <time dateTime={plan.updatedAt}>{new Date(plan.updatedAt).toLocaleString()}</time>
         </span>}
       </> : <span className="text-xs text-muted">Nothing needed from you now.</span>}
-      {state.kind !== 'done' && <PlannerLink terminal={terminal} planner={planner} />}
+      {state.kind !== 'done' && <PlannerLink terminal={terminal} startedAt={plan.startedAt} planner={planner} />}
     </div>
   )
 }

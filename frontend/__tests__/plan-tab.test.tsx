@@ -557,3 +557,31 @@ test('PTC9 a known ended planner does not show active work', () => {
     expect(row.querySelector('.motion-safe\\:animate-spin')).toBeNull()
   } finally { cleanup() }
 })
+
+test('PTC1 reconnecting or replacing a history window never promotes a card on refresh', () => {
+  const older = { ...s3, startedAt:'2026-01-01T10:00:00Z' }
+  const newer = { ...build, startedAt:'2026-01-02T10:00:00Z' }
+  const props = {failure:null,onChanged:()=>{}}
+  try {
+    const view = render(<PlanList {...props} plans={[older,newer]} />)
+    const first = () => screen.getAllByRole('article')[0].textContent
+    expect(first()).toContain(build.plan.idea)
+    const reconnected = {...s3, plannerTerminal:'another',plan:{...s3.plan,history:[{at:'2026-01-03T10:00:00Z'}]}}
+    view.rerender(<PlanList {...props} plans={[reconnected,newer]}/>)
+    expect(first()).toContain(build.plan.idea)
+  } finally { cleanup() }
+})
+
+test('PTC3 PTC9 a terminal list from before the plan started cannot mark the new planner as ended', () => {
+  const working = structuredClone(s3)
+  working.plan.waitingFor = null
+  working.plan.steps.find(s => s.id === 'S3')!.status = 'working'
+  const startedAt = '2026-01-02T10:00:00Z'
+  try {
+    render(<PlanList plans={[{...working,startedAt,plannerTerminal:'fresh'}]} failure={null}
+      liveTerminals={[]} liveReadAt={Date.parse(startedAt)-5000} onChanged={()=>{}}/>)
+    const row = screen.getByRole('article')
+    expect(row.textContent).toContain('Planner working')
+    expect(row.textContent).not.toMatch(/has ended|Connect its planner/)
+  } finally {cleanup()}
+})

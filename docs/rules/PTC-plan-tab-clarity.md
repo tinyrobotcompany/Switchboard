@@ -45,7 +45,7 @@ tell what happened, who acts next and where, without checking the terminal.
   A comment alone leaves the decision open. Back to plans focuses that card, or the list heading if gone.
 - PTC9 For answers and decisions, distinguish notified, queued, ended and unknown planners. Show activity
   while the notified planner processes the reply. For queued replies say when notification will happen.
-  For ended or unknown planners keep the recovery message. Never claim a saved reply was read.
+  For ended or unknown planners keep the recovery message. If the planner exits after notification, stop activity on both the panel and card even without a new revision. Never claim a saved reply was read.
   On reload or in another tab, show only details the current records establish. If only the target is
   known, say “Decision sent” without guessing which. Never offer the same pending action again.
 - PTC10 Keep the sender’s confirmation through background refresh in this view. The first refresh showing a new state replaces

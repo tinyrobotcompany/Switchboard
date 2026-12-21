@@ -37,7 +37,7 @@ export function decisionNext(kind: Receipt['kind']) {
   return kind === 'approve' ? complete : 'Next: the planner revises the stack review. You will review it again.'
 }
 
-export function Delivery({ receipt, remaining = false }: { receipt: Receipt; remaining?: boolean }) {
+export function Delivery({ receipt, remaining = false, ended = false }: { receipt: Receipt; remaining?: boolean; ended?: boolean }) {
   const { kind, targets, result } = receipt
   const decision = kind === 'approve' || kind === 'requestChanges'
   const title = kind === 'followUpsDone' ? 'You finished the follow-up questions.'
@@ -47,10 +47,11 @@ export function Delivery({ receipt, remaining = false }: { receipt: Receipt; rem
     <div className="flex flex-col items-start gap-1 text-sm">
       {!decision && <strong>{title}</strong>}
       {'message' in result ? <span role="status">{result.message}</span>
+        : ended ? <span role="status">Saved. Its planner has ended. Connect a planner to continue.</span>
         : result.notice === 'waiting' ? <span>Saved. The planner is told once it finishes what it is doing.</span>
-          : <>
+          : remaining ? null : <>
             <Activity label={decision ? 'Sent. The planner is reading your decision.' : 'Planner working'} />
-            {!decision && !remaining && <span>{kind === 'followUpsDone' ? 'The stack review comes next.'
+            {!decision && <span>{kind === 'followUpsDone' ? 'The stack review comes next.'
               : kind === 'moreFollowUps' ? 'The next question will appear here.'
               : 'The card will change when there are follow-up questions or the next step starts.'} Nothing to do now.</span>}
           </>}

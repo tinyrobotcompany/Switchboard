@@ -23,8 +23,9 @@ type Decision = 'approve' | 'request'
  * The review of one approval, opened from its plan's row. `entry` is the plan as last read, or null once it left the
  * list; the view stays open either way, so Simon sees what happened and keeps a comment he typed (APU12).
  */
-export function ApprovalReview({ entry, approval, outputId, onClose, onSent }: {
+export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSent }: {
   entry: PlanEntry | null
+  ended: boolean
   approval: string
   outputId: string
   onClose: () => void
@@ -152,7 +153,7 @@ export function ApprovalReview({ entry, approval, outputId, onClose, onSent }: {
               {result.kind === 'requestChanges' && <blockquote className="m-0 max-w-full whitespace-pre-wrap break-words border-l-2 border-line pl-3">{comment}</blockquote>}
               {!entry ? <p>This plan is no longer there.</p> : entry.unreadable ? <p>This plan cannot be read right now.</p>
                 : entry.plan.revision === result.revision && entry.plan.waitingFor?.approval === approval
-                  ? <Delivery receipt={result} />
+                  ? <Delivery receipt={result} ended={ended} />
                   : result.kind === 'requestChanges' && <p>{entry.plan.waitingFor?.approval === approval
                     ? 'The revised review is ready. Return to plans to review it.' : 'The planner is revising the stack review.'}</p>}
               <p className="m-0">{decisionNext(result.kind)}</p>

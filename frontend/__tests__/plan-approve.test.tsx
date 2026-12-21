@@ -1,3 +1,4 @@
+import { PlanList } from '../app/_plan/PlanList'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useEffect } from 'react'
@@ -918,4 +919,26 @@ test('PTC7 PTC8 PTC11 approval shows the actual decision on panel and card, even
   expect(card.textContent).not.toMatch(/Simon approves|Your turn/)
   expect(card.textContent).toContain('The technology review is complete. Writing the PRD is the next step, but this functionality is not available yet.')
   expect(document.activeElement).toBe(card)
+})
+
+test('PTC9 planner exits after notification without changing revision on the receipt and card', async () => {
+  const waiting = { ...entry(a1()), plannerTerminal: 'test-planner' }
+  serve(() => [waiting])
+  const props = {plans:[waiting], failure:null, onChanged:()=>{}}
+  const page = render(<PlanList {...props} liveTerminals={['test-planner']} />)
+  fireEvent.click(screen.getByRole('button', {name:'Review A1'}))
+  fireEvent.click(await screen.findByRole('button', {name:'Approve A1'}))
+  fireEvent.click(button(dialog('Approve the stack review?'), 'Approve'))
+  const panel = await screen.findByRole('status', {name:'Decision sent'})
+  expect(panel.textContent).toContain('reading your decision')
+  page.rerender(<PlanList {...props} liveTerminals={[]} />)
+  const check = (scope: HTMLElement) => {
+    expect(scope.textContent).toContain('You approved the tech stack')
+    expect(scope.textContent).toMatch(/planner has ended.*connect/i)
+    expect(scope.textContent).not.toContain('reading your decision')
+    expect(scope.querySelector('.motion-safe\\:animate-spin')).toBeNull()
+  }
+  check(panel)
+  fireEvent.click(screen.getByRole('button',{name:'Back to plans'}))
+  check(screen.getByRole('article'))
 })

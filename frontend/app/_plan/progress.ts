@@ -25,6 +25,7 @@ export type Standing =
 
 export interface PlanSummary {
   updatedAt: string
+  startedAt?: string
   id: string
   idea: string
   repository: { label: string; path: string | null; isNew: boolean }
@@ -47,7 +48,7 @@ export interface PlanSummary {
 /** S11 and S12 are the Build view's steps (PRD §5.1, PUI-03). */
 const BuildSteps = new Set(['S11', 'S12'])
 
-export function summarise({ plan, workflow, unreadable = false, sent = [], plannerTerminal = null }: PlanEntry): PlanSummary {
+export function summarise({ plan, workflow, startedAt, unreadable = false, sent = [], plannerTerminal = null }: PlanEntry): PlanSummary {
   // An approval closes its step, so the next one is the first whose step is not finished. The history cannot say:
   // it may hold only the latest entries.
   const finished = new Set(plan.steps.filter((s) => s.status === 'done' || s.status === 'notApplicable').map((s) => s.id))
@@ -59,6 +60,7 @@ export function summarise({ plan, workflow, unreadable = false, sent = [], plann
   return {
     id: plan.id,
     updatedAt: plan.updatedAt,
+    startedAt,
     idea: plan.idea,
     repository: {
       label: plan.repository.name ?? plan.repository.path ?? 'Repository not named yet',

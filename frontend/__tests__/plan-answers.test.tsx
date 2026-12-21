@@ -739,6 +739,8 @@ test('PTC6 PTC9 PTC16 partial send returns focus to the card and offers only rem
     expect(row.textContent).toContain('Sent 1 answer.')
     expect(row.textContent).toContain('Your turn: answer 3 questions')
     expect(row.textContent).not.toContain('Nothing to do')
+    expect(row.textContent).not.toContain("Planner working")
+    expect(row.querySelector(".motion-safe\\:animate-spin")).toBeNull()
     expect(within(row).getByRole('button', { name: 'Answer questions' })).toBeDefined()
   } finally { cleanup(); vi.unstubAllGlobals(); localStorage.clear() }
 })
