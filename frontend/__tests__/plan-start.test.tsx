@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { PlanTabs } from '../app/_plan/PlanTabs'
 import { SignedIn } from './support/signedIn'
 import type { PlanEntry, PlanState } from '../app/_plan/api'
@@ -33,6 +33,89 @@ async function openForm() {
 const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } })
 
 describe('starting a plan from the Plan tab (PIX-01)', () => {
+  test.each([['Folder', '/Users/me/Projects/'], ['Create it in', '/home/me/Projects/']])('PIF1 PIF2 PIF3 keyboard completion in %s', async (name, example) => {
+    const folders = [example + 'alpha', example + 'beta']
+    const fetcher = vi.fn(async (url: string) => url === '/api/plans'
+      ? answer(200, {plans:[existing], folderExample:example}) : answer(200, {folders}))
+    vi.stubGlobal('fetch', fetcher)
+    const form = await openForm()
+    if (name !== 'Folder') {
+      fireEvent.click(screen.getByLabelText('New project'))
+      expect(form.textContent).toContain('plant-care')
+      expect(form.textContent).toContain('owner/name')
+    }
+    expect(form.querySelector('[placeholder]')).toBeNull()
+    const input = screen.getByRole('textbox', {name, description:/Tab.*Escape/i})
+    expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toContain(example)
+    expect(input).toHaveProperty('value', '')
+    expect(form.textContent).toContain(example)
+    input.focus()
+    const key = (code:string) => fireEvent.keyDown(input, {key:code, code})
+    key('Tab')
+    await screen.findByText(folders[0])
+    expect(input).toHaveProperty('value', example)
+    expect(fetcher.mock.calls.at(-1)?.[0]).toBe('/api/folders?path=' + encodeURIComponent(example))
+    key('Escape')
+    key('Escape')
+    expect(screen.queryByText(folders[0])).toBeNull()
+    expect(document.activeElement).toBe(input)
+    expect(input).toHaveProperty('value', example)
+    expect(key('Tab')).toBe(true)
+    type(input, example + 'a')
+    key('Tab')
+    await screen.findByText(folders[0])
+    key('ArrowDown')
+    key('ArrowDown')
+    key('ArrowUp')
+    key('Enter')
+    expect(input).toHaveProperty('value', folders[0] + '/')
+    expect(screen.queryByText(folders[0])).toBeNull()
+    expect(fireEvent.keyDown(input, {key:'Tab', code:'Tab', shiftKey:true})).toBe(true)
+    expect(form.isConnected).toBe(true)
+  })
+
+  test.each(['unchanged','Escape','outside','edit','switch','blur','close'])('PIF3 PIF4 delayed completion after %s', async action => {
+    const pending: (() => void)[] = []
+    const lookup = vi.fn(() => new Promise(resolve => {
+      pending.push(() => resolve(answer(200, {folders:['/home/a','/home/b']})))
+    }))
+    vi.stubGlobal('fetch', (url:string) => url === '/api/plans' ? answer(200, {plans:[existing]}) : lookup())
+    await openForm()
+    const input = screen.getByRole('textbox', {name:'Folder'})
+    input.focus()
+    type(input, '/home/')
+    for (let i=0;i<2;i++) fireEvent.keyDown(input, {key:'Tab', code:'Tab'})
+    expect(lookup).toHaveBeenCalledTimes(1)
+    if (action === 'Escape') fireEvent.keyDown(input, {key:'Escape',code:'Escape'})
+    if (action === 'outside') fireEvent.pointerDown(document.body)
+    if (action === 'blur') { input.blur(); input.focus() }
+    if (action === 'close') fireEvent.click(screen.getByText('Cancel'))
+    if (action === 'edit') { type(input, '/home/c'); type(input, '/home/') }
+    if (action === 'switch') {
+      fireEvent.click(screen.getByLabelText('New project'))
+      fireEvent.click(screen.getByLabelText('Existing folder'))
+    }
+    await act(async () => pending[0]())
+    if (action === 'unchanged') {
+      expect(screen.getByText('/home/a')).toBeDefined()
+      fireEvent.pointerDown(document.body)
+    }
+    expect(screen.queryByText('/home/a')).toBeNull()
+  })
+
+  test.each([200,500])('PIF1 PIF2 without an example manual completion handles %i', async status => {
+    vi.stubGlobal('fetch', (url:string) => url === '/api/plans' ? answer(200,{plans:[existing]}) : answer(status,{folders:[]}))
+    await openForm()
+    const input = screen.getByRole('textbox', {name:'Folder'})
+    input.focus()
+    expect(fireEvent.keyDown(input,{key:'Tab',code:'Tab'})).toBe(true)
+    type(input,'/home/no-match')
+    fireEvent.keyDown(input,{key:'Tab',code:'Tab'})
+    await screen.findByText(status === 200 ? /No folder matches/ : /Could not read/)
+    expect(input).toHaveProperty('value','/home/no-match')
+    type(input,'/home/edit')
+    expect(input).toHaveProperty('value','/home/edit')
+  })
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()

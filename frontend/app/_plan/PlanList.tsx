@@ -16,7 +16,7 @@ import { StartPlan } from './StartPlan'
  * The Plan tab's list of plans (PUI-01, WF-07, mockup screen 1) and the start form (PIX-01).
  * `plans` is null until the first answer; `failure` says why the latest read did not work.
  */
-export function PlanList({ plans, receiptState, starting: startingPlans = [], archived = [], failure, recentProjects = [], onChanged, liveTerminals = null, liveReadAt = null, endedPlanners = new Map<string, number>(), plannerNote = null, onOpenPlanner = () => {} }: {
+export function PlanList({ plans, folderExample, receiptState, starting: startingPlans = [], archived = [], failure, recentProjects = [], onChanged, liveTerminals = null, liveReadAt = null, endedPlanners = new Map<string, number>(), plannerNote = null, onOpenPlanner = () => {} }: {
   plans: PlanEntry[] | null
   receiptState?: ReturnType<typeof useReceipts>
   /** Plans started whose planner has not written plan.json yet (#197), shown at once as starting. */
@@ -25,6 +25,7 @@ export function PlanList({ plans, receiptState, starting: startingPlans = [], ar
   archived?: ArchivedPlan[]
   /** Why the latest read failed, or null when it worked. */
   failure: ReadFailure | null
+  folderExample?: string
   /** Folders Simon worked in recently, from the session overview. */
   recentProjects?: string[]
   onChanged: () => void
@@ -139,7 +140,7 @@ export function PlanList({ plans, receiptState, starting: startingPlans = [], ar
         </p>
       )}
 
-      {starting && <StartPlan folders={folders} onStarted={started} onCancel={() => setStarting(false)} />}
+      {starting && <StartPlan folderExample={folderExample} folders={folders} onStarted={started} onCancel={() => setStarting(false)} />}
 
       {plans === null && !failure && <p className="m-0 text-muted">Loading plans…</p>}
 

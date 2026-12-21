@@ -52,7 +52,7 @@ export function useFolderCompletion(folder: string, setFolder: (folder: string) 
 }
 
 /** The longest start the paths share, so Tab completes as far as they agree. */
-function sharedStart(paths: string[]): string {
+export function sharedStart(paths: string[]): string {
   return paths.reduce((shared, path) => {
     let i = 0
     while (i < shared.length && i < path.length && shared[i] === path[i]) i++
