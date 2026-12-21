@@ -475,15 +475,20 @@ describe('Plan card clarity', () => {
     expect(screen.queryByText(/41 s/)).toBeNull()
     expect(vi.getTimerCount()).toBe(0)
   })
-  test('PTC3 PTC5 working has activity, step name, timestamp and explicit instruction', () => {
+  test.each(['S3', 'S4', 'S5'])('PTC3 PTC4 PTC5 working %s shows only the current instruction', step => {
     const working = structuredClone(s3)
     working.plannerTerminal = 'running'
     working.plan.waitingFor = null
-    working.plan.steps.find(s => s.id === 'S3')!.status = 'working'
+    for (const s of working.plan.steps) {
+      if (s.id === step) break
+      s.status = 'done'
+    }
+    working.plan.steps.find(s => s.id === step)!.status = 'working'
     render(<PlanList plans={[working]} failure={null} onChanged={() => {}} />)
     const row = screen.getByRole('article')
     expect(row.textContent).toContain('Planner working')
-    expect(row.textContent).toContain(workflow.steps.find(s => s.id === 'S3')!.name)
+    expect(row.textContent).toContain(workflow.steps.find(s => s.id === step)!.name)
+    expect(row.textContent).not.toMatch(/Next approval|review the tech stack/i)
     expect(row.textContent).toMatch(/Nothing to do now/i)
     expect(row.textContent).toContain('Last updated')
     expect(row.querySelector('time')?.dateTime).toBe(working.plan.updatedAt)

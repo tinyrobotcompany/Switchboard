@@ -27,6 +27,26 @@ public sealed class PlanRecordReadTests : IDisposable
 
     public void Dispose() { app.Dispose(); factory.Dispose(); state.Dispose(); }
 
+    [Fact]
+    public void PTC1_A_reconnect_cannot_mix_two_record_versions()
+    {
+        var records = Directory.CreateDirectory(Path.Combine(state.Root, "planners"));
+        File.WriteAllText(Path.Combine(records.FullName, id + ".json"),
+            """{"source":"start","connectedAt":"2026-01-01T00:00:00Z"}""");
+        var reads = 0;
+        byte[] Read(string path)
+        {
+            var bytes = File.ReadAllBytes(path);
+            reads++;
+            File.WriteAllText(path, """{"source":"connect","connectedAt":"2026-02-02T00:00:00Z"}""");
+            return bytes;
+        }
+
+        var start = Switchboard.Api.Plans.PlanLocks.StartRecordedAt(state.Root, id, Read);
+        Assert.Equal(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), start);
+        Assert.Equal(1, reads);
+    }
+
     [Theory]
     [InlineData("start", "2026-01-01T00:00:00Z", true)]
     [InlineData("connect", "2026-01-01T00:00:00Z", false)]

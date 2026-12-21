@@ -52,7 +52,7 @@ export function summarise({ plan, workflow, startedAt, unreadable = false, sent 
   // An approval closes its step, so the next one is the first whose step is not finished. The history cannot say:
   // it may hold only the latest entries.
   const finished = new Set(plan.steps.filter((s) => s.status === 'done' || s.status === 'notApplicable').map((s) => s.id))
-  const next = plan.waitingFor ? undefined : workflow?.approvals.find((a) => !finished.has(a.step))
+  const next = plan.waitingFor || !finished.has('S5') ? undefined : workflow?.approvals.find((a) => !finished.has(a.step))
   const names = new Map(workflow?.steps.map((step) => [step.id, step.name]))
   const currentId = currentStepId(plan)
   const steps = plan.steps.map((step) => ({ id: step.id, name: names.get(step.id) ?? null, status: step.status, current: step.id === currentId }))
