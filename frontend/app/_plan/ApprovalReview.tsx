@@ -48,7 +48,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
   const [comment, setComment] = useState('')
   const [confirming, setConfirming] = useState<Decision | null>(null)
   const [sending, setSending] = useState(false)
-  const [result, setResult] = useState<Receipt | null>(null)
+  const [result, setResult] = useState<(Receipt & { questions: PlanEntry['plan']['questions'] }) | null>(null)
   const [error, setError] = useState<string | null>(null)
   const inFlight = useRef(false)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -131,7 +131,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
       return
     }
     const receipt = { revision: loaded.revision, result: answer, kind: reply.kind, targets: [approval] }
-    setResult(receipt)
+    setResult({ ...receipt, questions: entry?.plan.questions ?? [] })
     onSent(receipt)
   }
 
@@ -163,7 +163,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
                 {expanded ? 'Hide' : 'Show'} the stack review you {result.kind === 'approve' ? 'approved' : 'asked to change'}
               </button>
             </div>
-            {expanded && <ReviewTable review={loaded.review} />}
+            {expanded && <ReviewTable review={loaded.review} questions={result.questions} />}
           </>
         ) : <>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -218,7 +218,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
               </div>
             )}
 
-            <ReviewTable review={loaded.review} />
+            <ReviewTable review={loaded.review} questions={entry?.plan.questions ?? []} />
           </>
         )}
         </>}
@@ -281,10 +281,12 @@ function Outcome({ ending, approval, updated, comment }: {
 const ProposalText = { keep: 'Keep', change: 'Change', notApplicable: 'Not applicable' } as const
 
 /** One row per layer, in the review's order, each with its own facts (APU4); every string as text (APU5). */
-function ReviewTable({ review }: { review: StackReview }) {
+function ReviewTable({ review, questions }: { review: StackReview; questions: PlanEntry['plan']['questions'] }) {
+  const prompts = new Map(questions.filter(q => typeof q.text === 'string').map(q => [q.id, q.text]))
   const labels = new Map(review.layers.map((layer) => [layer.id, layer.label]))
   return (
     <>
+      <p className="m-0 text-sm text-muted">Keep follows the standard. Change proposes an alternative. Not applicable means the project skips that layer. Approving A1 accepts this stack and completes the technology review.</p>
       {/* Wide content scrolls here, never the page (APU6). */}
       <div className="overflow-x-auto rounded-lg border border-line">
         <table aria-label="Stack review" className="w-full min-w-[960px] border-collapse text-left text-[13px]">
@@ -302,15 +304,21 @@ function ReviewTable({ review }: { review: StackReview }) {
                 <td className="px-3 py-3">
                   <Lines>
                     <p className={`m-0 font-semibold ${layer.proposal === 'change' ? 'text-attn' : ''}`}>{ProposalText[layer.proposal]}</p>
-                    {layer.proposal === 'change' && layer.choice && <p className="m-0">{layer.choice}</p>}
-                    {layer.proposal === 'change' && layer.adr && <p className="m-0 text-muted">{`ADR: ${layer.adr}`}</p>}
-                    <p className="m-0 text-muted">{`Standard: ${layer.standard}`}</p>
+                    {layer.proposal === 'change' ? <>
+                      <p className="m-0 text-muted"><strong>From</strong> {layer.standard}</p>
+                      <p className="m-0"><strong>To</strong> <span>{layer.choice}</span></p>
+                      {layer.adr && <p className="m-0 text-muted">{`ADR: ${layer.adr.trim().replace(/^(?:ADR\s*:\s*)+/i, '')}`}</p>}
+                    </> : <p className="m-0 text-muted">{layer.proposal === 'keep' ? 'Keeps the standard: ' : 'Standard: '}{layer.standard}</p>}
                   </Lines>
                 </td>
                 <td className="px-3 py-3">
                   <Lines>
                     <p className="m-0">{layer.reason}</p>
-                    {layer.basedOn.length > 0 && <p className="m-0 text-muted">{`Based on ${layer.basedOn.join(', ')}`}</p>}
+                    {layer.basedOn.length > 0 && <div className="text-muted">
+                      Based on
+                      <ul className="m-0 pl-4">{layer.basedOn.map((id, index) =>
+                        <li key={index}>{prompts.get(id) || `Question unavailable (${id})`}</li>)}</ul>
+                    </div>}
                   </Lines>
                 </td>
                 <td className="px-3 py-3">
