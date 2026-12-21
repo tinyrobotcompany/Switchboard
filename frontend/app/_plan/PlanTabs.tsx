@@ -99,7 +99,7 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
       </div>
       {/* Kept mounted too, so a half-typed start form survives a look at Sessions. */}
       <div role="tabpanel" id="tabpanel-plan" aria-labelledby="tab-plan" hidden={tab !== 'plan'} className="relative min-h-0 flex-1 overflow-y-auto">
-        <PlanList plans={plans} receiptState={receiptState} starting={starting} archived={archived} failure={failure} recentProjects={summary.recentProjects} onChanged={refresh}
+        <PlanList plans={plans} receiptState={receiptState} starting={tab === 'plan' ? starting : []} archived={archived} failure={failure} recentProjects={summary.recentProjects} onChanged={refresh}
           liveTerminals={summary.terminals ?? null} liveReadAt={summary.terminalsReadAt ?? null} endedPlanners={ended}
           plannerNote={note} onOpenPlanner={openPlanner} />
       </div>

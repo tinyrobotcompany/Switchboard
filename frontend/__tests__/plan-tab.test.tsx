@@ -573,9 +573,10 @@ test('PTC1 reconnecting or replacing a history window never promotes a card on r
     view.rerender(<PlanList {...props} plans={[reconnected,newer]}/>)
     expect(first()).toContain(build.plan.idea)
     view.unmount()
+    sessionStorage.clear() // Opening another tab does not inherit the previous tab’s session.
     render(<PlanList {...props} plans={[reconnected,newer]}/>)
     expect(first()).toContain(build.plan.idea)
-  } finally { cleanup(); sessionStorage.clear() }
+  } finally { cleanup(); localStorage.removeItem('plan-start-dates') }
 })
 
 test('PTC3 PTC9 a terminal list from before the plan started cannot mark the new planner as ended', () => {

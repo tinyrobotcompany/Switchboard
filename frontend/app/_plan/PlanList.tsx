@@ -50,9 +50,19 @@ export function PlanList({ plans, receiptState, starting: startingPlans = [], ar
   // continuously listed plan, even while the answer form or review replaces the cards.
   const [dates, setDates] = useState(readDates)
   useEffect(() => {
-    try { sessionStorage.setItem('plan-start-dates', JSON.stringify([...dates])) }
+    if (!plans) return
+    try {
+      // Share recorded starts across tabs on this origin, retaining only listed IDs.
+      const retained = readDates()
+      const starts = plans.flatMap(({ plan, startedAt }) => {
+        const at = startedAt ?? retained.get(plan?.id)
+        return plan?.id && at ? [[plan.id, at]] : []
+      })
+      if (starts.length) localStorage.setItem('plan-start-dates', JSON.stringify(starts))
+      else if (retained.size) localStorage.removeItem('plan-start-dates')
+    }
     catch { /* Storage is optional. The in-memory order still survives polling. */ }
-  }, [dates])
+  }, [plans])
   const currentDates = new Map<string, string>()
   for (const { plan, startedAt } of plans ?? []) {
     const at = startedAt ?? dates.get(plan?.id) ?? plan?.history?.[0]?.at
@@ -578,7 +588,7 @@ export function useReceipts() {
 // Only presentation dates survive a reload. Never restore actions, answers or terminals.
 function readDates(): Map<string, string> {
   try {
-    const pairs: unknown = JSON.parse(sessionStorage.getItem('plan-start-dates') ?? '[]')
+    const pairs: unknown = JSON.parse(localStorage.getItem('plan-start-dates') ?? '[]')
     if (Array.isArray(pairs)) return new Map(pairs.filter(pair => Array.isArray(pair)
       && typeof pair[0] === 'string' && validDate(pair[1], Date.now())))
   } catch { /* Missing or disabled storage. */ }

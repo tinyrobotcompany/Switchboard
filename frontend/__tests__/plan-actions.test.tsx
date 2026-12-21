@@ -243,3 +243,24 @@ describe('Open its planner, on the real page (#197, B4)', () => {
     expect(screen.getByRole('tab', { name: /^Sessions/ }).getAttribute('aria-selected')).toBe('true')
   })
 })
+
+test('PTC5 switching to Sessions stops the elapsed timer and returning recomputes from the start', async () => {
+  vi.useFakeTimers()
+  const start = {...startingGame, startedAt:new Date(Date.now()-40000).toISOString()}
+  try {
+    serve({plans:[],starting:[start]})
+    render(<PlanTabs sessions={view => <FakeOverview view={view} terminals={null} />} />)
+    await act(()=>vi.advanceTimersByTimeAsync(0))
+    fireEvent.click(screen.getByRole('tab',{name:/^Plan/}))
+    await act(()=>vi.advanceTimersByTimeAsync(0))
+    expect(screen.getByRole('list',{name:'Plans'}).textContent).toContain('40 s')
+    const before = vi.getTimerCount()
+    fireEvent.click(screen.getByRole('tab',{name:/^Sessions/}))
+    await act(()=>vi.advanceTimersByTimeAsync(0))
+    expect(vi.getTimerCount()).toBe(before-1)
+    await act(()=>vi.advanceTimersByTimeAsync(3000))
+    fireEvent.click(screen.getByRole('tab',{name:/^Plan/}))
+    await act(()=>vi.advanceTimersByTimeAsync(0))
+    expect(screen.getByRole('list',{name:'Plans'}).textContent).toContain('43 s')
+  } finally { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() }
+})
