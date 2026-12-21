@@ -67,7 +67,8 @@ describe('starting a plan from the Plan tab (PIX-01)', () => {
     key('ArrowDown')
     key('ArrowDown')
     key('ArrowUp')
-    key('Enter')
+    const code = name === 'Folder' ? 'Enter' : 'NumpadEnter'
+    expect(fireEvent.keyDown(input, {key:'Enter', code})).toBe(false)
     expect(input).toHaveProperty('value', folders[0] + '/')
     expect(screen.queryByText(folders[0])).toBeNull()
     expect(fireEvent.keyDown(input, {key:'Tab', code:'Tab', shiftKey:true})).toBe(true)

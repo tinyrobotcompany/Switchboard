@@ -39,7 +39,7 @@ export function FolderField({ name, label, value, example, error, onChange }: {
   }
 
   async function keyDown(event: KeyboardEvent<HTMLInputElement>) {
-    const key = event.code || event.key
+    const key = event.key || event.code
     if (key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
