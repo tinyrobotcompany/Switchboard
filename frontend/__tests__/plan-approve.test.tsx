@@ -266,6 +266,20 @@ describe('the review (APU3–APU6)', () => {
     expect(within(view).queryByRole('textbox')).toBeNull()
   })
 
+  test.each(['missing','refused'])('PSR3 the visible review keeps its question text when a refresh is %s', async mode => {
+    vi.useFakeTimers({shouldAdvanceTime:true})
+    const original = a1()
+    let rows = [entry(original)]
+    serve(() => rows, {review: () => rows[0]?.plan === original ? answer(200, reviewOf()) : answer(404, {})})
+    const view = await openReview()
+    const newer = a1()
+    newer.revision++
+    newer.questions[6].text = 'Changed after the review'
+    rows = mode === 'missing' ? [] : [entry(newer)]
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+    expect(rowOf(view, 'Frontend or mobile').textContent).toContain(original.questions[6].text)
+  })
+
   test('each fact is shown in its own layer\'s row, whatever the order of the facts (APU4)', async () => {
     const review: Review = structuredClone(stackReview)
     const fact = (layer: string, text: string) => ({ ...stackReview.facts[0], layer, fact: text })

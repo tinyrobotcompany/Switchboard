@@ -15,7 +15,7 @@ const primary = 'rounded-lg bg-accent px-4 py-2 text-[14px] font-semibold text-b
 const CommentMaxLength = 4000
 
 // `revision`: the server read the review at it (APB20); `readFor`: the list's revision the read was asked for.
-type Loaded = { kind: 'loading' } | { kind: 'refused'; error: string } | { kind: 'shown'; title: string; review: StackReview; revision: number; readFor: number }
+type Loaded = { kind: 'loading' } | { kind: 'refused'; error: string } | { kind: 'shown'; title: string; review: StackReview; revision: number; readFor: number; questions: PlanEntry['plan']['questions'] }
 type Ending = 'gone' | 'unreadable' | 'movedOn' | 'sentElsewhere'
 type Decision = 'approve' | 'request'
 
@@ -38,7 +38,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
     revision: entry?.plan.revision ?? 0,
   }))
   const { planId } = opened
-  const [readAt, setReadAt] = useState(opened.revision)
+  const [{readAt, questions}, setRead] = useState(() => ({readAt: opened.revision, questions: entry?.plan.questions ?? []}))
   const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' })
   // A re-read the server refused: the last review stays, with why and "Read again" (APU19).
   const [readError, setReadError] = useState<string | null>(null)
@@ -48,7 +48,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
   const [comment, setComment] = useState('')
   const [confirming, setConfirming] = useState<Decision | null>(null)
   const [sending, setSending] = useState(false)
-  const [result, setResult] = useState<(Receipt & { questions: PlanEntry['plan']['questions'] }) | null>(null)
+  const [result, setResult] = useState<Receipt | null>(null)
   const [error, setError] = useState<string | null>(null)
   const inFlight = useRef(false)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -69,10 +69,11 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
         return
       }
       setReadError(null)
-      setLoaded({ kind: 'shown', title: read.output.title, review: read.review, revision: read.revision, readFor: readAt })
+      setLoaded({ kind: 'shown', title: read.output.title, review: read.review, revision: read.revision, readFor: readAt,
+        questions: read.revision === readAt ? questions : [] })
     })
     return () => { live = false }
-  }, [planId, outputId, readAt, attempt])
+  }, [planId, outputId, readAt, questions, attempt])
 
   // Focus goes to the heading once, when the review is first shown (APU11).
   useEffect(() => {
@@ -89,7 +90,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
   // changes nothing changes nothing here (APU12).
   const revision = entry?.plan.revision ?? readAt
   if (!own && ending === null && revision !== readAt) {
-    setReadAt(revision)
+    setRead({readAt: revision, questions: entry?.plan.questions ?? []})
     setUpdated(true)
     setConfirming(null)
   }
@@ -131,7 +132,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
       return
     }
     const receipt = { revision: loaded.revision, result: answer, kind: reply.kind, targets: [approval] }
-    setResult({ ...receipt, questions: entry?.plan.questions ?? [] })
+    setResult(receipt)
     onSent(receipt)
   }
 
@@ -163,7 +164,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
                 {expanded ? 'Hide' : 'Show'} the stack review you {result.kind === 'approve' ? 'approved' : 'asked to change'}
               </button>
             </div>
-            {expanded && <ReviewTable review={loaded.review} questions={result.questions} />}
+            {expanded && <ReviewTable review={loaded.review} questions={loaded.questions} />}
           </>
         ) : <>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -218,7 +219,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
               </div>
             )}
 
-            <ReviewTable review={loaded.review} questions={entry?.plan.questions ?? []} />
+            <ReviewTable review={loaded.review} questions={loaded.questions} />
           </>
         )}
         </>}
