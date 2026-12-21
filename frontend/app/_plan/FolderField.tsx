@@ -54,9 +54,9 @@ export function FolderField({ name, label, value, example, error, onChange }: {
       document.getElementById(id + '-' + next)?.scrollIntoView?.({block:'nearest'})
       return
     }
-    if (key === 'Enter' && active >= 0) {
+    if (key === 'Enter' && (request.current || matches.length > 0)) {
       event.preventDefault()
-      choose(matches[active])
+      if (active >= 0) choose(matches[active])
       return
     }
     if (key !== 'Tab' || event.shiftKey || advance.current) return

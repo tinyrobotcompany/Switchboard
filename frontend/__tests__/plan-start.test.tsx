@@ -71,6 +71,9 @@ describe('starting a plan from the Plan tab (PIX-01)', () => {
     await screen.findByText(folders[0])
     expect(input).toHaveProperty('value', example)
     expect(fetcher.mock.calls.at(-1)?.[0]).toBe('/api/folders?path=' + encodeURIComponent(example))
+    expect(key('Enter')).toBe(false)
+    expect(input).toHaveProperty('value', example)
+    expect(screen.getByText(folders[0])).toBeDefined()
     key('Escape')
     key('Escape')
     expect(screen.queryByText(folders[0])).toBeNull()
@@ -103,6 +106,7 @@ describe('starting a plan from the Plan tab (PIX-01)', () => {
     type(input, '/home/')
     for (let i=0;i<2;i++) fireEvent.keyDown(input, {key:'Tab', code:'Tab'})
     expect(lookup).toHaveBeenCalledTimes(1)
+    expect(fireEvent.keyDown(input, {key:'Enter',code:'NumpadEnter'})).toBe(false)
     if (action === 'Escape') fireEvent.keyDown(input, {key:'Escape',code:'Escape'})
     if (action === 'outside') fireEvent.pointerDown(document.body)
     if (action === 'blur') { input.blur(); input.focus() }

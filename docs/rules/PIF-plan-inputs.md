@@ -10,6 +10,7 @@ Simon can complete Start a plan by keyboard and copy part of a suggestion withou
   Keep typed completion and Shift+Tab. Escape then Tab moves forward. Explain the keys beside the field.
   Empty results and failures leave the text editable. No completion starts a plan or creates a folder.
 - PIF3 Up and Down navigate visible matches. Enter accepts the highlighted path without submitting.
+  While results are loading or visible with no highlight, Enter does nothing.
   Clicking an option still works. Escape closes matches and keeps the text and input focus.
   Another Escape leaves the form open. An outside click closes matches without stealing focus.
 - PIF4 Typing, switching modes, dismissing, leaving the field or closing the form invalidates old
