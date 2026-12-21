@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { OverviewSummary } from '../_overview/SessionOverview'
 import { readTerminals } from '../_overview/terminals'
 import { readPlans, type PlanEntry, type ReadFailure, type StartingPlan, type ArchivedPlan } from './api'
-import { PlanList, StartGraceMs } from './PlanList'
+import { withReceipts } from './Activity'
+import { PlanList, StartGraceMs, useReceipts } from './PlanList'
 import { countNeedingYou, needsYouText } from './progress'
 import { onMac } from '../_terminal/appearance'
 import { modifiersHeld, shortcutKeys, tabShortcut, type TabKey } from './shortcuts'
@@ -66,7 +67,8 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
     setTab('sessions')
   }, [])
   const failure: ReadFailure | null = signIn === 'failed' ? { kind: 'notSignedIn' } : readFailure
-  const waiting = plans === null ? 0 : countNeedingYou(plans)
+  const receiptState = useReceipts()
+  const waiting = plans === null ? 0 : countNeedingYou(withReceipts(plans, receiptState[0]))
   const choose = useCallback((next: Tab) => {
     setTab(next)
     if (next === 'plan') refresh() // Fresh on arrival, whatever the poll.
@@ -97,7 +99,7 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
       </div>
       {/* Kept mounted too, so a half-typed start form survives a look at Sessions. */}
       <div role="tabpanel" id="tabpanel-plan" aria-labelledby="tab-plan" hidden={tab !== 'plan'} className="relative min-h-0 flex-1 overflow-y-auto">
-        <PlanList plans={plans} starting={starting} archived={archived} failure={failure} recentProjects={summary.recentProjects} onChanged={refresh}
+        <PlanList plans={plans} receiptState={receiptState} starting={starting} archived={archived} failure={failure} recentProjects={summary.recentProjects} onChanged={refresh}
           liveTerminals={summary.terminals ?? null} liveReadAt={summary.terminalsReadAt ?? null} endedPlanners={ended}
           plannerNote={note} onOpenPlanner={openPlanner} />
       </div>

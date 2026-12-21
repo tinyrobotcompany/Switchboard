@@ -175,6 +175,7 @@ describe('the Plan tab', () => {
     const withSteps = (statuses: Record<string, PlanState['steps'][number]['status']>) =>
       plan.steps.map((step) => ({ ...step, status: statuses[step.id] ?? step.status }))
     const working = entry({ ...plan, waitingFor: null, steps: withSteps({ S6: 'working' }) }, 'drafting')
+    working.plannerTerminal = 'running'
     const followUps = entry({
       ...plan,
       repository: { path: '/Users/example/follow-ups', name: null, isNew: false },
@@ -476,6 +477,7 @@ describe('Plan card clarity', () => {
   })
   test('PTC3 PTC5 working has activity, step name, timestamp and explicit instruction', () => {
     const working = structuredClone(s3)
+    working.plannerTerminal = 'running'
     working.plan.waitingFor = null
     working.plan.steps.find(s => s.id === 'S3')!.status = 'working'
     render(<PlanList plans={[working]} failure={null} onChanged={() => {}} />)
@@ -517,6 +519,7 @@ test('PTC5 reduced motion retains the time, no negative values or live ticks and
 
 test('PTC3 a missing workflow and invalid timestamp leave the active step ID and no invented time', () => {
   const working = structuredClone(s3)
+  working.plannerTerminal = 'running'
   working.plan.waitingFor = null
   working.plan.steps.find(s => s.id === 'S3')!.status = 'working'
   working.plan.updatedAt = ''
@@ -569,7 +572,10 @@ test('PTC1 reconnecting or replacing a history window never promotes a card on r
     const reconnected = {...s3, plannerTerminal:'another',plan:{...s3.plan,history:[{at:'2026-01-03T10:00:00Z'}]}}
     view.rerender(<PlanList {...props} plans={[reconnected,newer]}/>)
     expect(first()).toContain(build.plan.idea)
-  } finally { cleanup() }
+    view.unmount()
+    render(<PlanList {...props} plans={[reconnected,newer]}/>)
+    expect(first()).toContain(build.plan.idea)
+  } finally { cleanup(); sessionStorage.clear() }
 })
 
 test('PTC3 PTC9 a terminal list from before the plan started cannot mark the new planner as ended', () => {
@@ -584,4 +590,30 @@ test('PTC3 PTC9 a terminal list from before the plan started cannot mark the new
     expect(row.textContent).toContain('Planner working')
     expect(row.textContent).not.toMatch(/has ended|Connect its planner/)
   } finally {cleanup()}
+})
+
+test.each([null,'gone'])('PTC9 disconnected planner %s shows recovery before and after sending', terminal => {
+  const working = structuredClone(s3)
+  working.plan.waitingFor = null
+  working.plan.steps.find(s => s.id === 'S3')!.status = 'working'
+  const renderPlan = (item: PlanEntry) => <PlanList plans={[{...item,plannerTerminal:terminal}]} failure={null}
+    liveTerminals={[]} onChanged={()=>{}}/>
+  try {
+    const view = render(renderPlan(working))
+    for (const item of [working,{...s3,sent:['Q-07','Q-08','Q-09','Q-10']}]) {
+      view.rerender(renderPlan(item))
+      const row = screen.getByRole('article')
+      expect(row.textContent).not.toMatch(/Planner working|Nothing to do now|waiting for the planner/i)
+      expect(row.textContent).toMatch(/connect its planner/i)
+    }
+  } finally { cleanup() }
+})
+
+test('PTC1 ignores future and loose history dates when estimating creation', () => {
+  const dated = (id: string, at: string) => ({...build,plan:{...build.plan,id,idea:id,history:[{at}]}})
+  try {
+    render(<PlanList plans={[dated('future','2999-01-01T00:00:00Z'),dated('loose','12/01/2025'),dated('valid','2023-01-01T00:00:00Z')]}
+      failure={null} onChanged={()=>{}} />)
+    expect(screen.getAllByRole('article')[0].textContent).toContain('valid')
+  } finally { cleanup() }
 })

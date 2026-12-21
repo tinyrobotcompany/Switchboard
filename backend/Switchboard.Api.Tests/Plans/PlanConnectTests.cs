@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Runtime.Versioning;
 using System.Text;
@@ -152,12 +153,16 @@ public sealed class PlanConnectTests : IDisposable
         var archivedRecord = Path.Combine(state.Root, "archive", "planners", $"{id}.json");
         Assert.False(File.Exists(Connection));
         Assert.Contains(Planner, File.ReadAllText(archivedRecord));
+        // Exercise the real reload path even if archive and restore would otherwise fit in one watcher poll.
+        var catalog = app.Server.Services.GetRequiredService<PlanCatalog>();
+        await Eventually(() => catalog.Find(id) is null);
         using (var restored = await RequestAsync(HttpMethod.Post, $"/api/plans/archived/{id}/restore"))
         {
             Assert.Equal(HttpStatusCode.NoContent, restored.StatusCode);
         }
 
         Assert.False(File.Exists(archivedRecord));
+        await Eventually(() => catalog.Find(id) is not null);
         Assert.Equal(Planner, await KnownPlannerAsync());
         using var deleted = await RequestAsync(HttpMethod.Delete, $"/api/plans/{id}");
 

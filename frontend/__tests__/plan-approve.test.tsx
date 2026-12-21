@@ -879,7 +879,7 @@ test('PTC7 PTC8 PTC10 PTC14 PTC15 PTC16 changes receipt is focused, read-only an
   changed.revision++
   changed.waitingFor = null
   changed.steps.find(step => step.id === 'S5')!.status = 'working'
-  current = entry(changed)
+  current = { ...entry(changed), plannerTerminal:'running' }
   await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
   expect(result.textContent).toContain('You asked for changes')
   expect(result.textContent).not.toContain('reading your decision')
@@ -941,4 +941,14 @@ test('PTC9 planner exits after notification without changing revision on the rec
   check(panel)
   fireEvent.click(screen.getByRole('button',{name:'Back to plans'}))
   check(screen.getByRole('article'))
+})
+
+test('PTC9 successful Send immediately clears the tab action count while GET still shows the old list', async () => {
+  serve(() => [entry(a1())])
+  const view = await openReview()
+  expect(screen.getByRole('tab',{name:'Plan, 1 needs you'})).toBeDefined()
+  fireEvent.click(button(view,'Approve A1'))
+  fireEvent.click(button(dialog('Approve the stack review?'),'Approve'))
+  await screen.findByRole('status',{name:'Decision sent'})
+  expect(screen.getByRole('tab',{name:'Plan'})).toBeDefined()
 })

@@ -761,6 +761,7 @@ test('PTC6 PTC12 a complete round tells me when to look for follow-ups without w
     expect(row.textContent).toContain('Sent 1 answer.')
     expect(row.textContent).toMatch(/follow-up.*next step/i)
     expect(row.textContent).toContain('Nothing to do now')
+    expect(screen.getByRole('tab', {name:'Plan'})).toBeDefined()
     expect(within(row).queryByRole('button', {name:'Answer questions'})).toBeNull()
     expect(row.querySelector('.motion-safe\\:animate-spin')).toBeTruthy()
   } finally { cleanup(); vi.unstubAllGlobals(); localStorage.clear() }

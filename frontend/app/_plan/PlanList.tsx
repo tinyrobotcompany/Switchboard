@@ -4,7 +4,7 @@ import { refusalText } from '../_overview/refusal'
 import { useEffect, useRef, useState } from 'react'
 import { readTerminals, type OwnedTerminal } from '../_overview/terminals'
 import { changePlan, connectPlanner, type ArchivedPlan, type PlanEntry, type ReadFailure, type StartingPlan } from './api'
-import { Activity, Delivery, complete, decisionNext, decisionTitle, type Receipt } from './Activity'
+import { withReceipts, Activity, Delivery, complete, decisionNext, decisionTitle, type Receipt } from './Activity'
 import { AnswerForm } from './AnswerForm'
 import { ApprovalReview } from './ApprovalReview'
 import { clearDraft } from './answers'
@@ -16,8 +16,9 @@ import { StartPlan } from './StartPlan'
  * The Plan tab's list of plans (PUI-01, WF-07, mockup screen 1) and the start form (PIX-01).
  * `plans` is null until the first answer; `failure` says why the latest read did not work.
  */
-export function PlanList({ plans, starting: startingPlans = [], archived = [], failure, recentProjects = [], onChanged, liveTerminals = null, liveReadAt = null, endedPlanners = new Map<string, number>(), plannerNote = null, onOpenPlanner = () => {} }: {
+export function PlanList({ plans, receiptState, starting: startingPlans = [], archived = [], failure, recentProjects = [], onChanged, liveTerminals = null, liveReadAt = null, endedPlanners = new Map<string, number>(), plannerNote = null, onOpenPlanner = () => {} }: {
   plans: PlanEntry[] | null
+  receiptState?: ReturnType<typeof useReceipts>
   /** Plans started whose planner has not written plan.json yet (#197), shown at once as starting. */
   starting?: StartingPlan[]
   /** Plans Simon archived, listed folded below the others (2026-12-16). */
@@ -47,7 +48,11 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
   if (connected !== null && plans !== null && !plans.some((entry) => entry.plan?.id === connected.planId)) setConnected(null)
   // A reconnect replaces the private start record. Keep the date already shown for each
   // continuously listed plan, even while the answer form or review replaces the cards.
-  const [dates, setDates] = useState(new Map<string, string>())
+  const [dates, setDates] = useState(readDates)
+  useEffect(() => {
+    try { sessionStorage.setItem('plan-start-dates', JSON.stringify([...dates])) }
+    catch { /* Storage is optional. The in-memory order still survives polling. */ }
+  }, [dates])
   const currentDates = new Map<string, string>()
   for (const { plan, startedAt } of plans ?? []) {
     const at = startedAt ?? dates.get(plan?.id) ?? plan?.history?.[0]?.at
@@ -56,7 +61,8 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
   if (plans && (dates.size !== currentDates.size || [...currentDates].some(([id, at]) => dates.get(id) !== at))) {
     setDates(currentDates)
   }
-  const [receipts, setReceipts] = useState(new Map<string, Receipt>())
+  const localReceipts = useReceipts()
+  const [receipts, setReceipts] = receiptState ?? localReceipts
   const focusId = useRef<string | null>(null)
   const list = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -72,11 +78,7 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
     onChanged()
   }
   // The POST can finish before the first list refresh. Never offer its targets in that gap.
-  const visible = (plans ?? []).map(entry => {
-    const receipt = receipts.get(entry.plan?.id)
-    if (!receipt || entry.unreadable || entry.plan.revision !== receipt.revision) return entry
-    return { ...entry, sent: [...new Set([...(entry.sent ?? []), ...receipt.targets])] }
-  })
+  const visible = withReceipts(plans ?? [], receipts)
   const answeringEntry = visible.find((entry) => entry.plan?.id === answering) ?? null
   const answeringPlan = answeringEntry?.plan ?? null
   // The approval whose stack review Simon is reading here (APU1), shown in place of the list. It stays open when its
@@ -194,9 +196,10 @@ function PlanCards({ plans, starting, planner, receipts, dates }: {
     }
   })
   for (const plan of starting) rows.push({ id: plan.id, at: plan.startedAt, card: <StartingCard plan={plan} planner={planner} /> })
+  const now = new Date().getTime()
   const time = (at?: string) => {
     const date = Date.parse(at ?? '')
-    return Number.isFinite(date) ? date : -Infinity
+    return validDate(at, now) ? date : -Infinity
   }
   rows.sort((a,b) => time(b.at) - time(a.at) || a.id.localeCompare(b.id, 'en'))
   return (
@@ -428,8 +431,12 @@ function segmentColour(step: StepMark, waiting: boolean): string {
 function PlanBadge({ plan, planner, receipt }: { plan: PlanSummary; planner: PlannerLinks; receipt?: Receipt }) {
   const { state } = plan
   const terminal = plan.planner ?? null
-  if (state.kind === 'working' && terminal && plannerGone(terminal, planner, plan.startedAt)) {
-    return <span role="status" className="text-sm text-attn">Its planner has ended. Connect a planner to continue.</span>
+  const pending = state.kind === 'waiting' && !plan.offered && plan.sent
+  if ((state.kind === 'working' || (pending && !receipt)) && (!terminal || plannerGone(terminal, planner, plan.startedAt))) {
+    return <span role="status" className="text-sm text-attn">
+      {pending && (state.kind === 'waiting' && state.review ? 'Decision sent. ' : 'Saved. ')}
+      {terminal ? 'Its planner has ended.' : 'The planner is unknown.'} Connect its planner to continue.
+    </span>
   }
   if (state.kind === 'paused') return <p role="status" className="m-0 text-sm">{complete}</p>
   if (state.kind === 'waiting' && !plan.offered && plan.sent) {
@@ -562,4 +569,23 @@ function plannerGone(terminal: string, planner: PlannerLinks, startedAt?: string
   const markedAt = planner.ended.get(terminal)
   const listedSinceMark = listed && markedAt !== undefined && planner.readAt !== null && planner.readAt > markedAt
   return markedAt !== undefined ? !listedSinceMark : planner.live !== null && !listed && !startedSinceRead
+}
+
+export function useReceipts() {
+  return useState(() => new Map<string, Receipt>())
+}
+
+// Only presentation dates survive a reload. Never restore actions, answers or terminals.
+function readDates(): Map<string, string> {
+  try {
+    const pairs: unknown = JSON.parse(sessionStorage.getItem('plan-start-dates') ?? '[]')
+    if (Array.isArray(pairs)) return new Map(pairs.filter(pair => Array.isArray(pair)
+      && typeof pair[0] === 'string' && validDate(pair[1], Date.now())))
+  } catch { /* Missing or disabled storage. */ }
+  return new Map()
+}
+
+function validDate(value: unknown, now: number) {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+    && Date.parse(value) <= now
 }

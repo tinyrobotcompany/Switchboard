@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { PlanReplyItem, SendResult } from './api'
+import type { PlanEntry, PlanReplyItem, SendResult } from './api'
 
 export const complete = 'The technology review is complete. Writing the PRD is the next step, but this functionality is not available yet.'
 export type Receipt = {
@@ -57,4 +57,12 @@ export function Delivery({ receipt, remaining = false, ended = false }: { receip
           </>}
     </div>
   )
+}
+
+export function withReceipts(plans: PlanEntry[], receipts: Map<string, Receipt>): PlanEntry[] {
+  return plans.map(entry => {
+    const receipt = receipts.get(entry.plan?.id)
+    if (!receipt || entry.unreadable || entry.plan.revision !== receipt.revision) return entry
+    return { ...entry, sent: [...new Set([...(entry.sent ?? []), ...receipt.targets])] }
+  })
 }
