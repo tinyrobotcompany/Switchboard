@@ -424,12 +424,15 @@ describe('deciding (APU7–APU10)', () => {
     const { posted } = serve(() => [entry(a1())], { review: () => answer(200, reviewOf(stackReview, 33)) })
     const view = await openReview()
     expect(a1().revision).toBe(31) // Precondition: the list says 31; the server read the review at 33.
+    expect(rowOf(view, 'Frontend or mobile').textContent).toContain(waitingForA1.questions[6].text) // PSR2
 
     fireEvent.click(button(view, 'Approve A1'))
     fireEvent.click(button(dialog('Approve the stack review?'), 'Approve'))
 
     await waitFor(() => expect(posted).toHaveLength(1))
     expect(posted[0].body.revision).toBe(33)
+    fireEvent.click(await within(view).findByRole('button', {name:'Show the stack review you approved'}))
+    expect(rowOf(view, 'Frontend or mobile').textContent).toContain(waitingForA1.questions[6].text)
   })
 
   test('a review answer without the revision it was read at is not shown (APU13, APB20)', async () => {

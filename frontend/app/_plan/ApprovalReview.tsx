@@ -69,8 +69,8 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
         return
       }
       setReadError(null)
-      setLoaded({ kind: 'shown', title: read.output.title, review: read.review, revision: read.revision, readFor: readAt,
-        questions: read.revision === readAt ? questions : [] })
+      // The review GET can be ahead of the list. S3/S4 prompts are fixed before S5 begins.
+      setLoaded({ kind: 'shown', title: read.output.title, review: read.review, revision: read.revision, readFor: readAt, questions })
     })
     return () => { live = false }
   }, [planId, outputId, readAt, questions, attempt])
