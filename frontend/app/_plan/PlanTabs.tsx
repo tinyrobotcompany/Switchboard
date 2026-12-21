@@ -240,5 +240,5 @@ function usePlans(signedIn: boolean) {
     }
   }, [signedIn, refresh])
 
-  return { plans, folderExample, starting, archived, failure, refresh }
+  return { plans, folderExample: signedIn && !failure ? folderExample : undefined, starting, archived, failure, refresh }
 }

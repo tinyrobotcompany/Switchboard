@@ -4,7 +4,8 @@ Simon can complete Start a plan by keyboard and copy part of a suggestion withou
 
 - PIF1 Keep examples visible outside the empty fields, associated with their inputs. Derive the
   folder example for both modes from the configured home on macOS and Linux. If unavailable,
-  keep manual entry working. Never submit example text until the user accepts or enters it.
+  keep manual entry working. Hide the example and stop offering it on Tab after sign-in expires.
+  Never submit example text until the user accepts or enters it.
 - PIF2 Plain Tab on either empty path accepts the displayed Projects path and lists its children.
   Keep typed completion and Shift+Tab. Escape then Tab moves forward. Explain the keys beside the field.
   Empty results and failures leave the text editable. No completion starts a plan or creates a folder.

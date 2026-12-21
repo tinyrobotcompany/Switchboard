@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { PlanTabs } from '../app/_plan/PlanTabs'
+import { PlanTabs, PlanRefreshMs } from '../app/_plan/PlanTabs'
 import { SignedIn } from './support/signedIn'
 import type { PlanEntry, PlanState } from '../app/_plan/api'
 // A contract fixture plan (docs/contracts/plan-state.md), valid against plan-state.schema.json.
@@ -33,6 +33,22 @@ async function openForm() {
 const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } })
 
 describe('starting a plan from the Plan tab (PIX-01)', () => {
+  test('PIF1 an expired session removes the example and its Tab completion seed', async () => {
+    vi.useFakeTimers({shouldAdvanceTime:true})
+    try {
+      const fetcher = vi.fn().mockResolvedValue(answer(200, {plans:[existing],folderExample:'/home/me/Projects/'}))
+      vi.stubGlobal('fetch', fetcher)
+      const form = await openForm()
+      expect(form.textContent).toContain('/home/me/Projects/')
+      fetcher.mockResolvedValue(answer(401, {}))
+      await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+      expect(form.textContent).not.toContain('/home/me/Projects/')
+      const input = within(form).getByRole('textbox', {name:'Folder'})
+      input.focus()
+      expect(fireEvent.keyDown(input, {key:'Tab', code:'Tab'})).toBe(true)
+      expect(input).toHaveProperty('value','')
+    } finally { vi.useRealTimers() }
+  })
   test.each([['Folder', '/Users/me/Projects/'], ['Create it in', '/home/me/Projects/']])('PIF1 PIF2 PIF3 keyboard completion in %s', async (name, example) => {
     const folders = [example + 'alpha', example + 'beta']
     const fetcher = vi.fn(async (url: string) => url === '/api/plans'
