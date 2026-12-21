@@ -29,7 +29,7 @@ public static class PlanConnectEndpoint
     public static void MapPlanConnect(this WebApplication app) => app.MapPost("/api/plans/{id}/planner", ConnectAsync);
 
     private static async Task<IResult> ConnectAsync(
-        string id, HttpContext context, ITerminalHost terminals, PlannerNotices notices, IOptions<LocalServerOptions> options, CancellationToken cancellationToken)
+        string id, HttpContext context, ITerminalHost terminals, PlannerNotices notices, PlanCatalog catalog, IOptions<LocalServerOptions> options, CancellationToken cancellationToken)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -53,45 +53,47 @@ public static class PlanConnectEndpoint
         await gate.WaitAsync(cancellationToken);
         try
         {
-            await PlanLocks.Connects.WaitAsync(cancellationToken); // Every connect, across plans (CP14).
+            var folder = PlanLocks.FolderIn(plans, id);
+            if (!Directory.Exists(folder) || new DirectoryInfo(folder).LinkTarget is not null
+                || new PlanFolder(state).Read(id) is not PlanRead.Good)
+            {
+                return Error(StatusCodes.Status404NotFound, NotThere);
+            }
+
+            // Matched exactly against Switchboard's own list (CP9, CP10): nothing from the request reaches tmux or a path.
+            // Listed under this plan's lock only, never the one every connect shares, so a slow tmux delays no other plan (CF2).
+            HashSet<string> running;
             try
             {
-                var folder = PlanLocks.FolderIn(plans, id);
-                if (!Directory.Exists(folder) || new DirectoryInfo(folder).LinkTarget is not null
-                    || new PlanFolder(state).Read(id) is not PlanRead.Good)
+                running = (await terminals.ListAsync(CancellationToken.None)).Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
+            }
+            catch (Exception error) when (error is TerminalHostException or InvalidOperationException)
+            {
+                return Error(StatusCodes.Status503ServiceUnavailable, "Switchboard could not read its terminals. Try again."); // CP13
+            }
+            if (!running.Contains(terminal))
+            {
+                return Error(StatusCodes.Status409Conflict, "That terminal is no longer running. Choose another.");
+            }
+
+            // This plan's own record only changes under this plan's lock, which is held.
+            if (PlanLocks.RecordedPlanner(state, id) is { } recorded)
+            {
+                if (running.Contains(recorded))
                 {
-                    return Error(StatusCodes.Status404NotFound, NotThere);
+                    return Error(StatusCodes.Status409Conflict, "This plan's planner is connected and running."); // CP8
                 }
 
-                // Matched exactly against Switchboard's own list (CP9, CP10): nothing from the request reaches tmux or a path.
-                HashSet<string> running;
-                try
+                // Switchboard's own time, never the plan folder's; a time in the future is not "starting" (CP16, CP17).
+                if (PlanLocks.StartRecordedAt(state, id) is { } at && at <= DateTimeOffset.UtcNow && at > DateTimeOffset.UtcNow - StartWindow)
                 {
-                    running = (await terminals.ListAsync(CancellationToken.None)).Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
+                    return Error(StatusCodes.Status409Conflict, "This plan is still starting. Try again in a moment.");
                 }
-                catch (Exception error) when (error is TerminalHostException or InvalidOperationException)
-                {
-                    return Error(StatusCodes.Status503ServiceUnavailable, "Switchboard could not read its terminals. Try again."); // CP13
-                }
-                if (!running.Contains(terminal))
-                {
-                    return Error(StatusCodes.Status409Conflict, "That terminal is no longer running. Choose another.");
-                }
+            }
 
-                if (PlanLocks.RecordedPlanner(state, id) is { } recorded)
-                {
-                    if (running.Contains(recorded))
-                    {
-                        return Error(StatusCodes.Status409Conflict, "This plan's planner is connected and running."); // CP8
-                    }
-
-                    // Switchboard's own time, never the plan folder's; a time in the future is not "starting" (CP16, CP17).
-                    if (PlanLocks.StartRecordedAt(state, id) is { } at && at <= DateTimeOffset.UtcNow && at > DateTimeOffset.UtcNow - StartWindow)
-                    {
-                        return Error(StatusCodes.Status409Conflict, "This plan is still starting. Try again in a moment.");
-                    }
-                }
-
+            await PlanLocks.Connects.WaitAsync(cancellationToken); // The uniqueness check and the write, across plans (CP14).
+            try
+            {
                 var taken = OtherRecordsName(state, id, terminal);
                 if (taken is null)
                 {
@@ -107,13 +109,14 @@ public static class PlanConnectEndpoint
                 {
                     return Error(StatusCodes.Status500InternalServerError, CouldNotRecord); // CP13
                 }
-
-                pending = PlanView.Unread(Path.Combine(folder, "replies")).Count > 0 ? terminal : null;
             }
             finally
             {
                 PlanLocks.Connects.Release();
             }
+
+            catalog.Touch(id); // CF1: every open page learns of the new planner, although plan.json did not change.
+            pending = PlanView.Unread(Path.Combine(folder, "replies")).Count > 0 ? terminal : null;
         }
         finally
         {

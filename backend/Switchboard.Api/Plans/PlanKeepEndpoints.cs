@@ -97,7 +97,6 @@ public static class PlanKeepEndpoints
         // One change to this plan at a time, shared with sends of answers (R7), so two clicks never act twice.
         var gate = PlanLocks.For(id);
         await gate.WaitAsync();
-        await PlanLocks.Connects.WaitAsync(); // CP14: moving records cannot escape a connection scan.
         try
         {
             var folder = PlanLocks.FolderIn(parent, id);
@@ -127,11 +126,20 @@ public static class PlanKeepEndpoints
                 await terminals.StopAsync(planner!, CancellationToken.None);
             }
 
-            return change(folder) ?? Results.NoContent();
+            // Only the record move or removal is under the lock every connect shares, after the slow terminal steps (CF2):
+            // a moving record still cannot escape a connection scan (CP14).
+            await PlanLocks.Connects.WaitAsync();
+            try
+            {
+                return change(folder) ?? Results.NoContent();
+            }
+            finally
+            {
+                PlanLocks.Connects.Release();
+            }
         }
         finally
         {
-            PlanLocks.Connects.Release();
             gate.Release();
         }
     }
