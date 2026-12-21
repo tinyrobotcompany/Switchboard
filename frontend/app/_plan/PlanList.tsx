@@ -385,7 +385,7 @@ function PlanCard({ plan, planner, receipt }: { plan: PlanSummary; planner: Plan
   const card = useRef<HTMLElement>(null)
   // CP1: offered with no recorded planner, or one Sessions no longer lists; never while it runs or before it is known.
   const recordedRuns = plan.planner !== null && !plannerGone(plan.planner, planner, plan.startedAt)
-  const offerConnect = plan.state.kind !== 'paused' && plan.state.kind !== 'done' && plan.state.kind !== 'unreadable' && !recordedRuns // CP1
+  const offerConnect = plan.state.kind !== 'paused' && plan.state.kind !== 'unreadable' && !recordedRuns // CP1; a finished plan too (CF3)
   // CP15: after a connect, the card's main action takes focus once, on the first read that shows its recorded planner
   // (a read begun before the connect may still show none); never on a later read.
   useEffect(() => {
@@ -494,7 +494,7 @@ function PlanBadge({ plan, planner, receipt }: { plan: PlanSummary; planner: Pla
           Last updated <time dateTime={plan.updatedAt}>{new Date(plan.updatedAt).toLocaleString()}</time>
         </span>}
       </> : <span className="text-xs text-muted">Nothing needed from you now.</span>}
-      {state.kind !== 'done' && <PlannerLink terminal={terminal} startedAt={plan.startedAt} planner={planner} />}
+      <PlannerLink terminal={terminal} startedAt={plan.startedAt} planner={planner} /> {/* A finished plan too, once connected (CF3). */}
     </div>
   )
 }

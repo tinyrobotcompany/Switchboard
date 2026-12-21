@@ -667,33 +667,155 @@ public sealed class PlanConnectTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Record_moves_wait_for_an_in_progress_connection_check(bool restore) // CP14
+    public async Task A_record_move_happens_under_the_connect_lock_after_its_terminal_steps(bool restore) // CP14, CF2
     {
         var second = state.AddFixture("good/switchboard-build");
         var listed = Path.Combine(state.Plans, second);
         var archived = Path.Combine(state.Root, "archive", "plans", second);
         if (restore) { Directory.CreateDirectory(Path.GetDirectoryName(archived)!); Directory.Move(listed, archived); }
         state.WriteRecord(second, Planner, DateTimeOffset.UtcNow.AddHours(-1), archived: restore);
+        var record = Path.Combine(state.Root, restore ? "archive/planners" : "planners", second + ".json");
         var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         terminals.ListHold = hold;
-        var connect = ConnectAsync(Planner);
-        Task<HttpResponseMessage>? move = null;
+        var move = RequestAsync(HttpMethod.Post, restore ? $"/api/plans/archived/{second}/restore" : $"/api/plans/{second}/archive");
+        var locked = false;
         try
         {
-            await terminals.ListWaiting.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await terminals.ListWaiting.Task.WaitAsync(TimeSpan.FromSeconds(5)); // Precondition: the move is listing terminals.
             terminals.ListHold = null;
-            move = RequestAsync(HttpMethod.Post, restore ? $"/api/plans/archived/{second}/restore" : $"/api/plans/{second}/archive");
-            await Task.Delay(100);
-            Assert.False(move.IsCompleted);
-            Assert.True(Directory.Exists(restore ? archived : listed));
+            locked = await Switchboard.Api.Plans.PlanLocks.Connects.WaitAsync(TimeSpan.FromSeconds(1)); // CF2: free while it lists.
+            Assert.True(locked, "the connect lock is held while terminals are listed");
+            hold.TrySetResult();
+            await Task.Delay(150);
+            Assert.False(move.IsCompleted); // CP14: the record move waits for a connection check in progress.
+            Assert.True(File.Exists(record));
         }
-        finally { hold.TrySetResult(); terminals.ListHold = null; }
-        using var refused = await connect;
-        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        Assert.Equal("That terminal is already the planner of another plan.", await ErrorOf(refused));
-        Assert.False(File.Exists(Connection));
-        using var moved = await move!;
+        finally
+        {
+            hold.TrySetResult();
+            terminals.ListHold = null;
+            if (locked) Switchboard.Api.Plans.PlanLocks.Connects.Release();
+        }
+
+        using var moved = await move;
         Assert.Equal(HttpStatusCode.NoContent, moved.StatusCode);
+        Assert.False(File.Exists(record));
+    }
+
+    [Theory]
+    [InlineData("connect")]
+    [InlineData("restore")]
+    [InlineData("failedWrite")]
+    public async Task Every_open_page_learns_of_a_planner_record_change_at_once(string change) // CF1
+    {
+        string? restored = null;
+        if (change == "restore")
+        {
+            restored = state.AddFixture("good/switchboard-build");
+            var archived = Path.Combine(state.Root, "archive", "plans", restored);
+            Directory.CreateDirectory(Path.GetDirectoryName(archived)!);
+            Directory.Move(Path.Combine(state.Plans, restored), archived);
+            state.WriteRecord(restored, Other, DateTimeOffset.UtcNow.AddHours(-1), archived: true);
+        }
+
+        using var client = app.CreateLocalClient();
+        var secret = await app.SignInAsync(client);
+        await using var stream = await Switchboard.Api.Tests.Events.EventStreamClient.ConnectAsync(client, secret);
+        Assert.Equal("snapshot", (await stream.NextAsync()).Type);
+        var before = await stream.NextAsync();
+        Assert.Equal("plan", before.Type);
+        Assert.Null((string?)JsonNode.Parse(before.Data)!["plannerTerminal"]); // Precondition: no known planner yet.
+
+        if (change == "failedWrite")
+        {
+            Directory.CreateDirectory(Connection); // The rename fails, as in CP13.
+            using var failed = await ConnectAsync(Planner);
+            Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+            Assert.True(await stream.StaysQuietAsync(TimeSpan.FromSeconds(1)));
+            return;
+        }
+
+        using (var done = change == "connect" ? await ConnectAsync(Planner) : await RequestAsync(HttpMethod.Post, $"/api/plans/archived/{restored}/restore"))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, done.StatusCode);
+        }
+
+        var sent = await stream.NextAsync(TimeSpan.FromSeconds(3)); // For a connect, plan.json is unchanged: only the record changed.
+        Assert.Equal("plan", sent.Type);
+        Assert.Equal(change == "connect" ? Planner : Other, (string?)JsonNode.Parse(sent.Data)!["plannerTerminal"]);
+    }
+
+    public static TheoryData<string, string> SlowStepsAndOtherActions()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (var slow in new[] { "connectListing", "keepListing", "endingPlanner" })
+        {
+            foreach (var other in new[] { "connect", "archive", "restore", "delete" })
+            {
+                data.Add(slow, other);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(SlowStepsAndOtherActions))]
+    public async Task A_slow_terminal_step_on_one_plan_never_delays_another_plan(string slow, string other) // CF2
+    {
+        var second = state.AddFixture("good/switchboard-build");
+        if (other == "restore")
+        {
+            var archived = Path.Combine(state.Root, "archive", "plans", second);
+            Directory.CreateDirectory(Path.GetDirectoryName(archived)!);
+            Directory.Move(Path.Combine(state.Plans, second), archived);
+        }
+
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<HttpResponseMessage> first;
+        if (slow == "endingPlanner")
+        {
+            state.WriteRecord(id, Planner, DateTimeOffset.UtcNow - TimeSpan.FromHours(1));
+            terminals.StopEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            terminals.StopHold = hold;
+            first = RequestAsync(HttpMethod.Post, $"/api/plans/{id}/archive");
+        }
+        else
+        {
+            if (slow == "keepListing")
+            {
+                state.WriteRecord(id, Planner, DateTimeOffset.UtcNow - TimeSpan.FromHours(1)); // A keep action lists only for a recorded planner.
+            }
+
+            terminals.ListHold = hold;
+            first = slow == "connectListing" ? ConnectAsync(Planner) : RequestAsync(HttpMethod.Post, $"/api/plans/{id}/archive");
+        }
+
+        try
+        {
+            // Precondition: the first plan's slow step has started.
+            await (slow == "endingPlanner" ? terminals.StopEntered!.Task : terminals.ListWaiting.Task).WaitAsync(TimeSpan.FromSeconds(5));
+            terminals.ListHold = null;
+
+            using var second_ = await (other switch
+            {
+                "connect" => PostAsync(second, Body(Other)),
+                "archive" => RequestAsync(HttpMethod.Post, $"/api/plans/{second}/archive"),
+                "restore" => RequestAsync(HttpMethod.Post, $"/api/plans/archived/{second}/restore"),
+                _ => RequestAsync(HttpMethod.Delete, $"/api/plans/{second}"),
+            }).WaitAsync(TimeSpan.FromSeconds(3));
+
+            Assert.Equal(HttpStatusCode.NoContent, second_.StatusCode);
+            Assert.False(first.IsCompleted);
+        }
+        finally
+        {
+            hold.TrySetResult();
+            terminals.ListHold = null;
+        }
+
+        using var finished = await first;
+        Assert.Equal(HttpStatusCode.NoContent, finished.StatusCode);
     }
 
     private async Task<string?> KnownPlannerAsync()

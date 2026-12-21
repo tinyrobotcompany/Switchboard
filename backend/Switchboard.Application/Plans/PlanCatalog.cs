@@ -47,6 +47,12 @@ public sealed class PlanCatalog
     /// <summary>The plan's file could not be read: its last good state stays, marked unreadable.</summary>
     public void Refused(string id) => Change(id, old => old is null or { Unreadable: true } ? old : old with { Unreadable = true });
 
+    /// <summary>
+    /// Something the plan is shown with changed outside its file (its private planner record, CF1): the plan is sent
+    /// again as it is. Nothing for a plan that is not listed.
+    /// </summary>
+    public void Touch(string id) => Change(id, old => old is null ? null : old with { });
+
     /// <summary>The plan's folder or file is gone.</summary>
     public void Gone(string id) => Change(id, _ => null);
 

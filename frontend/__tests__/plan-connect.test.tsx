@@ -86,6 +86,42 @@ describe('Connect its planner (CP)', () => {
     expect(within(card).queryByRole('button', { name: 'Connect its planner' })).toBeNull()
   })
 
+  test.each([
+    ['not known', null, true],
+    ['ended', 'a-terminal-that-has-ended', true],
+    ['running', mine, false],
+  ])('CF3: a finished plan whose planner is %s offers Connect its planner (%s)', async (_, plannerTerminal, offered) => {
+    const finished = { ...(building as PlanState), steps: (building as PlanState).steps.map((step) => ({ ...step, status: 'done' as const })) }
+    serve(() => ({ plans: [entry(plannerTerminal, finished)], starting: [] }))
+    const { card } = await showCard()
+
+    expect(within(card).getByText('Done')).toBeDefined() // Precondition: the card is the finished plan.
+    expect(within(card).queryByRole('button', { name: 'Connect its planner' }) !== null).toBe(offered)
+  })
+
+  test('CF3: once connected, a finished plan leads to its planner and focus moves there once', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    try {
+      const finished = { ...(building as PlanState), steps: (building as PlanState).steps.map((step) => ({ ...step, status: 'done' as const })) }
+      let connected = false
+      serve(() => ({ plans: [entry(connected ? mine : null, finished)], starting: [] }), () => running, () => {
+        connected = true
+        return answer(204, null)
+      })
+      const { card } = await showCard()
+      const group = await openPanel(card)
+      fireEvent.click(within(group).getByRole('radio', { name: choiceOf(running[0]) }))
+      fireEvent.click(within(card).getByRole('button', { name: 'Connect' }))
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(PlanRefreshMs + 100) })
+      const open = await within(card).findByRole('button', { name: 'Open its planner in Sessions' })
+      await waitFor(() => expect(document.activeElement).toBe(open))
+      expect(within(card).getByText('Done')).toBeDefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   test('CP1: a list from an older Switchboard, with no plannerTerminal, offers Connect its planner and no link', async () => {
     const older: Partial<PlanEntry> = entry(null, a2)
     delete older.plannerTerminal
