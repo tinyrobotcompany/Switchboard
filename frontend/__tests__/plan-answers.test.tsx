@@ -70,11 +70,31 @@ describe('answering the planner in the Plan tab, one question at a time (#173, #
     for (const option of ['iPhone only', 'iPhone and iPad', 'iPhone, iPad and web']) expect(within(form).getByRole('button', { name: option })).toBeDefined()
   })
 
+  test('PIF5 selecting part of a suggestion preserves both selection and draft', async () => {
+    serve(() => ({plans:[entry(plan())], starting:[]}))
+    const form = await openForm()
+    fireEvent.change(field(form), {target:{value:'my draft'}})
+    const chip = within(form).getByRole('button', {name:'iPhone and iPad'})
+    const selection = window.getSelection()!
+    const range = document.createRange()
+    range.setStart(chip.firstChild!, 0)
+    range.setEnd(chip.firstChild!, 6)
+    selection.removeAllRanges()
+    selection.addRange(range)
+    try {
+      fireEvent.click(chip, {detail:1})
+      expect(field(form).value).toBe('my draft')
+      expect(selection.toString()).toBe('iPhone')
+      fireEvent.click(chip, {detail:0})
+      expect(field(form).value).toBe('iPhone and iPad')
+    } finally { selection.removeAllRanges() }
+  })
+
   test('picking an option fills the answer, which Simon can still edit (A2)', async () => {
     serve(() => ({ plans: [entry(plan())], starting: [] }))
     const form = await openForm()
 
-    fireEvent.click(within(form).getByRole('button', { name: 'iPhone and iPad' }))
+    fireEvent.click(within(form).getByRole('button', { name: 'iPhone and iPad' }), {detail:1})
     expect(field(form).value).toBe('iPhone and iPad')
     fireEvent.change(field(form), { target: { value: 'iPhone and iPad, later web' } })
 

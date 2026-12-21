@@ -28,6 +28,18 @@ public sealed class PlanRecordReadTests : IDisposable
     public void Dispose() { app.Dispose(); factory.Dispose(); state.Dispose(); }
 
     [Fact]
+    public async Task PIF1_List_supplies_an_example_without_creating_a_folder()
+    {
+        using var client = app.CreateLocalClient();
+        var secret = await app.SignInAsync(client);
+        using var response = await client.SendAsync(SwitchboardFactory.WithCookie(new HttpRequestMessage(HttpMethod.Get, "/api/plans"), secret));
+        response.EnsureSuccessStatusCode();
+        var example = Path.Combine(factory.HomeDirectory, "Projects") + "/";
+        Assert.Equal(example, JsonNode.Parse(await response.Content.ReadAsStringAsync())!["folderExample"]?.GetValue<string>());
+        Assert.False(Directory.Exists(example));
+    }
+
+    [Fact]
     public void PTC1_A_reconnect_cannot_mix_two_record_versions()
     {
         var records = Directory.CreateDirectory(Path.Combine(state.Root, "planners"));

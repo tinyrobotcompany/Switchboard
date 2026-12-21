@@ -39,7 +39,7 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
   const [tab, setTab] = useState<Tab>('sessions')
   const [summary, setSummary] = useState<OverviewSummary>({ needsYou: 0, recentProjects: [], terminals: null })
   const [signIn, setSignIn] = useState<'pending' | 'signed-in' | 'failed'>('pending')
-  const { plans, starting, archived, failure: readFailure, refresh } = usePlans(signIn === 'signed-in')
+  const { plans, folderExample, starting, archived, failure: readFailure, refresh } = usePlans(signIn === 'signed-in')
   const [opening, setOpening] = useState<{ terminal: string; seq: number } | null>(null)
   // Planners a fresh check found gone, with when that check began.
   const [ended, setEnded] = useState<ReadonlyMap<string, number>>(new Map())
@@ -99,7 +99,7 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
       </div>
       {/* Kept mounted too, so a half-typed start form survives a look at Sessions. */}
       <div role="tabpanel" id="tabpanel-plan" aria-labelledby="tab-plan" hidden={tab !== 'plan'} className="relative min-h-0 flex-1 overflow-y-auto">
-        <PlanList plans={plans} receiptState={receiptState} starting={tab === 'plan' ? starting : []} archived={archived} failure={failure} recentProjects={summary.recentProjects} onChanged={refresh}
+        <PlanList plans={plans} folderExample={folderExample} receiptState={receiptState} starting={tab === 'plan' ? starting : []} archived={archived} failure={failure} recentProjects={summary.recentProjects} onChanged={refresh}
           liveTerminals={summary.terminals ?? null} liveReadAt={summary.terminalsReadAt ?? null} endedPlanners={ended}
           plannerNote={note} onOpenPlanner={openPlanner} />
       </div>
@@ -183,6 +183,7 @@ const noChanges = () => () => {}
  */
 function usePlans(signedIn: boolean) {
   const [plans, setPlans] = useState<PlanEntry[] | null>(null)
+  const [folderExample, setFolderExample] = useState<string>()
   const [starting, setStarting] = useState<StartingPlan[]>([])
   const [archived, setArchived] = useState<ArchivedPlan[]>([])
   const [failure, setFailure] = useState<ReadFailure | null>(null)
@@ -206,6 +207,7 @@ function usePlans(signedIn: boolean) {
         else {
           setFailure(null)
           setPlans(result.plans)
+          setFolderExample(result.folderExample)
           setStarting(result.starting)
           setArchived(result.archived)
         }
@@ -238,5 +240,5 @@ function usePlans(signedIn: boolean) {
     }
   }, [signedIn, refresh])
 
-  return { plans, starting, archived, failure, refresh }
+  return { plans, folderExample: signedIn && !failure ? folderExample : undefined, starting, archived, failure, refresh }
 }

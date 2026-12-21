@@ -88,6 +88,7 @@ export interface StartingPlan {
 
 /** GET /api/plans answers 200 with this; a Switchboard before #197 sends no `starting`. */
 export interface PlansResponse {
+  folderExample?: string
   plans: PlanEntry[]
   starting?: StartingPlan[]
   /** Plans Simon archived (2026-12-16); a Switchboard before then sends none. */
@@ -127,7 +128,7 @@ const StartTimeoutMs = 20_000
 const ReadTimeoutMs = 10_000
 
 /** The plans, or why they could not be read: an empty list then says nothing about which exist. */
-export async function readPlans(): Promise<{ plans: PlanEntry[]; starting: StartingPlan[]; archived: ArchivedPlan[] } | { failure: ReadFailure }> {
+export async function readPlans(): Promise<{ folderExample?: string; plans: PlanEntry[]; starting: StartingPlan[]; archived: ArchivedPlan[] } | { failure: ReadFailure }> {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), ReadTimeoutMs)
   try {
@@ -140,7 +141,7 @@ export async function readPlans(): Promise<{ plans: PlanEntry[]; starting: Start
     const archived = body?.archived ?? []
     return Array.isArray(body?.plans) && body.plans.every(isPlanEntry) && Array.isArray(starting) && starting.every(isStartingPlan)
       && listOf(archived, ['id', 'idea']) && archived.every((plan) => plan.plannerTerminal === undefined || isStringOrNull(plan.plannerTerminal))
-      ? { plans: body.plans, starting, archived }
+      ? { plans: body.plans, starting, archived, folderExample: isString(body.folderExample) && body.folderExample.startsWith('/') ? body.folderExample : undefined }
       : { failure: { kind: 'failed', status: null } }
   } catch {
     return { failure: { kind: 'failed', status: null } } // Not reachable, too slow, or not JSON.

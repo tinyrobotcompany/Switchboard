@@ -140,8 +140,12 @@ function Questions({ plan, sent, onClose, onSent }: { plan: PlanState; sent: str
       {!notApplicable && (question.options ?? []).length > 0 && (
         <div className="flex flex-wrap gap-2">
           {(question.options ?? []).slice(0, 6).map((option) => (
-            <button key={option} type="button" aria-pressed={text === option} onClick={() => setText(option)}
-              className={`rounded-full border px-3 py-1.5 text-left text-[13px] ${text === option ? 'border-accent text-accent' : 'border-line text-text'}`}>
+            <button key={option} type="button" aria-pressed={text === option} onClick={event => {
+              const selection = window.getSelection()
+              if (event.detail && selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) return
+              setText(option)
+            }}
+              className={`select-text rounded-full border px-3 py-1.5 text-left text-[13px] ${text === option ? 'border-accent text-accent' : 'border-line text-text'}`}>
               {option}
             </button>
           ))}
