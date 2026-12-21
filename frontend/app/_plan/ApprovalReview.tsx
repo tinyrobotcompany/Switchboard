@@ -15,7 +15,7 @@ const primary = 'rounded-lg bg-accent px-4 py-2 text-[14px] font-semibold text-b
 const CommentMaxLength = 4000
 
 // `revision`: the server read the review at it (APB20); `readFor`: the list's revision the read was asked for.
-type Loaded = { kind: 'loading' } | { kind: 'refused'; error: string } | { kind: 'shown'; title: string; review: StackReview; revision: number; readFor: number }
+type Loaded = { kind: 'loading' } | { kind: 'refused'; error: string } | { kind: 'shown'; title: string; review: StackReview; revision: number; readFor: number; questions: PlanEntry['plan']['questions'] }
 type Ending = 'gone' | 'unreadable' | 'movedOn' | 'sentElsewhere'
 type Decision = 'approve' | 'request'
 
@@ -38,7 +38,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
     revision: entry?.plan.revision ?? 0,
   }))
   const { planId } = opened
-  const [readAt, setReadAt] = useState(opened.revision)
+  const [{readAt, questions}, setRead] = useState(() => ({readAt: opened.revision, questions: entry?.plan.questions ?? []}))
   const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' })
   // A re-read the server refused: the last review stays, with why and "Read again" (APU19).
   const [readError, setReadError] = useState<string | null>(null)
@@ -69,10 +69,11 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
         return
       }
       setReadError(null)
-      setLoaded({ kind: 'shown', title: read.output.title, review: read.review, revision: read.revision, readFor: readAt })
+      // The review GET can be ahead of the list. S3/S4 prompts are fixed before S5 begins.
+      setLoaded({ kind: 'shown', title: read.output.title, review: read.review, revision: read.revision, readFor: readAt, questions })
     })
     return () => { live = false }
-  }, [planId, outputId, readAt, attempt])
+  }, [planId, outputId, readAt, questions, attempt])
 
   // Focus goes to the heading once, when the review is first shown (APU11).
   useEffect(() => {
@@ -89,7 +90,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
   // changes nothing changes nothing here (APU12).
   const revision = entry?.plan.revision ?? readAt
   if (!own && ending === null && revision !== readAt) {
-    setReadAt(revision)
+    setRead({readAt: revision, questions: entry?.plan.questions ?? []})
     setUpdated(true)
     setConfirming(null)
   }
@@ -163,7 +164,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
                 {expanded ? 'Hide' : 'Show'} the stack review you {result.kind === 'approve' ? 'approved' : 'asked to change'}
               </button>
             </div>
-            {expanded && <ReviewTable review={loaded.review} />}
+            {expanded && <ReviewTable review={loaded.review} questions={loaded.questions} />}
           </>
         ) : <>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -218,7 +219,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
               </div>
             )}
 
-            <ReviewTable review={loaded.review} />
+            <ReviewTable review={loaded.review} questions={loaded.questions} />
           </>
         )}
         </>}
@@ -281,10 +282,12 @@ function Outcome({ ending, approval, updated, comment }: {
 const ProposalText = { keep: 'Keep', change: 'Change', notApplicable: 'Not applicable' } as const
 
 /** One row per layer, in the review's order, each with its own facts (APU4); every string as text (APU5). */
-function ReviewTable({ review }: { review: StackReview }) {
+function ReviewTable({ review, questions }: { review: StackReview; questions: PlanEntry['plan']['questions'] }) {
+  const prompts = new Map(questions.filter(q => typeof q.text === 'string').map(q => [q.id, q.text]))
   const labels = new Map(review.layers.map((layer) => [layer.id, layer.label]))
   return (
     <>
+      <p className="m-0 text-sm text-muted">Keep follows the standard. Change proposes an alternative. Not applicable means the project skips that layer. Approving A1 accepts this stack and completes the technology review.</p>
       {/* Wide content scrolls here, never the page (APU6). */}
       <div className="overflow-x-auto rounded-lg border border-line">
         <table aria-label="Stack review" className="w-full min-w-[960px] border-collapse text-left text-[13px]">
@@ -302,15 +305,21 @@ function ReviewTable({ review }: { review: StackReview }) {
                 <td className="px-3 py-3">
                   <Lines>
                     <p className={`m-0 font-semibold ${layer.proposal === 'change' ? 'text-attn' : ''}`}>{ProposalText[layer.proposal]}</p>
-                    {layer.proposal === 'change' && layer.choice && <p className="m-0">{layer.choice}</p>}
-                    {layer.proposal === 'change' && layer.adr && <p className="m-0 text-muted">{`ADR: ${layer.adr}`}</p>}
-                    <p className="m-0 text-muted">{`Standard: ${layer.standard}`}</p>
+                    {layer.proposal === 'change' ? <>
+                      <p className="m-0 text-muted"><strong>From</strong> {layer.standard}</p>
+                      <p className="m-0"><strong>To</strong> <span>{layer.choice}</span></p>
+                      {layer.adr && <p className="m-0 text-muted">{`ADR: ${layer.adr.trim().replace(/^(?:ADR\s*:\s*)+/i, '')}`}</p>}
+                    </> : <p className="m-0 text-muted">{layer.proposal === 'keep' ? 'Keeps the standard: ' : 'Standard: '}{layer.standard}</p>}
                   </Lines>
                 </td>
                 <td className="px-3 py-3">
                   <Lines>
                     <p className="m-0">{layer.reason}</p>
-                    {layer.basedOn.length > 0 && <p className="m-0 text-muted">{`Based on ${layer.basedOn.join(', ')}`}</p>}
+                    {layer.basedOn.length > 0 && <div className="text-muted">
+                      Based on
+                      <ul className="m-0 pl-4">{layer.basedOn.map((id, index) =>
+                        <li key={index}>{prompts.get(id) || `Question unavailable (${id})`}</li>)}</ul>
+                    </div>}
                   </Lines>
                 </td>
                 <td className="px-3 py-3">
