@@ -136,7 +136,7 @@ definition file, a new workflow version, and an ADR if it changes an approval po
 | WF-04 | All base questions are asked in every project. Follow-up questions are asked only after all base questions are answered. |
 | WF-05 | The planner never passes an approval point (A1 to A7) without Simon's explicit approval, given only in the Plan tab (PIX-04; Simon, 2026-12-17). |
 | WF-06 | Each plan's PRD header records the workflow version it followed and the date each approval was given. |
-| WF-07 | The Plan tab shows each plan's current step and the next approval it waits for. A plan waiting at an approval point or for answers counts as "needs Simon" (UI-02). |
+| WF-07 | The Plan tab lists active plans newest first and shows the current step. Hide future approvals during questions and follow-up confirmation. Count only outstanding actions as "needs Simon" (UI-02, PTC1–PTC10). |
 | WF-08 | An approved plan or instruction change in S12 goes back through the steps from the earliest one it affects (§5.1). |
 
 ## 6. Functional requirements

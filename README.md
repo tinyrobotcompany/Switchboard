@@ -28,6 +28,9 @@ Codex sessions, and the points where they wait for you. It runs on your own Mac 
   page. Switching away keeps it running; "End agent" ends it.
 - **Continue any session here:** a session running elsewhere shows its details (formatted), and "Continue in
   terminal" resumes it in a terminal of Switchboard's own.
+- **Follow a plan** from its starting timer through questions and technology review. Active plans appear newest
+  first. “Your turn” marks a question or decision. After sending, check the card or the decision receipt.
+  Approving A1 completes the technology review. PRD drafting is not available yet.
 - **Connect a plan to its planner:** on the Plan tab, choose "Connect its planner", select the running Claude Code
   or Codex terminal, then confirm. Saved answers are announced to that terminal; Archive and Delete use the same
   selection. Plans created before private planner records were introduced need connecting once. When no planner is

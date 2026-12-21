@@ -28,6 +28,29 @@ public sealed class PlanRecordReadTests : IDisposable
     public void Dispose() { app.Dispose(); factory.Dispose(); state.Dispose(); }
 
     [Theory]
+    [InlineData("start", "2026-01-01T00:00:00Z", true)]
+    [InlineData("connect", "2026-01-01T00:00:00Z", false)]
+    [InlineData("start", "bad", false)]
+    [InlineData("start", "2999-01-01T00:00:00Z", false)]
+    public async Task PTC1_Order_uses_only_the_private_start_time(string source, string when, bool valid)
+    {
+        var startFile = Path.Combine(state.Plans, id, "start.json");
+        var start = JsonNode.Parse(File.ReadAllText(startFile))!;
+        start["startedAt"] = "2026-02-02T00:00:00Z";
+        File.WriteAllText(startFile, start.ToJsonString());
+        var records = Directory.CreateDirectory(Path.Combine(state.Root, "planners"));
+        var record = new JsonObject { ["schemaVersion"] = 1, ["terminal"] = Terminal, ["source"] = source, ["connectedAt"] = when };
+        File.WriteAllText(Path.Combine(records.FullName, id + ".json"), record.ToJsonString());
+        using var client = app.CreateLocalClient();
+        var secret = await app.SignInAsync(client);
+        using var response = await client.SendAsync(SwitchboardFactory.WithCookie(new HttpRequestMessage(HttpMethod.Get, "/api/plans"), secret));
+        response.EnsureSuccessStatusCode();
+        var row = Assert.Single(JsonNode.Parse(await response.Content.ReadAsStringAsync())!["plans"]!.AsArray())!;
+        if (valid) Assert.Equal(DateTimeOffset.Parse(when, System.Globalization.CultureInfo.InvariantCulture), row["startedAt"]?.GetValue<DateTimeOffset>());
+        else Assert.Null(row["startedAt"]);
+    }
+
+    [Theory]
     [InlineData("list", true)]
     [InlineData("single", true)]
     [InlineData("events", true)]

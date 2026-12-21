@@ -33,6 +33,7 @@ export interface PlanState {
   id: string
   revision: number
   updatedAt: string
+  history?: { at: string }[]
   idea: string
   repository: { path: string | null; name: string | null; isNew: boolean }
   planner: { agent: PlannerAgent; terminal: string | null }
@@ -58,6 +59,7 @@ export interface WorkflowSummary {
  * Switchboard read (plan-state.md). A plan never read successfully is not listed.
  */
 export interface PlanEntry {
+  startedAt?: string
   plan: PlanState
   workflow: WorkflowSummary | null
   unreadable?: boolean

@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { sendReplies, type PlanReplyItem, type PlanState, type SendResult } from './api'
+import type { Receipt } from './Activity'
+import { sendReplies, type PlanReplyItem, type PlanState } from './api'
 import { PlanChanged, clearDraft, countsOf, givenOf, loadDraft, problemOf, progressOf, questionsToAnswer, repliesOf, saveDraft, type Draft, type DraftAnswer } from './answers'
 
 const field = 'w-full rounded-lg border border-line bg-bg px-3 py-2 text-[14px] text-text'
@@ -12,13 +13,13 @@ const primary = 'rounded-lg bg-accent px-4 py-2 text-[14px] font-semibold text-b
  * Simon answers the planner's questions here, one at a time, never in its terminal (#173, #171, Simon 2026-12-16).
  * The answers are kept as a draft on this computer until he sends them all at once; the planner then reads them.
  */
-export function AnswerForm({ plan, sent = [], onClose, onSent }: { plan: PlanState; sent?: string[]; onClose: () => void; onSent: () => void }) {
+export function AnswerForm({ plan, sent = [], onClose, onSent }: { plan: PlanState; sent?: string[]; onClose: () => void; onSent: (receipt: Receipt) => void }) {
   return plan.waitingFor?.kind === 'followUpsDone'
     ? <FollowUpsDone plan={plan} onClose={onClose} onSent={onSent} />
     : <Questions plan={plan} sent={sent} onClose={onClose} onSent={onSent} />
 }
 
-function Questions({ plan, sent, onClose, onSent }: { plan: PlanState; sent: string[]; onClose: () => void; onSent: () => void }) {
+function Questions({ plan, sent, onClose, onSent }: { plan: PlanState; sent: string[]; onClose: () => void; onSent: (receipt: Receipt) => void }) {
   const questions = questionsToAnswer(plan, sent)
   const [kept] = useState(() => loadDraft(plan.id, questions))
   const [draft, setDraft] = useState<Draft>(kept.answers)
@@ -28,7 +29,6 @@ function Questions({ plan, sent, onClose, onSent }: { plan: PlanState; sent: str
   const [shownId, setShownId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
-  const [result, setResult] = useState<SendResult | null>(null)
   // Send asks first (F2); the button it returns focus to (F7).
   const [confirming, setConfirming] = useState(false)
   const sendButton = useRef<HTMLButtonElement>(null)
@@ -50,7 +50,6 @@ function Questions({ plan, sent, onClose, onSent }: { plan: PlanState; sent: str
   // Adjusted while rendering, as React documents for state that follows new data.
   if (confirming && !sending && !sendable) setConfirming(false)
 
-  if (result && !('error' in result)) return <Done result={result} onClose={onClose} />
   if (!question) {
     return (
       <section aria-label="Answer the planner's questions" className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-6">
@@ -114,8 +113,7 @@ function Questions({ plan, sent, onClose, onSent }: { plan: PlanState; sent: str
       return
     }
     clearDraft(plan.id)
-    setResult(sent)
-    onSent()
+    onSent({ revision: seen, result: sent, kind: items[0].kind, targets: items.map(item => item.target) })
   }
   // One highlighted button at most (F1): Next once the shown question has something, Send on the last one.
   const answered = givenOf(question, current) !== 'open'
@@ -182,14 +180,12 @@ function Questions({ plan, sent, onClose, onSent }: { plan: PlanState; sent: str
 }
 
 /** S4's end: Simon says the follow-up questions are done, or asks one more (A7). */
-function FollowUpsDone({ plan, onClose, onSent }: { plan: PlanState; onClose: () => void; onSent: () => void }) {
+function FollowUpsDone({ plan, onClose, onSent }: { plan: PlanState; onClose: () => void; onSent: (receipt: Receipt) => void }) {
   const [asking, setAsking] = useState(false)
   const [question, setQuestion] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
-  const [result, setResult] = useState<SendResult | null>(null)
   const [seen, setSeen] = useState(plan.revision) // R24, as for the questions.
-  if (result && !('error' in result)) return <Done result={result} onClose={onClose} />
 
   const send = async (item: PlanReplyItem) => {
     if (plan.revision !== seen) {
@@ -203,8 +199,7 @@ function FollowUpsDone({ plan, onClose, onSent }: { plan: PlanState; onClose: ()
     setSending(false)
     if ('error' in sent) setError(sent.error)
     else {
-      setResult(sent)
-      onSent()
+      onSent({ revision: seen, result: sent, kind: item.kind, targets: [item.target] })
     }
   }
 
@@ -288,20 +283,5 @@ function ConfirmSend({ questions, draft, count, sending, onBack, onSend }: {
         </div>
       </div>
     </div>
-  )
-}
-
-function Done({ result, onClose }: { result: Exclude<SendResult, { error: string }>; onClose: () => void }) {
-  return (
-    <section aria-label="Answers sent" className="flex flex-col items-start gap-3 rounded-xl border border-line bg-surface p-6">
-      <p role="status" className="m-0 text-[15px]">
-        {result.notice === 'plannerEnded' || result.notice === 'plannerUnknown'
-          ? result.message
-          : result.notice === 'waiting'
-            ? 'Saved. The planner is told once it finishes what it is doing.' // Not told yet (R17).
-            : 'Sent. The planner is reading your answers.'}
-      </p>
-      <button type="button" className={secondary} onClick={onClose}>Back to plans</button>
-    </section>
   )
 }
