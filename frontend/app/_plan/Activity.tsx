@@ -7,6 +7,7 @@ export type Receipt = {
   result: Exclude<SendResult, {error: string}>
   kind: PlanReplyItem['kind']
   targets: string[]
+  batchSize?: number
 }
 
 export function Activity({ label, startedAt }: { label: string; startedAt?: string }) {
@@ -40,9 +41,10 @@ export function decisionNext(kind: Receipt['kind']) {
 export function Delivery({ receipt, remaining = false, ended = false }: { receipt: Receipt; remaining?: boolean; ended?: boolean }) {
   const { kind, targets, result } = receipt
   const decision = kind === 'approve' || kind === 'requestChanges'
+  const count = receipt.batchSize ?? targets.length
   const title = kind === 'followUpsDone' ? 'You finished the follow-up questions.'
     : kind === 'moreFollowUps' ? 'You asked for another question.'
-    : `${result.notice === 'sent' ? 'Sent' : 'Saved'} ${targets.length} ${targets.length === 1 ? 'answer' : 'answers'}.`
+    : `${result.notice === 'sent' ? 'Sent' : 'Saved'} ${count} ${count === 1 ? 'answer' : 'answers'}.`
   return (
     <div className="flex flex-col items-start gap-1 text-sm">
       {!decision && <strong>{title}</strong>}

@@ -84,7 +84,15 @@ export function PlanList({ plans, receiptState, starting: startingPlans = [], ar
     focusId.current = null
   })
   const saved = (id: string, receipt: Receipt) => {
-    setReceipts(previous => new Map(previous).set(id, receipt))
+    setReceipts(previous => {
+      const earlier = previous.get(id)
+      const pending = earlier?.revision === receipt.revision ? earlier.targets : []
+      return new Map(previous).set(id, {
+        ...receipt,
+        batchSize: receipt.targets.length,
+        targets: [...new Set([...pending, ...receipt.targets])],
+      })
+    })
     onChanged()
   }
   // The POST can finish before the first list refresh. Never offer its targets in that gap.

@@ -766,3 +766,23 @@ test('PTC6 PTC12 a complete round tells me when to look for follow-ups without w
     expect(row.querySelector('.motion-safe\\:animate-spin')).toBeTruthy()
   } finally { cleanup(); vi.unstubAllGlobals(); localStorage.clear() }
 })
+
+test('PTC6 PTC9 two sends before a fresh list arrives retain both targets but count only the latest batch', async () => {
+  try {
+    const current = entry(plan())
+    const posted = serve(() => ({plans:[current]}))
+    const form = await openForm()
+    fireEvent.change(field(form), { target:{value:'Web'} })
+    send(form,'Send 1 answer to the planner')
+    const card = await screen.findByRole('article')
+    fireEvent.click(within(card).getByRole('button',{name:'Answer questions'}))
+    const next = await screen.findByRole('form')
+    expect(next.textContent).toContain(current.plan.questions[7].text)
+    fireEvent.change(field(next),{target:{value:'Yes'}})
+    send(next,'Send 1 answer to the planner')
+    const updated = await screen.findByRole('article')
+    expect(posted).toHaveLength(2)
+    expect(updated.textContent).toContain('Sent 1 answer.')
+    expect(updated.textContent).toContain('Your turn: answer 2 questions')
+  } finally { cleanup(); vi.unstubAllGlobals(); localStorage.clear() }
+})
