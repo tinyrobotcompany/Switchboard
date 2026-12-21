@@ -527,7 +527,7 @@ describe('deciding (APU7–APU10)', () => {
     expect(await within(view).findByText(text)).toBeDefined()
     const receipt = within(view).getByRole('status', {name:'Decision sent'})
     expect(receipt.querySelector('.motion-safe\\:animate-spin')).toBeNull()
-    expect(receipt.textContent).not.toMatch(/reading your decision/i)
+    expect(receipt.textContent).not.toMatch(/reading your decision|review is complete/i)
   })
 
   test('after Simon\'s own send, the next read listing it as sent leaves his confirmation in place (APU9, APU12)', async () => {
@@ -883,6 +883,14 @@ test('PTC7 PTC8 PTC10 PTC14 PTC15 PTC16 changes receipt is focused, read-only an
   await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
   expect(result.textContent).toContain('You asked for changes')
   expect(result.textContent).not.toContain('reading your decision')
+  const revised = a1()
+  revised.revision = changed.revision + 1
+  current = entry(revised)
+  await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+  expect(result.textContent).toContain('The revised review is ready')
+  expect(result.textContent).not.toContain('Next: the planner revises')
+  current = { ...entry({...changed, revision: revised.revision + 1}), plannerTerminal:'running' }
+  await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
   fireEvent.click(button(view, 'Back to plans'))
   const card = await screen.findByRole('article')
   expect(document.activeElement).toBe(card)
@@ -935,7 +943,7 @@ test('PTC9 planner exits after notification without changing revision on the rec
   const check = (scope: HTMLElement) => {
     expect(scope.textContent).toContain('You approved the tech stack')
     expect(scope.textContent).toMatch(/planner has ended.*connect/i)
-    expect(scope.textContent).not.toContain('reading your decision')
+    expect(scope.textContent).not.toMatch(/reading your decision|review is complete/i)
     expect(scope.querySelector('.motion-safe\\:animate-spin')).toBeNull()
   }
   check(panel)

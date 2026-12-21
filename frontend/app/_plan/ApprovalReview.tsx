@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { Delivery, decisionNext, decisionTitle, type Receipt } from './Activity'
+import { Delivery, complete, decisionTitle, type Receipt } from './Activity'
 import { instruction } from './progress'
 import { createPortal } from 'react-dom'
 import { readStackReview, sendDecision, type PlanEntry, type PlanReplyItem, type StackReview } from './api'
@@ -154,9 +154,8 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
               {!entry ? <p>This plan is no longer there.</p> : entry.unreadable ? <p>This plan cannot be read right now.</p>
                 : entry.plan.revision === result.revision && entry.plan.waitingFor?.approval === approval
                   ? <Delivery receipt={result} ended={ended} />
-                  : result.kind === 'requestChanges' && <p>{entry.plan.waitingFor?.approval === approval
+                  : result.kind === 'approve' ? <p>{complete}</p> : <p>{entry.plan.waitingFor?.approval === approval
                     ? 'The revised review is ready. Return to plans to review it.' : 'The planner is revising the stack review.'}</p>}
-              <p className="m-0">{decisionNext(result.kind)}</p>
             </div>
             <div className="flex flex-wrap gap-3">
               <button type="button" className={primary} onClick={onClose}>Back to plans</button>

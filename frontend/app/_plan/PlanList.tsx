@@ -4,7 +4,7 @@ import { refusalText } from '../_overview/refusal'
 import { useEffect, useRef, useState } from 'react'
 import { readTerminals, type OwnedTerminal } from '../_overview/terminals'
 import { changePlan, connectPlanner, type ArchivedPlan, type PlanEntry, type ReadFailure, type StartingPlan } from './api'
-import { withReceipts, Activity, Delivery, complete, decisionNext, decisionTitle, type Receipt } from './Activity'
+import { withReceipts, Activity, Delivery, complete, decisionTitle, type Receipt } from './Activity'
 import { AnswerForm } from './AnswerForm'
 import { ApprovalReview } from './ApprovalReview'
 import { clearDraft } from './answers'
@@ -410,10 +410,7 @@ function PlanCard({ plan, planner, receipt }: { plan: PlanSummary; planner: Plan
         <p className="m-0 mt-2 text-[13px] text-muted">{plan.current ? stepTitle(plan.current) : 'All steps done'}</p>
         {plan.state.kind !== 'paused' && plan.nextApproval && <p className="m-0 mt-1 text-xs text-muted">Next approval {plan.nextApproval.id}: {plan.nextApproval.what}</p>}
         {receipt && <div className="mt-3">
-          {(receipt.kind === 'approve' || receipt.kind === 'requestChanges') && <>
-            <strong>{decisionTitle(receipt.kind)}</strong>
-            <p className="my-1 text-sm">{decisionNext(receipt.kind)}</p>
-          </>}
+          {(receipt.kind === 'approve' || receipt.kind === 'requestChanges') && <strong>{decisionTitle(receipt.kind)}</strong>}
           <Delivery receipt={receipt} remaining={plan.offered} ended={!!plan.planner && !recordedRuns} />
         </div>}
       </div>
