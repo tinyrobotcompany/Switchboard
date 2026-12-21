@@ -1,3 +1,4 @@
+import { PlanList } from '../app/_plan/PlanList'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useEffect } from 'react'
@@ -92,7 +93,7 @@ describe('opening the review (APU1, APU2)', () => {
     expect(first).toBeDefined() // Precondition: both plans are shown, each waiting at its approval.
     expect(second).toBeDefined()
 
-    expect(within(first).getByText('Approve it here.')).toBeDefined()
+    expect(within(first).getByText(/Your turn: review the tech stack/i)).toBeDefined()
     expect(within(first).getByRole('button', { name: 'Review A1' })).toBeDefined()
     expect(within(second).getByText('This approval cannot be given here yet.')).toBeDefined()
     expect(within(second).queryByRole('button', { name: /^Review/ })).toBeNull()
@@ -113,7 +114,7 @@ describe('opening the review (APU1, APU2)', () => {
     expect(card).toBeDefined() // Precondition: shown, waiting at that approval.
 
     expect(within(card).queryByRole('button', { name: `Review ${approval}` }) !== null).toBe(offered)
-    expect(within(card).getByText(offered ? 'Approve it here.' : 'This approval cannot be given here yet.')).toBeDefined()
+    expect(within(card).getByText(offered ? /Your turn: review the tech stack/i : 'This approval cannot be given here yet.')).toBeDefined()
   })
 
   test('an approval that names a stack review and another output cannot be given here (APU1)', async () => {
@@ -186,7 +187,7 @@ describe('the review (APU3–APU6)', () => {
     const view = await openReview()
 
     expect(within(view).getByRole('heading', { name: 'Plant care — stack review' })).toBeDefined()
-    expect(within(view).getByText('Simon approves the stack')).toBeDefined()
+    expect(within(view).getByText(/Review the tech stack/i)).toBeDefined()
     const made = within(view).getByText(/Made against/)
     expect(made.textContent).toContain('~/.codex/AGENTS.md')
     expect(made.textContent).toContain('11. Preferred technology stack')
@@ -293,7 +294,7 @@ describe('deciding (APU7–APU10)', () => {
 
     fireEvent.click(button(view, 'Approve A1'))
     const ask = dialog('Approve the stack review?')
-    expect(within(ask).getByText('The planner then goes on with the next step.')).toBeDefined()
+    expect(within(ask).getByText('This completes the technology review. Writing the PRD is not available yet.')).toBeDefined()
     expect(button(ask, 'Cancel')).toBeDefined()
     expect(posted).toEqual([]) // Nothing before Simon confirms (APU13).
 
@@ -509,7 +510,7 @@ describe('deciding (APU7–APU10)', () => {
     fireEvent.click(button(view, 'Back to plans'))
     await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
     const list = await screen.findByRole('list', { name: 'Plans' })
-    await waitFor(() => expect(within(list).getByText('Sent, waiting for the planner')).toBeDefined())
+    await waitFor(() => expect(within(list).getByText(/You approved the tech stack/)).toBeDefined())
     expect(within(list).queryByRole('button', { name: 'Review A1' })).toBeNull()
   })
 
@@ -524,6 +525,9 @@ describe('deciding (APU7–APU10)', () => {
     fireEvent.click(button(dialog('Approve the stack review?'), 'Approve'))
 
     expect(await within(view).findByText(text)).toBeDefined()
+    const receipt = within(view).getByRole('status', {name:'Decision sent'})
+    expect(receipt.querySelector('.motion-safe\\:animate-spin')).toBeNull()
+    expect(receipt.textContent).not.toMatch(/reading your decision|review is complete/i)
   })
 
   test('after Simon\'s own send, the next read listing it as sent leaves his confirmation in place (APU9, APU12)', async () => {
@@ -741,7 +745,8 @@ describe('dialogs, keys and changes underneath (APU11, APU12)', () => {
     await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
     await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
 
-    expect(within(view).getByText('Sent. The planner is reading your decision.')).toBeDefined()
+    expect(within(view).getByText(/You approved the tech stack/)).toBeDefined()
+    expect(view.textContent).not.toContain('reading your decision')
     expect(within(view).queryByText('This plan no longer waits for A1.')).toBeNull()
     expect(within(view).queryByText(/The planner updated the plan/)).toBeNull()
   })
@@ -837,3 +842,125 @@ describe('boundaries (APU15–APU18)', () => {
 function labelOf(layer: string): string {
   return stackReview.layers.find((item) => item.id === layer)!.label
 }
+
+test('PTC7 PTC8 PTC10 PTC14 PTC15 PTC16 changes receipt is focused, read-only and follows the current state', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  let current = entry(a1())
+  const comment = '-- <img src=x> /tmp/review & revise'
+  let release = () => {}
+  const {posted} = serve(() => [current], {reply: () => new Promise(resolve => {
+    release = () => {
+      current = entry(a1(), ['A1'])
+      resolve(answer(201, {sent: 1, notice: 'sent'}))
+    }
+  })})
+  const view = await openReview()
+  requestChanges(view, comment)
+  fireEvent.click(button(view, 'Send'))
+  const confirm = button(dialog('Request changes to the stack review?'), 'Send request')
+  fireEvent.click(confirm)
+  expect(confirm.isConnected).toBe(true)
+  expect(confirm.disabled).toBe(true)
+  fireEvent.click(confirm)
+  expect(posted).toHaveLength(1)
+  await act(async () => release())
+  const result = await within(view).findByRole('status', {name: 'Decision sent'})
+  expect(posted).toHaveLength(1)
+  expect(document.activeElement).toBe(result)
+  expect(result.textContent).toContain('You asked for changes')
+  expect(result.textContent).toContain(comment)
+  expect(result.querySelector('img')).toBeNull()
+  expect(result.textContent).toMatch(/revis.*stack review.*review it again/i)
+  expect(within(view).queryByRole('table')).toBeNull()
+  fireEvent.click(button(view, 'Show the stack review you asked to change'))
+  expect(within(view).getByRole('table')).toBeDefined()
+  expect(within(view).queryByRole('button', { name: /Approve A1|Request changes/ })).toBeNull()
+  const changed = a1()
+  changed.revision++
+  current = entry({...changed, waitingFor: Object.assign({}, changed.waitingFor, {approvalRevision: changed.revision - 1})})
+  await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+  expect(result.textContent).toContain('reading your decision')
+  changed.revision++
+  changed.waitingFor = null
+  changed.steps.find(step => step.id === 'S5')!.status = 'working'
+  current = { ...entry(changed), plannerTerminal:'running' }
+  await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+  expect(result.textContent).toContain('You asked for changes')
+  expect(result.textContent).not.toContain('reading your decision')
+  const revised = a1()
+  revised.revision = changed.revision + 1
+  current = entry(revised)
+  await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+  expect(result.textContent).toContain('The revised review is ready')
+  expect(result.textContent).not.toContain('Next: the planner revises')
+  current = { ...entry({...changed, revision: revised.revision + 1}), plannerTerminal:'running' }
+  await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+  fireEvent.click(button(view, 'Back to plans'))
+  const card = await screen.findByRole('article')
+  expect(document.activeElement).toBe(card)
+  expect(card.textContent).toContain('Planner working')
+})
+
+test('PTC9 another tab knows only that a decision was sent', async () => {
+  serve(() => [entry(a1(), ['A1'])])
+  const list = await showList()
+  expect(list.textContent).toContain('Decision sent')
+  expect(list.textContent).not.toMatch(/You approved|You asked for changes|Your turn/)
+  expect(within(list).queryByRole('button', {name: 'Review A1'})).toBeNull()
+})
+
+test('PTC7 PTC8 PTC11 approval shows the actual decision on panel and card, even with an older workflow', async () => {
+  let sent: string[] = []
+  serve(() => [entry(a1(), sent)], { reply: () => {
+    sent = ['A1']
+    return answer(201, {sent: 1, notice: 'sent'})
+  }})
+  const view = await openReview()
+  fireEvent.click(button(view, 'Approve A1'))
+  fireEvent.click(button(dialog('Approve the stack review?'), 'Approve'))
+  const status = await within(view).findByRole('status', {name: 'Decision sent'})
+  expect(document.activeElement).toBe(status)
+  expect(status.textContent).toContain('You approved the tech stack')
+  expect(status.textContent).toContain('The technology review is complete. Writing the PRD is the next step, but this functionality is not available yet.')
+  expect(status.querySelector('.motion-safe\\:animate-spin')).toBeTruthy()
+  expect(within(view).queryByRole('table')).toBeNull()
+  expect(button(view, 'Show the stack review you approved').getAttribute('aria-expanded')).toBe('false')
+  fireEvent.click(button(view, 'Back to plans'))
+  const card = await screen.findByRole('article')
+  expect(card.textContent).toContain('You approved the tech stack')
+  expect(card.textContent).not.toMatch(/Simon approves|Your turn/)
+  expect(card.textContent).toContain('The technology review is complete. Writing the PRD is the next step, but this functionality is not available yet.')
+  expect(document.activeElement).toBe(card)
+})
+
+test('PTC9 planner exits after notification without changing revision on the receipt and card', async () => {
+  const waiting = { ...entry(a1()), plannerTerminal: 'test-planner' }
+  serve(() => [waiting])
+  const props = {plans:[waiting], failure:null, onChanged:()=>{}}
+  const page = render(<PlanList {...props} liveTerminals={['test-planner']} />)
+  fireEvent.click(screen.getByRole('button', {name:'Review A1'}))
+  fireEvent.click(await screen.findByRole('button', {name:'Approve A1'}))
+  fireEvent.click(button(dialog('Approve the stack review?'), 'Approve'))
+  const panel = await screen.findByRole('status', {name:'Decision sent'})
+  expect(panel.textContent).toContain('reading your decision')
+  page.rerender(<PlanList {...props} liveTerminals={[]} />)
+  const check = (scope: HTMLElement) => {
+    expect(scope.textContent).toContain('You approved the tech stack')
+    expect(scope.textContent).toMatch(/planner has ended.*connect/i)
+    expect(scope.textContent).not.toMatch(/reading your decision|review is complete/i)
+    expect(scope.querySelector('.motion-safe\\:animate-spin')).toBeNull()
+  }
+  check(panel)
+  fireEvent.click(screen.getByRole('button',{name:'Back to plans'}))
+  check(screen.getByRole('article'))
+})
+
+test('PTC9 successful Send immediately clears the tab action count while GET still shows the old list', async () => {
+  serve(() => [entry(a1())])
+  const view = await openReview()
+  expect(screen.getByRole('tab',{name:'Plan, 1 needs you'})).toBeDefined()
+  fireEvent.click(button(view,'Approve A1'))
+  fireEvent.click(button(dialog('Approve the stack review?'),'Approve'))
+  await screen.findByRole('status',{name:'Decision sent'})
+  expect(screen.getByRole('tab',{name:'Plan'})).toBeDefined()
+})

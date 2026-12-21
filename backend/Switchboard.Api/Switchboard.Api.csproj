@@ -6,5 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Switchboard.Infrastructure/Switchboard.Infrastructure.csproj" />
+    <InternalsVisibleTo Include="Switchboard.Api.Tests" />
   </ItemGroup>
 </Project>

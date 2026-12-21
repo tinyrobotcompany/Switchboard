@@ -19,10 +19,13 @@ export type Standing =
   | { kind: 'waiting'; label: string; detail: string | null; where: string; here: boolean; review?: { approval: string; output: string } }
   | { kind: 'building' }
   | { kind: 'working' }
+  | { kind: 'paused' }
   | { kind: 'done' }
   | { kind: 'unreadable' }
 
 export interface PlanSummary {
+  updatedAt: string
+  startedAt?: string
   id: string
   idea: string
   repository: { label: string; path: string | null; isNew: boolean }
@@ -45,17 +48,19 @@ export interface PlanSummary {
 /** S11 and S12 are the Build view's steps (PRD §5.1, PUI-03). */
 const BuildSteps = new Set(['S11', 'S12'])
 
-export function summarise({ plan, workflow, unreadable = false, sent = [], plannerTerminal = null }: PlanEntry): PlanSummary {
+export function summarise({ plan, workflow, startedAt, unreadable = false, sent = [], plannerTerminal = null }: PlanEntry): PlanSummary {
   // An approval closes its step, so the next one is the first whose step is not finished. The history cannot say:
   // it may hold only the latest entries.
   const finished = new Set(plan.steps.filter((s) => s.status === 'done' || s.status === 'notApplicable').map((s) => s.id))
-  const next = plan.waitingFor?.kind === 'approval' ? undefined : workflow?.approvals.find((a) => !finished.has(a.step))
+  const next = plan.waitingFor || !finished.has('S5') ? undefined : workflow?.approvals.find((a) => !finished.has(a.step))
   const names = new Map(workflow?.steps.map((step) => [step.id, step.name]))
   const currentId = currentStepId(plan)
   const steps = plan.steps.map((step) => ({ id: step.id, name: names.get(step.id) ?? null, status: step.status, current: step.id === currentId }))
   const current = steps.find((step) => step.current) ?? null
   return {
     id: plan.id,
+    updatedAt: plan.updatedAt,
+    startedAt,
     idea: plan.idea,
     repository: {
       label: plan.repository.name ?? plan.repository.path ?? 'Repository not named yet',
@@ -63,26 +68,33 @@ export function summarise({ plan, workflow, unreadable = false, sent = [], plann
       isNew: plan.repository.isNew,
     },
     unreadable,
-    nextApproval: next ? { id: next.id, what: next.what } : null,
+    nextApproval: next ? { id: next.id, what: instruction(next.what) } : null,
     planner: plannerTerminal,
     named: plan.planner?.terminal ?? null,
     ...sentOf(plan, sent),
     steps,
     current,
     // A plan whose file cannot be read takes no reply, so it does not wait for Simon whatever its last state said.
-    state: unreadable ? { kind: 'unreadable' } : stateOf({ plan, workflow }, current),
+    state: unreadable ? { kind: 'unreadable' } : stateOf({ plan, workflow, sent }, current),
   }
 }
 
-/** Waiting plans first, so a waiting approval is seen without scrolling; otherwise in the server's order. */
-export function summariseAll(entries: PlanEntry[]): PlanSummary[] {
-  const summaries = entries.map(summarise)
-  return [...summaries.filter((s) => s.state.kind === 'waiting'), ...summaries.filter((s) => s.state.kind !== 'waiting')]
+/** Recorded copies keep their original wording. Translate only known legacy instructions. */
+export function instruction(what: string) {
+  const old = new Map([
+    ['Simon approves the stack', 'Review the tech stack in the Plan tab and approve it or ask for changes'],
+    ['Simon approves the PRD', 'Review the PRD'],
+    ['Simon merges the PR', 'Merge the PR on GitHub'],
+    ['Simon approves the backlog', 'Review the backlog'],
+    ['Simon starts each agent and merges each PR', 'Start each agent in Switchboard and merge each PR on GitHub'],
+    ['Simon approves each change', 'Review each change'],
+  ])
+  return old.get(what) ?? what
 }
 
 /** How many plans wait for Simon: those whose `waitingFor` is set (WF-07) and whose file can be read. */
 export function countNeedingYou(entries: PlanEntry[]): number {
-  return entries.filter((entry) => !entry.unreadable && entry.plan.waitingFor !== null).length
+  return entries.filter((entry) => !entry.unreadable && entry.plan.waitingFor !== null && (!entry.sent?.length || sentOf(entry.plan, entry.sent).offered)).length
 }
 
 /** The step the plan waits on, else the one in progress, else the next to start; null once every step is behind it. */
@@ -92,23 +104,25 @@ function currentStepId(plan: PlanEntry['plan']): string | null {
   return (active ?? plan.steps.find((step) => step.status === 'notStarted'))?.id ?? null
 }
 
-function stateOf({ plan, workflow }: PlanEntry, current: StepMark | null): Standing {
+function stateOf({ plan, workflow, sent }: PlanEntry, current: StepMark | null): Standing {
   const waiting = plan.waitingFor
   if (waiting?.kind === 'approval') {
     const what = workflow?.approvals.find((approval) => approval.id === waiting.approval)?.what ?? null
     const output = reviewOutputOf(plan)
     return output === null
-      ? { kind: 'waiting', label: `Approval ${waiting.approval}`, detail: what, where: 'This approval cannot be given here yet.', here: false }
-      : { kind: 'waiting', label: `Approval ${waiting.approval}`, detail: what, where: 'Approve it here.', here: true, review: { approval: waiting.approval, output } }
+      ? { kind: 'waiting', label: `Approval ${waiting.approval}`, detail: what && instruction(what), where: 'This approval cannot be given here yet.', here: false }
+      : { kind: 'waiting', label: `Approval ${waiting.approval}`, detail: null, where: 'Your turn: review the tech stack and approve it or ask for changes', here: true, review: { approval: waiting.approval, output } }
   }
   if (waiting?.kind === 'answers') {
-    const open = plan.questions.filter((q) => q.step === waiting.step && (q.status === 'open' || q.status === 'later')).length
-    return { kind: 'waiting', label: 'Answer questions', detail: `${open} ${open === 1 ? 'question' : 'questions'} open`, where: 'Answer them here, one at a time.', here: true }
+    const open = questionsToAnswer(plan, sent).length
+    const noun = waiting.step === 'S4' ? 'follow-up question' : 'question'
+    return { kind: 'waiting', label: 'Answer questions', detail: null, where: 'Your turn: answer ' + open + ' ' + noun + (open === 1 ? '' : 's'), here: true }
   }
   if (waiting?.kind === 'followUpsDone') {
-    return { kind: 'waiting', label: 'Follow-ups done?', detail: 'Say whether the follow-up questions are done', where: 'Say it here.', here: true }
+    return { kind: 'waiting', label: 'Follow-ups done?', detail: null, where: 'Your turn: confirm you’re done or ask for more questions', here: true }
   }
   if (current === null) return { kind: 'done' }
+  if (current.id === 'S6' && current.status === 'notStarted' && plan.steps.some(step => step.id === 'S5' && step.status === 'done')) return { kind: 'paused' }
   return BuildSteps.has(current.id) ? { kind: 'building' } : { kind: 'working' }
 }
 
@@ -149,7 +163,7 @@ export function reviewOutputOf(plan: PlanEntry['plan']): string | null {
 function sentOf(plan: PlanEntry['plan'], sent: string[]): Pick<PlanSummary, 'sent' | 'offered'> {
   const waiting = plan.waitingFor
   if (waiting?.kind === 'approval') {
-    return sent.includes(waiting.approval) ? { sent: { count: 1, text: 'Sent, waiting for the planner' }, offered: false } : { sent: null, offered: true }
+    return sent.includes(waiting.approval) ? { sent: { count: 1, text: 'Decision sent. Waiting for the planner.' }, offered: false } : { sent: null, offered: true }
   }
   if (waiting?.kind === 'followUpsDone') {
     return sent.includes(waiting.step) ? { sent: { count: 1, text: 'Sent, waiting for the planner' }, offered: false } : { sent: null, offered: true }

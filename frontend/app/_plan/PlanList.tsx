@@ -4,10 +4,11 @@ import { refusalText } from '../_overview/refusal'
 import { useEffect, useRef, useState } from 'react'
 import { readTerminals, type OwnedTerminal } from '../_overview/terminals'
 import { changePlan, connectPlanner, type ArchivedPlan, type PlanEntry, type ReadFailure, type StartingPlan } from './api'
+import { withReceipts, pending, Activity, Delivery, complete, decisionTitle, type Receipt } from './Activity'
 import { AnswerForm } from './AnswerForm'
 import { ApprovalReview } from './ApprovalReview'
 import { clearDraft } from './answers'
-import { describeStep, stepTitle, summariseAll, type PlanSummary, type StepMark } from './progress'
+import { describeStep, stepTitle, summarise, type PlanSummary, type StepMark } from './progress'
 import { PlanBoundary } from './PlanBoundary'
 import { StartPlan } from './StartPlan'
 
@@ -15,8 +16,9 @@ import { StartPlan } from './StartPlan'
  * The Plan tab's list of plans (PUI-01, WF-07, mockup screen 1) and the start form (PIX-01).
  * `plans` is null until the first answer; `failure` says why the latest read did not work.
  */
-export function PlanList({ plans, starting: startingPlans = [], archived = [], failure, recentProjects = [], onChanged, liveTerminals = null, liveReadAt = null, endedPlanners = new Map<string, number>(), plannerNote = null, onOpenPlanner = () => {} }: {
+export function PlanList({ plans, receiptState, starting: startingPlans = [], archived = [], failure, recentProjects = [], onChanged, liveTerminals = null, liveReadAt = null, endedPlanners = new Map<string, number>(), plannerNote = null, onOpenPlanner = () => {} }: {
   plans: PlanEntry[] | null
+  receiptState?: ReturnType<typeof useReceipts>
   /** Plans started whose planner has not written plan.json yet (#197), shown at once as starting. */
   starting?: StartingPlan[]
   /** Plans Simon archived, listed folded below the others (2026-12-16). */
@@ -44,7 +46,58 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
   const [connected, setConnected] = useState<{ planId: string; terminal: string } | null>(null)
   // A plan that left the list drops the request (CP15); its card clears it once a read shows its recorded planner.
   if (connected !== null && plans !== null && !plans.some((entry) => entry.plan?.id === connected.planId)) setConnected(null)
-  const answeringEntry = (plans ?? []).find((entry) => entry.plan?.id === answering) ?? null
+  // A reconnect replaces the private start record. Keep the date already shown for each
+  // continuously listed plan, even while the answer form or review replaces the cards.
+  const [dates, setDates] = useState(readDates)
+  useEffect(() => {
+    if (!plans) return
+    try {
+      // Share recorded starts across tabs on this origin, retaining only listed IDs.
+      const retained = readDates()
+      const starts = plans.flatMap(({ plan, startedAt }) => {
+        const at = startedAt ?? retained.get(plan?.id)
+        return plan?.id && at ? [[plan.id, at]] : []
+      })
+      if (starts.length) localStorage.setItem('plan-start-dates', JSON.stringify(starts))
+      else if (retained.size) localStorage.removeItem('plan-start-dates')
+    }
+    catch { /* Storage is optional. The in-memory order still survives polling. */ }
+  }, [plans])
+  const currentDates = new Map<string, string>()
+  for (const { plan, startedAt } of plans ?? []) {
+    const at = startedAt ?? dates.get(plan?.id) ?? plan?.history?.[0]?.at
+    if (at && plan?.id) currentDates.set(plan.id, at)
+  }
+  if (plans && (dates.size !== currentDates.size || [...currentDates].some(([id, at]) => dates.get(id) !== at))) {
+    setDates(currentDates)
+  }
+  const localReceipts = useReceipts()
+  const [receipts, setReceipts] = receiptState ?? localReceipts
+  const focusId = useRef<string | null>(null)
+  const list = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!focusId.current) return
+    const cards = list.current?.querySelectorAll<HTMLElement>('[data-plan-id]')
+    const card = Array.from(cards ?? []).find(node => node.dataset.planId === focusId.current)
+    const target = card ?? list.current?.querySelector('h2')
+    target?.focus()
+    focusId.current = null
+  })
+  const saved = (id: string, receipt: Receipt) => {
+    setReceipts(previous => {
+      const earlier = previous.get(id)
+      const pending = earlier?.revision === receipt.revision ? earlier.targets : []
+      return new Map(previous).set(id, {
+        ...receipt,
+        batchSize: receipt.targets.length,
+        targets: [...new Set([...pending, ...receipt.targets])],
+      })
+    })
+    onChanged()
+  }
+  // The POST can finish before the first list refresh. Never offer its targets in that gap.
+  const visible = withReceipts(plans ?? [], receipts)
+  const answeringEntry = visible.find((entry) => entry.plan?.id === answering) ?? null
   const answeringPlan = answeringEntry?.plan ?? null
   // The approval whose stack review Simon is reading here (APU1), shown in place of the list. It stays open when its
   // plan changes or leaves the list, so he sees what happened and keeps a comment he typed (APU12).
@@ -66,10 +119,10 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-[1180px] flex-col gap-6 px-8 pb-10 pt-8">
+    <main ref={list} className="mx-auto flex w-full max-w-[1180px] flex-col gap-6 px-8 pb-10 pt-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="m-0 mb-1.5 text-[26px] font-bold">Plans</h2>
+          <h2 tabIndex={-1} className="m-0 mb-1.5 text-[26px] font-bold">Plans</h2>
           <p className="m-0 text-muted">Each plan follows the standard workflow: planning steps, then build.</p>
         </div>
         {/* Not signed in: nothing can be started either, as nothing can be read. */}
@@ -106,21 +159,22 @@ export function PlanList({ plans, starting: startingPlans = [], archived = [], f
       {answering !== null && answeringPlan && (
         // Inside the boundary too: a plan of unexpected shape breaks only the form, never the tab (R11).
         <PlanBoundary resetKey={answeringPlan} onBack={() => setAnswering(null)}>
-          <AnswerForm plan={answeringPlan} sent={answeringEntry?.sent ?? []} onClose={() => setAnswering(null)} onSent={onChanged} />
+          <AnswerForm plan={answeringPlan} sent={answeringEntry?.sent ?? []} onClose={() => { focusId.current = answering; setAnswering(null) }}
+            onSent={receipt => { saved(answering, receipt); focusId.current = answering; setAnswering(null) }} />
         </PlanBoundary>
       )}
 
       {reviewing !== null && (
         // Inside the boundary too: a review of unexpected shape breaks only this view, never the tab (APU2, R11).
         <PlanBoundary resetKey={reviewing} onBack={() => setReviewing(null)}>
-          <ApprovalReview entry={reviewingEntry} approval={reviewing.approval} outputId={reviewing.output}
-            onClose={() => setReviewing(null)} onSent={onChanged} />
+          <ApprovalReview entry={reviewingEntry} ended={!!reviewingEntry?.plannerTerminal && plannerGone(reviewingEntry.plannerTerminal, planner, reviewingEntry.startedAt)} approval={reviewing.approval} outputId={reviewing.output}
+            onClose={() => { focusId.current = reviewing.planId; setReviewing(null) }} onSent={receipt => saved(reviewing.planId, receipt)} />
         </PlanBoundary>
       )}
 
       {plans !== null && any && answeringPlan === null && reviewing === null && (
         <PlanBoundary resetKey={plans}>
-          <PlanCards plans={plans} starting={fresh} planner={planner} />
+          <PlanCards dates={currentDates} receipts={receipts} plans={visible} starting={fresh} planner={planner} />
         </PlanBoundary>
       )}
 
@@ -147,17 +201,35 @@ interface PlannerLinks {
   setConnected: (connected: { planId: string; terminal: string } | null) => void
 }
 
-function PlanCards({ plans, starting, planner }: { plans: PlanEntry[]; starting: StartingPlan[]; planner: PlannerLinks }) {
+function PlanCards({ plans, starting, planner, receipts, dates }: {
+  plans: PlanEntry[]; starting: StartingPlan[]; planner: PlannerLinks; receipts: Map<string, Receipt>; dates: Map<string, string>
+}) {
+  const rows = plans.map(entry => {
+    const receipt = receipts.get(entry.plan.id)
+    const current = receipt && pending(entry, receipt) ? receipt : undefined
+    return {
+      id: entry.plan.id,
+      at: dates.get(entry.plan.id),
+      card: <PlanCard plan={summarise(entry)} planner={planner} receipt={current} />,
+    }
+  })
+  for (const plan of starting) rows.push({ id: plan.id, at: plan.startedAt, card: <StartingCard plan={plan} planner={planner} /> })
+  const now = new Date().getTime()
+  const time = (at?: string) => {
+    const date = Date.parse(at ?? '')
+    return validDate(at, now) ? date : -Infinity
+  }
+  rows.sort((a,b) => time(b.at) - time(a.at) || a.id.localeCompare(b.id, 'en'))
   return (
-    <ul aria-label="Plans" className="m-0 flex list-none flex-col gap-3 p-0">
-      {starting.map((plan) => <li key={plan.id}><StartingCard plan={plan} planner={planner} /></li>)}
-      {summariseAll(plans).map((plan) => <li key={plan.id}><PlanCard plan={plan} planner={planner} /></li>)}
+    <ul aria-label="Plans" className="m-0 flex list-none gap-3 flex-col p-0">
+      {rows.map(row => <li key={row.id}>{row.card}</li>)}
     </ul>
   )
 }
 
 /** A plan just started: shown at once, until its planner writes plan.json (#197, B2). */
 function StartingCard({ plan, planner }: { plan: StartingPlan; planner: PlannerLinks }) {
+  const ended = plannerGone(plan.terminal, planner, plan.startedAt)
   const folder = plan.repository.path.split('/').filter(Boolean).pop() ?? plan.repository.path
   return (
     <article className="grid grid-cols-1 items-center gap-4 rounded-xl border border-line bg-surface px-5 py-[18px] md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,1fr)] md:gap-5">
@@ -169,9 +241,9 @@ function StartingCard({ plan, planner }: { plan: StartingPlan; planner: PlannerL
           <span className="truncate">{plan.repository.path}</span>
         </p>
       </div>
-      <p className="m-0 text-[13px] text-muted">Its planner is reading your idea.</p>
+      <p className="m-0 text-[13px] text-muted">{ended ? 'Startup stopped.' : 'Its planner is reading your idea.'}</p>
       <div className="flex flex-col items-start gap-1 md:items-end md:text-right">
-        <span className="whitespace-nowrap rounded-full bg-working/15 px-3 py-1 text-[13px] font-semibold text-working">Starting</span>
+        {!ended && <Activity label="Starting" startedAt={plan.startedAt} />}
         <PlannerLink terminal={plan.terminal} planner={planner} startedAt={plan.startedAt} />
       </div>
       <KeepActions planId={plan.id} archived={false} onChanged={planner.changed} />
@@ -182,15 +254,7 @@ function StartingCard({ plan, planner }: { plan: StartingPlan; planner: PlannerL
 /** "Open its planner in Sessions", or that it has ended: never a link to a terminal that is gone (#197, B4). */
 function PlannerLink({ terminal, planner, primary = false, startedAt }: { terminal: string | null; planner: PlannerLinks; primary?: boolean; startedAt?: string }) {
   if (terminal === null) return null
-  // Not listed in a read made after it started: ended. Listed, not read yet, or started since: the link is offered,
-  // and checked again when used (B4d–B4f).
-  const startedSinceRead = startedAt !== undefined && planner.readAt !== null && Date.parse(startedAt) >= planner.readAt - StartGraceMs
-  // A check that found it gone counts until a later read lists it again (B4g).
-  const listed = planner.live !== null && planner.live.includes(terminal)
-  const markedAt = planner.ended.get(terminal)
-  const listedSinceMark = listed && markedAt !== undefined && planner.readAt !== null && planner.readAt > markedAt
-  const gone = markedAt !== undefined ? !listedSinceMark : planner.live !== null && !listed && !startedSinceRead
-  if (gone) return <span className="text-xs text-muted">Its planner has ended.</span>
+  if (plannerGone(terminal, planner, startedAt)) return <span className="text-xs text-muted">Its planner has ended.</span>
   return (
     <>
     <button type="button" data-main-action onClick={() => planner.open(terminal, startedAt)}
@@ -316,12 +380,12 @@ function failureText(failure: ReadFailure): string {
   return failure.status === null ? 'Could not read the plans.' : refusalText(failure.status, 'read the plans')
 }
 
-function PlanCard({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks }) {
-  const waiting = plan.state.kind === 'waiting'
+function PlanCard({ plan, planner, receipt }: { plan: PlanSummary; planner: PlannerLinks; receipt?: Receipt }) {
+  const waiting = plan.state.kind === 'waiting' && (plan.offered || !plan.state.here)
   const card = useRef<HTMLElement>(null)
   // CP1: offered with no recorded planner, or one Sessions no longer lists; never while it runs or before it is known.
-  const recordedRuns = plan.planner !== null && (planner.live === null || planner.live.includes(plan.planner))
-  const offerConnect = plan.state.kind !== 'done' && plan.state.kind !== 'unreadable' && !recordedRuns // CP1
+  const recordedRuns = plan.planner !== null && !plannerGone(plan.planner, planner, plan.startedAt)
+  const offerConnect = plan.state.kind !== 'paused' && plan.state.kind !== 'done' && plan.state.kind !== 'unreadable' && !recordedRuns // CP1
   // CP15: after a connect, the card's main action takes focus once, on the first read that shows its recorded planner
   // (a read begun before the connect may still show none); never on a later read.
   useEffect(() => {
@@ -331,7 +395,7 @@ function PlanCard({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks 
     planner.setConnected(null)
   })
   return (
-    <article ref={card} className={`grid grid-cols-1 items-center gap-4 rounded-xl border bg-surface px-5 py-[18px] md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,1fr)] md:gap-5 ${waiting ? 'border-attn' : 'border-line'}`}>
+    <article ref={card} tabIndex={-1} data-plan-id={plan.id} className={`grid grid-cols-1 items-center gap-4 rounded-xl border bg-surface px-5 py-[18px] md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,1fr)] md:gap-5 ${waiting ? 'border-attn' : 'border-line'}`}>
       <div className="min-w-0">
         {/* Written by an agent, so shown as text only (PSEC-05). */}
         <p className="m-0 line-clamp-2 break-words text-[15px] font-semibold">{plan.idea}</p>
@@ -345,9 +409,13 @@ function PlanCard({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks 
       <div className="min-w-0">
         <StepBar steps={plan.steps} waiting={waiting} />
         <p className="m-0 mt-2 text-[13px] text-muted">{plan.current ? stepTitle(plan.current) : 'All steps done'}</p>
-        {plan.nextApproval && <p className="m-0 mt-1 text-xs text-muted">Next approval {plan.nextApproval.id}: {plan.nextApproval.what}</p>}
+        {plan.state.kind !== 'paused' && plan.nextApproval && <p className="m-0 mt-1 text-xs text-muted">Next approval {plan.nextApproval.id}: {plan.nextApproval.what}</p>}
+        {receipt && <div className="mt-3">
+          {(receipt.kind === 'approve' || receipt.kind === 'requestChanges') && <strong>{decisionTitle(receipt.kind)}</strong>}
+          <Delivery receipt={receipt} remaining={plan.offered} ended={!!plan.planner && !recordedRuns} />
+        </div>}
       </div>
-      <PlanBadge plan={plan} planner={planner} />
+      <PlanBadge receipt={receipt} plan={plan} planner={planner} />
       {offerConnect && <ConnectPlanner plan={plan} planner={planner} />}
       <KeepActions planId={plan.id} archived={false} onChanged={planner.changed} plannerKnown={plan.planner !== null} />
     </article>
@@ -376,23 +444,38 @@ function segmentColour(step: StepMark, waiting: boolean): string {
 }
 
 /** The plan's status, and what Simon does about it: every status has an action or says none is needed (#197, B3). */
-function PlanBadge({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks }) {
+function PlanBadge({ plan, planner, receipt }: { plan: PlanSummary; planner: PlannerLinks; receipt?: Receipt }) {
   const { state } = plan
   const terminal = plan.planner ?? null
+  const pending = state.kind === 'waiting' && !plan.offered && plan.sent
+  if ((state.kind === 'working' || (pending && !receipt)) && (!terminal || plannerGone(terminal, planner, plan.startedAt))) {
+    return <span role="status" className="text-sm text-attn">
+      {pending && (state.kind === 'waiting' && state.review ? 'Decision sent. ' : 'Saved. ')}
+      {terminal ? 'Its planner has ended.' : 'The planner is unknown.'} Connect its planner to continue.
+    </span>
+  }
+  if (state.kind === 'paused') return <p role="status" className="m-0 text-sm">{complete}</p>
+  if (state.kind === 'waiting' && !plan.offered && plan.sent) {
+    return <div className="flex flex-col items-start gap-1 md:items-end md:text-right">
+      {!receipt && <span role="status">{plan.sent.text}</span>}
+      <PlannerLink terminal={terminal} startedAt={plan.startedAt} planner={planner} primary />
+    </div>
+  }
   if (state.kind === 'waiting') {
     return (
       <div className="flex flex-col items-start gap-1 md:items-end md:text-right">
         <span className="whitespace-nowrap rounded-full bg-attn-tint px-3 py-1 text-[13px] font-semibold text-attn">{state.label}</span>
+        {plan.sent && !receipt && <span className="text-xs text-muted">{plan.sent.text}</span>}
         {state.detail && <span className="text-xs text-muted">{state.detail}</span>}
-        <span className="text-xs text-text">{plan.sent ? plan.sent.text : state.where}</span>
+        <span role="status" className="text-sm font-semibold text-text">{state.where}</span>
         {state.here
           ? plan.offered ? (
             <button type="button" data-main-action className="whitespace-nowrap rounded-lg bg-accent px-3 py-1.5 text-[13px] font-semibold text-bg"
               onClick={() => (state.review ? planner.review({ planId: plan.id, ...state.review }) : planner.answer(plan.id))}>
               {state.review ? `Review ${state.review.approval}` : state.label === 'Answer questions' ? 'Answer questions' : 'Say if they are done'}
             </button>
-          ) : <PlannerLink terminal={terminal} planner={planner} primary /> /* Everything sent: still leads to its planner (R16). */
-          : <PlannerLink terminal={terminal} planner={planner} primary />}
+          ) : <PlannerLink terminal={terminal} startedAt={plan.startedAt} planner={planner} primary /> /* Everything sent: still leads to its planner (R16). */
+          : <PlannerLink terminal={terminal} startedAt={plan.startedAt} planner={planner} primary />}
       </div>
     )
   }
@@ -401,12 +484,17 @@ function PlanBadge({ plan, planner }: { plan: PlanSummary; planner: PlannerLinks
     ? <span className="whitespace-nowrap rounded-full bg-codex-tint px-3 py-1 text-[13px] font-semibold text-codex">Building</span>
     : state.kind === 'done'
       ? <span className="text-[13px] font-semibold text-ok">Done</span>
-      : <span className="text-[13px] text-muted">Planner working</span>
+      : <Activity label="Planner working" />
   return (
     <div className="flex flex-col items-start gap-1 md:items-end md:text-right">
       {status}
-      <span className="text-xs text-muted">Nothing needed from you now.</span>
-      {state.kind !== 'done' && <PlannerLink terminal={terminal} planner={planner} />}
+      {state.kind === 'working' ? <>
+        <span className="text-sm">Nothing to do now. The planner is working.</span>
+        {Number.isFinite(Date.parse(plan.updatedAt)) && <span className="text-xs text-muted">
+          Last updated <time dateTime={plan.updatedAt}>{new Date(plan.updatedAt).toLocaleString()}</time>
+        </span>}
+      </> : <span className="text-xs text-muted">Nothing needed from you now.</span>}
+      {state.kind !== 'done' && <PlannerLink terminal={terminal} startedAt={plan.startedAt} planner={planner} />}
     </div>
   )
 }
@@ -486,4 +574,34 @@ function Archived({ plans, onChanged }: { plans: ArchivedPlan[]; onChanged: () =
       )}
     </section>
   )
+}
+
+function plannerGone(terminal: string, planner: PlannerLinks, startedAt?: string) {
+  // Not listed in a read made after it started: ended. Listed, not read yet, or started since: the link is offered,
+  // and checked again when used (B4d–B4f).
+  const startedSinceRead = startedAt !== undefined && planner.readAt !== null && Date.parse(startedAt) >= planner.readAt - StartGraceMs
+  // A check that found it gone counts until a later read lists it again (B4g).
+  const listed = planner.live !== null && planner.live.includes(terminal)
+  const markedAt = planner.ended.get(terminal)
+  const listedSinceMark = listed && markedAt !== undefined && planner.readAt !== null && planner.readAt > markedAt
+  return markedAt !== undefined ? !listedSinceMark : planner.live !== null && !listed && !startedSinceRead
+}
+
+export function useReceipts() {
+  return useState(() => new Map<string, Receipt>())
+}
+
+// Only presentation dates survive a reload. Never restore actions, answers or terminals.
+function readDates(): Map<string, string> {
+  try {
+    const pairs: unknown = JSON.parse(localStorage.getItem('plan-start-dates') ?? '[]')
+    if (Array.isArray(pairs)) return new Map(pairs.filter(pair => Array.isArray(pair)
+      && typeof pair[0] === 'string' && validDate(pair[1], Date.now())))
+  } catch { /* Missing or disabled storage. */ }
+  return new Map()
+}
+
+function validDate(value: unknown, now: number) {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+    && Date.parse(value) <= now
 }

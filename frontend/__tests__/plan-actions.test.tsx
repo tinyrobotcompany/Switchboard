@@ -77,7 +77,7 @@ describe('a plan card says what to do, and leads to its planner (#197)', () => {
   test.each([
     // #173 (Simon, 2026-12-16): questions are answered here, never in the terminal. Approvals too (Simon, 2026-12-17,
     // APU1): one this tab cannot give yet (A2, a document) says so, and still leads to its planner.
-    ['questions to answer', answers, 'Answer them here, one at a time.', 'Answer questions'],
+    ['questions to answer', answers, 'Your turn: answer 4 questions', 'Answer questions'],
     ['an approval not given here yet', approval, 'This approval cannot be given here yet.', 'Open its planner in Sessions'],
   ])('a plan waiting for %s says where to act, and leads there (B3)', async (_, plan, where, action) => {
     const list = await showPlans({ plans: [entry(plan)], starting: [] })
@@ -242,4 +242,25 @@ describe('Open its planner, on the real page (#197, B4)', () => {
     await waitFor(() => expect(screen.getByTestId(`terminal ${startingGame.terminal}`).dataset.visible).toBe('true'))
     expect(screen.getByRole('tab', { name: /^Sessions/ }).getAttribute('aria-selected')).toBe('true')
   })
+})
+
+test('PTC5 switching to Sessions stops the elapsed timer and returning recomputes from the start', async () => {
+  vi.useFakeTimers()
+  const start = {...startingGame, startedAt:new Date(Date.now()-40000).toISOString()}
+  try {
+    serve({plans:[],starting:[start]})
+    render(<PlanTabs sessions={view => <FakeOverview view={view} terminals={null} />} />)
+    await act(()=>vi.advanceTimersByTimeAsync(0))
+    fireEvent.click(screen.getByRole('tab',{name:/^Plan/}))
+    await act(()=>vi.advanceTimersByTimeAsync(0))
+    expect(screen.getByRole('list',{name:'Plans'}).textContent).toContain('40 s')
+    const before = vi.getTimerCount()
+    fireEvent.click(screen.getByRole('tab',{name:/^Sessions/}))
+    await act(()=>vi.advanceTimersByTimeAsync(0))
+    expect(vi.getTimerCount()).toBe(before-1)
+    await act(()=>vi.advanceTimersByTimeAsync(3000))
+    fireEvent.click(screen.getByRole('tab',{name:/^Plan/}))
+    await act(()=>vi.advanceTimersByTimeAsync(0))
+    expect(screen.getByRole('list',{name:'Plans'}).textContent).toContain('43 s')
+  } finally { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() }
 })

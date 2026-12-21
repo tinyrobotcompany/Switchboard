@@ -56,9 +56,11 @@ public static class PlanLocks
 
     /// <summary>When Switchboard recorded the plan's start, by the record's own <c>connectedAt</c>; null for a connect's record or none (PRR3).</summary>
     public static DateTimeOffset? StartRecordedAt(string stateDirectory, string planId) =>
+        StartRecordedAt(stateDirectory, planId, File.ReadAllBytes);
+
+    internal static DateTimeOffset? StartRecordedAt(string stateDirectory, string planId, Func<string, byte[]> read) =>
         RecordsAreOwn(stateDirectory, archived: false)
-        && Field(RecordFile(stateDirectory, planId), "source") == "start"
-        && Field(RecordFile(stateDirectory, planId), "connectedAt") is { } at
+        && Field(RecordFile(stateDirectory, planId), "connectedAt", read, requiredSource: "start") is { } at
         && DateTimeOffset.TryParse(at, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed)
             ? parsed
             : null;
@@ -175,7 +177,7 @@ public static class PlanLocks
         || new FileInfo(RecordFile(stateDirectory, planId, archived: true)).LinkTarget is not null;
 
     /// <summary>A string field of a small JSON file of Switchboard's; null for a link, a file over 32 KiB or anything unreadable (PRR1).</summary>
-    private static string? Field(string path, string name)
+    private static string? Field(string path, string name, Func<string, byte[]>? read = null, string? requiredSource = null)
     {
         var file = new FileInfo(path);
         try
@@ -186,8 +188,10 @@ public static class PlanLocks
                 return null;
             }
 
-            using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(file.FullName));
+            using var document = System.Text.Json.JsonDocument.Parse((read ?? File.ReadAllBytes)(file.FullName));
             return document.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                && (requiredSource is null || (document.RootElement.TryGetProperty("source", out var source)
+                    && source.ValueKind == System.Text.Json.JsonValueKind.String && source.ValueEquals(requiredSource)))
                 && document.RootElement.TryGetProperty(name, out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String
                 ? value.GetString()
                 : null;

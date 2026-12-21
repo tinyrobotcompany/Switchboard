@@ -157,18 +157,17 @@ describe('the Plan tab', () => {
     expect(current[0].textContent).toContain('S6 PRD')
     expect(within(steps).getAllByRole('listitem')[0].textContent).toContain('done')
     expect(within(prd).getByText('Approval A2')).toBeDefined()
-    expect(within(prd).getByText('Simon approves the PRD')).toBeDefined()
+    expect(within(prd).getByText(/Review the PRD/i)).toBeDefined()
     expect(within(prd).getByText('new project')).toBeDefined() // #197: a new project need not be on GitHub.
 
     const plans = screen.getAllByRole('article')
-    const questions = plans.find((article) => within(article).queryByText('4 questions open') !== null)!
+    const questions = plans.find((article) => within(article).queryByText('Your turn: answer 4 questions') !== null)!
     const marked = within(within(questions).getByRole('list', { name: 'Steps' })).getAllByRole('listitem')
       .find((item) => item.getAttribute('aria-current') === 'step')!
     expect(marked.textContent).toContain('S3 Base questions')
-    expect(within(questions).getByText('4 questions open')).toBeDefined()
+    expect(within(questions).getByText('Your turn: answer 4 questions')).toBeDefined()
 
-    // A plan waiting for Simon comes first, so it is seen without scrolling.
-    expect(within(plans[plans.length - 1]).queryByText('Building')).not.toBeNull()
+    expect(plans.some(p => within(p).queryByText('Building') !== null)).toBe(true)
   })
 
   test('a plan whose planner is working, one waiting for "follow-ups done", and a finished one each say so', async () => {
@@ -176,6 +175,7 @@ describe('the Plan tab', () => {
     const withSteps = (statuses: Record<string, PlanState['steps'][number]['status']>) =>
       plan.steps.map((step) => ({ ...step, status: statuses[step.id] ?? step.status }))
     const working = entry({ ...plan, waitingFor: null, steps: withSteps({ S6: 'working' }) }, 'drafting')
+    working.plannerTerminal = 'running'
     const followUps = entry({
       ...plan,
       repository: { path: '/Users/example/follow-ups', name: null, isNew: false },
@@ -325,12 +325,12 @@ describe('the Plan tab', () => {
     expect(within(card('example/switchboard')).getByText(/^Next approval A6: /)).toBeDefined()
   })
 
-  test('a plan not waiting at an approval shows the next approval it will wait for (WF-07)', async () => {
+  test('PTC4 questions hide future approvals (WF-07)', async () => {
     serve([s3])
     show()
     await openPlanTab()
 
-    expect(within(card(s3.plan.idea)).getByText('Next approval A1: Simon approves the stack')).toBeDefined()
+    expect(within(card(s3.plan.idea)).queryByText(/Next approval/)).toBeNull()
   })
 
   test('a plan whose file cannot be read is not counted or shown as waiting: a reply to it would be refused', async () => {
@@ -435,4 +435,195 @@ describe('the Plan tab', () => {
     await act(async () => { pending[1](answer(200, { plans: [a2] })) })
     expect(screen.getByText(a2.plan.idea)).toBeDefined()
   })
+})
+
+describe('Plan card clarity', () => {
+  afterEach(() => { cleanup(); vi.useRealTimers() })
+  const starting = {
+    id: 'middle', idea: 'In between', repository: { path: '/projects', name: null, isNew: true },
+    agent: 'codex' as const, terminal: 'planner', startedAt: '2026-12-21T11:00:00Z',
+  }
+  const timed = (base: PlanEntry, id: string, startedAt?: string) => ({
+    ...base, startedAt, plan: { ...base.plan, id, idea: id, history: [] },
+  })
+  test('PTC1 newest start wins even over waiting plans and newer edits, ties use ID and unknowns come last', () => {
+    const older = timed(s3, 'older', '2026-12-20T12:00:00Z')
+    older.plan.updatedAt = '2026-12-22T11:00:00Z'
+    const latest = '2026-12-21T12:00:00Z'
+    const estimated = { ...build, plan: { ...build.plan, idea: 'estimated', history: [{ at: '2026-12-20T11:00:00Z' }, { at: '2026-12-23T12:00:00Z' }] } }
+    render(<PlanList plans={[older, timed(build, 'unknown'), timed(build, 'beta', latest), estimated, timed(build, 'alpha', latest)]}
+      starting={[starting]} failure={null} onChanged={() => {}} />)
+    const cards = screen.getAllByRole('article')
+    expect(cards).toHaveLength(6)
+    ;['alpha', 'beta', starting.idea, 'older', 'estimated', 'unknown'].forEach((idea, i) =>
+      expect(within(cards[i]).getByText(idea)).toBeDefined())
+  })
+  test('PTC2 PTC5 elapsed time advances from start, stops on transition and respects reduced motion', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(Date.parse(starting.startedAt) + 40000)
+    const props = { failure: null, onChanged: () => {} }
+    const view = render(<PlanList {...props} plans={[]} starting={[starting]} />)
+    const card = screen.getByRole('article')
+    expect(card.textContent).toMatch(/Starting\s*·\s*40 s/)
+    expect(card.querySelector('.motion-safe\\:animate-spin')).toBeTruthy()
+    act(() => vi.advanceTimersByTime(1000))
+    expect(card.textContent).toContain('41 s')
+    expect(within(card).getByRole('status').textContent).toBe('Starting')
+    view.rerender(<PlanList {...props} plans={[]} starting={[starting]} liveTerminals={[]} liveReadAt={Date.now()} />)
+    expect(card.textContent).toContain('Its planner has ended.')
+    expect(card.textContent).not.toMatch(/Starting|reading your idea/)
+    expect(vi.getTimerCount()).toBe(0)
+    view.rerender(<PlanList {...props} plans={[timed(s3, starting.id)]} starting={[starting]} />)
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByRole('article').textContent).not.toContain('Starting')
+    expect(screen.queryByText(/41 s/)).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+  test.each(['S3', 'S4', 'S5'])('PTC3 PTC4 PTC5 working %s shows only the current instruction', step => {
+    const working = structuredClone(s3)
+    working.plannerTerminal = 'running'
+    working.plan.waitingFor = null
+    for (const s of working.plan.steps) {
+      if (s.id === step) break
+      s.status = 'done'
+    }
+    working.plan.steps.find(s => s.id === step)!.status = 'working'
+    render(<PlanList plans={[working]} failure={null} onChanged={() => {}} />)
+    const row = screen.getByRole('article')
+    expect(row.textContent).toContain('Planner working')
+    expect(row.textContent).toContain(workflow.steps.find(s => s.id === step)!.name)
+    expect(row.textContent).not.toMatch(/Next approval|review the tech stack/i)
+    expect(row.textContent).toMatch(/Nothing to do now/i)
+    expect(row.textContent).toContain('Last updated')
+    expect(row.querySelector('time')?.dateTime).toBe(working.plan.updatedAt)
+    expect(row.querySelector('.motion-safe\\:animate-spin')).toBeTruthy()
+  })
+  test.each([0, 1, 3])('PTC4 PTC9 count excludes %i pending answers, hides future approvals', count => {
+    const sent = ['Q-07','Q-08','Q-09'].slice(0, count)
+    render(<PlanList plans={[{ ...s3, sent }]} failure={null} onChanged={() => {}} />)
+    const text = screen.getByRole('article').textContent
+    expect(text).toMatch(new RegExp('Your turn: answer ' + (4-count) + (count === 3 ? ' question(?!s)' : ' questions')))
+    expect(text).not.toMatch(/Next approval|Simon approves|review the tech stack/i)
+  })
+})
+
+test('PTC5 reduced motion retains the time, no negative values or live ticks and no timer after unmount', () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('matchMedia', (query:string) => ({ matches:query.includes('reduce') }))
+  try {
+    const start = {id:'young', idea:'Garden', repository:{path:'/garden',name:null,isNew:true},
+      terminal:'planner',agent:'codex' as const,startedAt:new Date(Date.now()+1000).toISOString()}
+    const view = render(<PlanList plans={[]} failure={null} onChanged={()=>{}} starting={[start]}/>)
+    const row = screen.getByRole('article')
+    expect(row.textContent).toContain('Starting · 0 s')
+    const status = within(row).getByRole('status')
+    expect(status.textContent).toBe('Starting')
+    act(()=>vi.advanceTimersByTime(3000))
+    expect(row.textContent).toContain('Starting · 2 s')
+    expect(status.textContent).toBe('Starting')
+    view.unmount()
+    expect(vi.getTimerCount()).toBe(0)
+  } finally { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers() }
+})
+
+test('PTC3 a missing workflow and invalid timestamp leave the active step ID and no invented time', () => {
+  const working = structuredClone(s3)
+  working.plannerTerminal = 'running'
+  working.plan.waitingFor = null
+  working.plan.steps.find(s => s.id === 'S3')!.status = 'working'
+  working.plan.updatedAt = ''
+  working.workflow = null
+  try {
+    render(<PlanList plans={[working]} failure={null} onChanged={()=>{}} />)
+    const row = screen.getByRole('article')
+    expect(row.textContent).toMatch(/Planner working/)
+    expect(row.textContent).toContain('S3')
+    expect(row.textContent).not.toMatch(/Invalid Date|Last updated|NaN/)
+    expect(row.querySelector('time')).toBeNull()
+  } finally { cleanup() }
+})
+
+test('PTC8 PTC13 after acknowledgement the planner stops at S5 without suggesting S6 is working', () => {
+  const stopped = structuredClone(a2)
+  stopped.plan.waitingFor = null
+  stopped.plan.steps.find(s => s.id === 'S6')!.status = 'notStarted'
+  try {
+    render(<PlanList plans={[stopped]} failure={null} onChanged={()=>{}} />)
+    const row = screen.getByRole('article')
+    expect(row.textContent).toContain('The technology review is complete. Writing the PRD is the next step, but this functionality is not available yet.')
+    expect(row.textContent).not.toMatch(/Planner working|Next approval/)
+    expect(row.querySelector('.motion-safe\\:animate-spin')).toBeNull()
+  } finally { cleanup() }
+})
+
+test('PTC9 a known ended planner does not show active work', () => {
+  const working = structuredClone(s3)
+  working.plan.waitingFor = null
+  working.plan.steps.find(s => s.id === 'S3')!.status = 'working'
+  working.plannerTerminal = 'ended'
+  try {
+    render(<PlanList plans={[working]} liveTerminals={[]} failure={null} onChanged={()=>{}} />)
+    const row = screen.getByRole('article')
+    expect(row.textContent).toContain('Its planner has ended.')
+    expect(row.textContent).not.toMatch(/Planner working|Nothing to do now/)
+    expect(row.querySelector('.motion-safe\\:animate-spin')).toBeNull()
+  } finally { cleanup() }
+})
+
+test('PTC1 reconnecting or replacing a history window never promotes a card on refresh', () => {
+  const older = { ...s3, startedAt:'2026-01-01T10:00:00Z' }
+  const newer = { ...build, startedAt:'2026-01-02T10:00:00Z' }
+  const props = {failure:null,onChanged:()=>{}}
+  try {
+    const view = render(<PlanList {...props} plans={[older,newer]} />)
+    const first = () => screen.getAllByRole('article')[0].textContent
+    expect(first()).toContain(build.plan.idea)
+    const reconnected = {...s3, plannerTerminal:'another',plan:{...s3.plan,history:[{at:'2026-01-03T10:00:00Z'}]}}
+    view.rerender(<PlanList {...props} plans={[reconnected,newer]}/>)
+    expect(first()).toContain(build.plan.idea)
+    view.unmount()
+    sessionStorage.clear() // Opening another tab does not inherit the previous tab’s session.
+    render(<PlanList {...props} plans={[reconnected,newer]}/>)
+    expect(first()).toContain(build.plan.idea)
+  } finally { cleanup(); localStorage.removeItem('plan-start-dates') }
+})
+
+test('PTC3 PTC9 a terminal list from before the plan started cannot mark the new planner as ended', () => {
+  const working = structuredClone(s3)
+  working.plan.waitingFor = null
+  working.plan.steps.find(s => s.id === 'S3')!.status = 'working'
+  const startedAt = '2026-01-02T10:00:00Z'
+  try {
+    render(<PlanList plans={[{...working,startedAt,plannerTerminal:'fresh'}]} failure={null}
+      liveTerminals={[]} liveReadAt={Date.parse(startedAt)-5000} onChanged={()=>{}}/>)
+    const row = screen.getByRole('article')
+    expect(row.textContent).toContain('Planner working')
+    expect(row.textContent).not.toMatch(/has ended|Connect its planner/)
+  } finally {cleanup()}
+})
+
+test.each([null,'gone'])('PTC9 disconnected planner %s shows recovery before and after sending', terminal => {
+  const working = structuredClone(s3)
+  working.plan.waitingFor = null
+  working.plan.steps.find(s => s.id === 'S3')!.status = 'working'
+  const renderPlan = (item: PlanEntry) => <PlanList plans={[{...item,plannerTerminal:terminal}]} failure={null}
+    liveTerminals={[]} onChanged={()=>{}}/>
+  try {
+    const view = render(renderPlan(working))
+    for (const item of [working,{...s3,sent:['Q-07','Q-08','Q-09','Q-10']}]) {
+      view.rerender(renderPlan(item))
+      const row = screen.getByRole('article')
+      expect(row.textContent).not.toMatch(/Planner working|Nothing to do now|waiting for the planner/i)
+      expect(row.textContent).toMatch(/connect its planner/i)
+    }
+  } finally { cleanup() }
+})
+
+test('PTC1 ignores future and loose history dates when estimating creation', () => {
+  const dated = (id: string, at: string) => ({...build,plan:{...build.plan,id,idea:id,history:[{at}]}})
+  try {
+    render(<PlanList plans={[dated('future','2999-01-01T00:00:00Z'),dated('loose','12/01/2025'),dated('valid','2023-01-01T00:00:00Z')]}
+      failure={null} onChanged={()=>{}} />)
+    expect(screen.getAllByRole('article')[0].textContent).toContain('valid')
+  } finally { cleanup() }
 })

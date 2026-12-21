@@ -59,7 +59,7 @@ describe('answering the planner in the Plan tab, one question at a time (#173, #
     render(<PlanTabs sessions={(view) => <Overview view={view} />} />)
     fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
     const list = await screen.findByRole('list', { name: 'Plans' })
-    expect(within(list).getByText('Answer them here, one at a time.')).toBeDefined()
+    expect(within(list).getByText('Your turn: answer 4 questions')).toBeDefined()
     expect(within(list).queryByText(/terminal/)).toBeNull()
 
     fireEvent.click(within(list).getByRole('button', { name: 'Answer questions' }))
@@ -141,7 +141,7 @@ describe('answering the planner in the Plan tab, one question at a time (#173, #
 
     send(form, 'Send 3 answers to the planner')
 
-    expect(await screen.findByText('Sent. The planner is reading your answers.')).toBeDefined()
+    expect(await screen.findByText(/Sent 3 answers\./)).toBeDefined()
     expect(sent).toEqual([{ url: '/api/plans/plant-care/replies', method: 'POST', body: { revision: 7, replies: [
       { kind: 'answer', target: 'Q-07', text: 'Web' },
       { kind: 'later', target: 'Q-08', text: null },
@@ -166,7 +166,8 @@ describe('answering the planner in the Plan tab, one question at a time (#173, #
     fireEvent.change(field(form), { target: { value: 'Web' } })
     send(form, 'Send 1 answer to the planner')
 
-    expect((await screen.findByRole('status')).textContent).toBe(unknown)
+    expect((await screen.findByText(unknown)).getAttribute('role')).toBe('status')
+    expect(screen.queryByText(/Sent 1 answer/)).toBeNull()
   })
 
   test('a refused send says why and keeps every answer (A9)', async () => {
@@ -199,7 +200,7 @@ describe('answering the planner in the Plan tab, one question at a time (#173, #
     expect(within(form).getByText('The planner changed the plan since you wrote these answers. Check them, then send again.')).toBeDefined() // R24: checked first.
     expect(sent).toEqual([])
     send(form, 'Send 1 answer to the planner')
-    await screen.findByText('Sent. The planner is reading your answers.')
+    await screen.findByText(/Sent 1 answer\./)
     expect(sent[0].body).toEqual({ revision: 8, replies: [{ kind: 'answer', target: 'Q-08', text: 'Yes' }] })
     vi.useRealTimers()
   })
@@ -207,7 +208,7 @@ describe('answering the planner in the Plan tab, one question at a time (#173, #
   test.each([
     ['Yes, they are done', null, { kind: 'followUpsDone', target: 'S4', text: null }],
     ['Ask one more question', 'What about offline play?', { kind: 'moreFollowUps', target: 'S4', text: 'What about offline play?' }],
-  ])('when the follow-up questions may end, Simon says so in the Plan tab: %s (A7)', async (choice, text, reply) => {
+  ])('PTC6 when the follow-up questions may end, Simon says so in the Plan tab: %s (A7)', async (choice, text, reply) => {
     const waiting = plan()
     waiting.waitingFor = { kind: 'followUpsDone', step: 'S4', approval: null, outputs: [] }
     const sent = serve(() => ({ plans: [entry(waiting)], starting: [] }))
@@ -225,7 +226,9 @@ describe('answering the planner in the Plan tab, one question at a time (#173, #
       fireEvent.click(within(form).getByRole('button', { name: choice }))
     }
 
-    await screen.findByText('Sent. The planner is reading your answers.')
+    const card = await screen.findByRole('article')
+    expect(card.textContent).not.toMatch(/Sent [0-9]+ answer/)
+    expect(card.textContent).toContain(text ? 'You asked for another question' : 'You finished the follow-up questions')
     expect(sent[0].body).toEqual({ revision: 7, replies: [reply] })
   })
 })
@@ -279,7 +282,8 @@ describe('answers saved but not read yet are never offered again (R13, second re
     render(<PlanTabs sessions={(view) => <Overview view={view} />} />)
     fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }))
     const list = await screen.findByRole('list', { name: 'Plans' })
-    expect(within(list).getByText('1 answer sent, waiting for the planner')).toBeDefined()
+    expect(within(list).getByText(/Your turn: answer 3 questions/)).toBeDefined()
+    expect(within(list).getByText("1 answer sent, waiting for the planner")).toBeDefined()
 
     fireEvent.click(within(list).getByRole('button', { name: 'Answer questions' }))
     const form = await screen.findByRole('form', { name: 'Answer the planner\'s questions' })
@@ -333,7 +337,7 @@ describe('after the third review (R16–R18, R20; Simon 2026-12-16)', () => {
     expect(sent).toEqual([])
     send(form, 'Send 1 answer to the planner')
 
-    await screen.findByText('Sent. The planner is reading your answers.')
+    await screen.findByText(/Sent 1 answer\./)
     expect(sent[0].body).toEqual({ revision, replies: [{ kind: 'answer', target: 'Q-07', text: 'Web' }] })
   })
 
@@ -353,7 +357,7 @@ describe('after the third review (R16–R18, R20; Simon 2026-12-16)', () => {
     send(form, 'Send 1 answer to the planner')
 
     expect(await screen.findByText('Saved. The planner is told once it finishes what it is doing.')).toBeDefined()
-    expect(screen.queryByText('Sent. The planner is reading your answers.')).toBeNull()
+    expect(screen.queryByText(/Sent 1 answer\./)).toBeNull()
   })
 
   test('the form closes when its plan leaves the list, and never reopens on its own (R18)', async () => {
@@ -560,7 +564,7 @@ describe('the answer form shows the way (F1–F7)', () => {
     fireEvent.click(go)
     await act(async () => release())
 
-    expect(await screen.findByText('Sent. The planner is reading your answers.')).toBeDefined()
+    expect(await screen.findByText(/Sent 1 answer\./)).toBeDefined()
     expect(sent).toHaveLength(1)
   })
 
@@ -671,7 +675,7 @@ describe('the answer form shows the way (F1–F7)', () => {
     fireEvent.click(backdrop)
     expect(screen.getByRole('dialog', { name: 'Send your answers to the planner?' })).toBeDefined()
     await act(async () => release())
-    expect(await screen.findByText('Sent. The planner is reading your answers.')).toBeDefined()
+    expect(await screen.findByText(/Sent 1 answer\./)).toBeDefined()
   })
 
   test('an outside click counts only when the press also started outside (F12)', async () => {
@@ -715,7 +719,70 @@ describe('the answer form shows the way (F1–F7)', () => {
 
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Send your answers to the planner?' })).getByRole('button', { name: 'Send 2 answers' }))
 
-    await screen.findByText('Sent. The planner is reading your answers.')
+    await screen.findByText(/Sent 2 answers\./)
     expect(sent[0].body).toEqual({ revision: 7, replies: [{ kind: 'answer', target: 'Q-07', text: 'Web' }, { kind: 'later', target: 'Q-08', text: null }] })
   })
+})
+
+test('PTC6 PTC9 PTC16 partial send returns focus to the card and offers only remaining questions', async () => {
+  try {
+    const current = entry(plan())
+    serve(() => ({ plans: [current] }), () => {
+      current.sent = ['Q-07']
+      return answer(201, { sent: 1, notice: 'sent' })
+    })
+    const form = await openForm()
+    fireEvent.change(field(form), { target: { value: 'Web' } })
+    send(form, 'Send 1 answer to the planner')
+    const row = await screen.findByRole('article')
+    expect(document.activeElement).toBe(row)
+    expect(row.textContent).toContain('Sent 1 answer.')
+    expect(row.textContent).toContain('Your turn: answer 3 questions')
+    expect(row.textContent).not.toContain('Nothing to do')
+    expect(row.textContent).not.toContain("Planner working")
+    expect(row.querySelector(".motion-safe\\:animate-spin")).toBeNull()
+    expect(within(row).getByRole('button', { name: 'Answer questions' })).toBeDefined()
+  } finally { cleanup(); vi.unstubAllGlobals(); localStorage.clear() }
+})
+
+test('PTC6 PTC12 a complete round tells me when to look for follow-ups without waiting for a refresh', async () => {
+  try {
+    const current = plan()
+    current.questions = current.questions.filter(q => q.id === 'Q-07')
+    const state = entry(current)
+    serve(() => ({plans: [state]}), () => {
+      state.sent = ['Q-07']
+      return answer(201, {sent: 1, notice: 'sent'})
+    })
+    const form = await openForm()
+    fireEvent.change(field(form), { target: { value: 'Web' } })
+    send(form, 'Send 1 answer to the planner')
+    const row = await screen.findByRole('article')
+    expect(row.textContent).toContain('Sent 1 answer.')
+    expect(row.textContent).toMatch(/follow-up.*next step/i)
+    expect(row.textContent).toContain('Nothing to do now')
+    expect(screen.getByRole('tab', {name:'Plan'})).toBeDefined()
+    expect(within(row).queryByRole('button', {name:'Answer questions'})).toBeNull()
+    expect(row.querySelector('.motion-safe\\:animate-spin')).toBeTruthy()
+  } finally { cleanup(); vi.unstubAllGlobals(); localStorage.clear() }
+})
+
+test('PTC6 PTC9 two sends before a fresh list arrives retain both targets but count only the latest batch', async () => {
+  try {
+    const current = entry(plan())
+    const posted = serve(() => ({plans:[current]}))
+    const form = await openForm()
+    fireEvent.change(field(form), { target:{value:'Web'} })
+    send(form,'Send 1 answer to the planner')
+    const card = await screen.findByRole('article')
+    fireEvent.click(within(card).getByRole('button',{name:'Answer questions'}))
+    const next = await screen.findByRole('form')
+    expect(next.textContent).toContain(current.plan.questions[7].text)
+    fireEvent.change(field(next),{target:{value:'Yes'}})
+    send(next,'Send 1 answer to the planner')
+    const updated = await screen.findByRole('article')
+    expect(posted).toHaveLength(2)
+    expect(updated.textContent).toContain('Sent 1 answer.')
+    expect(updated.textContent).toContain('Your turn: answer 2 questions')
+  } finally { cleanup(); vi.unstubAllGlobals(); localStorage.clear() }
 })
