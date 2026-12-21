@@ -19,6 +19,22 @@ public sealed class PlanFolderTests : IDisposable
 
     private PlanFolder Folder => new(state.Root);
 
+    [Fact]
+    public void PTC11_A_new_plan_reads_its_version_three_approval_instructions()
+    {
+        var id = state.AddFixture("good/plant-care-a1");
+        var plan = state.ReadPlan(id);
+        plan["workflow"]!["version"] = 3;
+        state.WritePlan(id, plan);
+        File.Copy(PlanStateFolder.Fixture("workflows/standard-3.json"), Path.Combine(state.Workflows, "standard-3.json"));
+
+        var good = Assert.IsType<PlanRead.Good>(Folder.Read(id));
+        var workflow = Assert.IsType<PlanWorkflow>(good.Workflow);
+        Assert.Equal(3, workflow.Version);
+        Assert.Equal(new WorkflowApproval("A1", "S5",
+            "Review the tech stack in the Plan tab and approve it or ask for changes"), workflow.Approvals[0]);
+    }
+
     [Theory]
     [InlineData("good/plant-care-s3")]
     [InlineData("good/plant-care-a2")]
