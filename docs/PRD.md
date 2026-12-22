@@ -45,8 +45,8 @@ There is one user: Simon, on his own Mac. Switchboard must fit the way he alread
 
 - No hosting, accounts or remote access. Switchboard is local to one Mac.
 - It does not replace Claude Code's or Codex's own interfaces, and it does not automate approvals.
-- No editing of code or Git operations from the dashboard. (Simon allowed git and GitHub on 2026-12-22; ADR-0016
-  allows reading GitHub, and each later git or GitHub write gets its own record.)
+- No editing of code or Git operations from the dashboard. Since 2026-12-22 (ADR-0016) Switchboard may read
+  GitHub through fixed, read-only `gh` commands; any `git` command or GitHub write needs its own record first.
 - No support for agents other than Claude Code and Codex in v1.
 
 ## 5. Functional requirements

@@ -2,8 +2,9 @@
 
 ## Status
 
-Accepted (on merge of the pull request that adds this record). Decided by Simon on 2026-12-22: Switchboard
-may use git and GitHub. This record allows the first part the coding factory needs, reading GitHub.
+Accepted (on merge of the pull request that adds this record). Decided by Simon on 2026-12-22. This record
+allows only one thing: reading GitHub through fixed, read-only `gh` commands. `git` commands and GitHub
+writes stay disallowed until each is decided in its own record.
 Partly supersedes [0010](0010-plan-reaches-github-only-through-agents.md): its rule that Switchboard never
 contacts GitHub. ADR-0010's board copy and its checks still stand. Amends rule 8 of
 [0004](0004-local-only-security-model.md) (no outbound calls) with a second recorded exception.
