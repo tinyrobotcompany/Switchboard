@@ -20,7 +20,7 @@ const running = [
   { id: mine, agent: 'claudeCode', projectDirectory: '/Users/simon/Projects/plant-care', startedAt: '2026-12-17T07:15:00Z' },
   { id: named, agent: 'codex', projectDirectory: '/Users/simon/Projects/Switchboard', startedAt: '2026-12-17T08:40:00Z' },
 ]
-const at = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) // CP12: local time.
+const at = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) // CP12: local time.
 const choiceOf = (t: (typeof running)[number], first = false) =>
   `${t.agent === 'codex' ? 'Codex' : 'Claude Code'} in ${t.projectDirectory.split('/').pop()}, started ${at(t.startedAt)}${first ? ' (The plan names this one)' : ''}`
 /** The plan waiting for answers (s3), or for an approval in its planner's terminal (a2); the same plan id. */
