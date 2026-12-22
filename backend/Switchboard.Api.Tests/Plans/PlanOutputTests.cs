@@ -76,6 +76,7 @@ public sealed class PlanOutputTests : IDisposable
     {
         var other = state.AddFixture("good/plant-care-a2", "plant-care-prd"); // Its output is the PRD, a document.
         var plan = state.ReadPlan(other);
+        plan["outputs"]![0]!["kind"] = "files";
         plan["id"] = other; // A plan's id is its folder's name.
         state.WritePlan(other, plan);
         await AssertServedAsync(other);
@@ -83,7 +84,63 @@ public sealed class PlanOutputTests : IDisposable
         using var response = await GetAsync($"/api/plans/{other}/outputs/prd");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.Equal("Only stack reviews are shown here for now.", await ErrorOf(response));
+        Assert.Equal("This output type cannot be shown here.", await ErrorOf(response));
+    }
+
+    [Theory]
+    [InlineData("recorded")]
+    [InlineData("changed")]
+    [InlineData("invalid UTF8")]
+    [InlineData("blank")]
+    [InlineData("unrecorded")]
+    public async Task Only_the_recorded_PRD_is_served_and_masked(string variant) // PRD2
+    {
+        var other = state.AddFixture("good/plant-care-a2", "plant-care-prd");
+        var plan = state.ReadPlan(other);
+        plan["id"] = other;
+        var file = Path.Combine(state.Plans, other, "prd.md");
+        byte[] content = variant switch
+        {
+            "invalid UTF8" => [0xff],
+            "blank" => " "u8.ToArray(),
+            _ => "# Plants\npassword=never-show-me123456789"u8.ToArray(),
+        };
+        File.WriteAllBytes(file, content);
+        if (variant != "unrecorded")
+        {
+            var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(content));
+            plan["history"]!.AsArray().Add(new JsonObject
+            {
+                ["kind"] = "outputRecorded",
+                ["target"] = "S6",
+                ["text"] = $"prd sha256 {hash}",
+                ["by"] = "planner",
+                ["source"] = "planner",
+                ["at"] = plan["updatedAt"]!.DeepClone(),
+            });
+        }
+
+        state.WritePlan(other, plan);
+        if (variant == "changed")
+        {
+            File.AppendAllText(file, "changed");
+        }
+
+        using var response = await GetAsync($"/api/plans/{other}/outputs/prd");
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("never-show-me123456789", text);
+        if (variant == "recorded")
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var body = JsonNode.Parse(text)!;
+            Assert.StartsWith("# Plants", (string?)body["review"]);
+            Assert.Equal("document", (string?)body["output"]!["kind"]);
+            Assert.Equal((long)plan["revision"]!, (long)body["revision"]!);
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        }
     }
 
     public static TheoryData<string> Unreadable() => ["a link", "a folder", "a named pipe", "over 1 MiB"];

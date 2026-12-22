@@ -551,7 +551,7 @@ test('PTC8 PTC13 after acknowledgement the planner stops at S5 without suggestin
   try {
     render(<PlanList plans={[stopped]} failure={null} onChanged={()=>{}} />)
     const row = screen.getByRole('article')
-    expect(row.textContent).toContain('The technology review is complete. Writing the PRD is the next step, but this functionality is not available yet.')
+    expect(row.textContent).toContain('Technology approved. The next step is drafting the PRD.')
     expect(row.textContent).not.toMatch(/Planner working|Next approval/)
     expect(row.querySelector('.motion-safe\\:animate-spin')).toBeNull()
   } finally { cleanup() }
