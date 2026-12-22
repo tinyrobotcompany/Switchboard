@@ -10,13 +10,24 @@ It works for any GitHub repository Simon's `gh` login can read. It shows a repos
 itself is a good first try). Its open issues appear grouped by status, each with its reason in words and a link to
 GitHub. Refresh shows a change made on GitHub. "Other repository…" shows any other one.
 
-## The screen (the screen-only rules come with the Factory tab, in the next PR)
+## The screen
 
+- FB1 Switchboard has three tabs: Sessions, Plan and **Factory**, in that order. Factory's shortcut is ⌃3 on a Mac and
+  Ctrl+Shift+3 on Linux, matched by key position (`Digit3`) like the others and shown on the tab.
+- FB27 **Other repository…** opens a field (`owner/name`) with **Show issues**; Enter shows them too. A repository shown
+  this way is remembered (FB2) but not added to the list.
+- FB28 No repository known: the list says "No repository yet: start a plan or an agent in one, or choose Other
+  repository…", and the field is open.
+- FB29 When the list of repositories cannot be read, it says "Switchboard could not read its repositories." with
+  **Read them again**, and never "No repository yet". A refused name (FB19) that did not come from the field is shown
+  in the board's failure line with **Try again**, like any other failure (FB8). A name refused from the field leaves the
+  screen as it was (the board shown before, or the choose prompt) and shows its message beside the field only.
 - FB2 The tab first lists the **repositories Switchboard knows**: the repository folder of each plan (`plan.json`
   `repository.path`; archived plans not included) and of each agent session (its repository, else its working folder).
   Each is shown as `owner/name` with what uses it: "1 agent" or "2 agents", then "plan a" or "plans a, b", joined by " · ". Repositories with an agent
   running come first, then the rest; alphabetical within each. Clicking one shows its issues. The one shown last is
-  remembered in this browser and shown again when the tab opens.
+  remembered in this browser and shown again when the tab first opens; opening the tab again later keeps what is on
+  screen and reads nothing new.
 - FB26 A folder's GitHub repository is read from the `url` of `[remote "origin"]` in its Git config file (the main
   repository's `.git/config` for a worktree), by reading the file, never by running `git`. Recognised forms:
   `https://github.com/o/n`, `git@github.com:o/n` and `ssh://git@github.com/o/n`, each with or without `.git` or a final
@@ -33,6 +44,14 @@ GitHub. Refresh shows a change made on GitHub. "Other repository…" shows any o
   `https://github.com/<repo>/issues/<N>`, never taken from GitHub's answer.
 - FB6 Epics (label `epic`) are not work items: they are not counted or grouped. An issue whose body names a parent
   ("Parent issue: … #165") shows the parent's number and title ("Part of #165 Plan: from idea …").
+
+- FB7 **Refresh** reads the board again. While a read runs, the repository buttons, Show issues and Refresh are disabled and the board says
+  "Reading issues from GitHub…"; Enter in the field starts nothing either, so only one read runs at a time.
+- FB8 States, each in words: no repository chosen yet ("Choose a repository to see its open issues"); reading; no open issues ("tinyrobotcompany/Switchboard has no open issues"); failure (FB21), with **Try again**.
+- FB9 Keyboard: every control is reachable by Tab with a visible focus; the
+  status groups are headings, the counts line is announced politely when it changes (`aria-live="polite"`).
+- FB10 All text from GitHub (titles, labels) is shown as plain text, never as HTML. Issue bodies are read only to
+  work out the status; they are never shown or stored.
 
 ## Status, worked out from the issue (one source: `statusOf`)
 
