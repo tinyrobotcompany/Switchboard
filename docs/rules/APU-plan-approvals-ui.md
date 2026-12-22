@@ -9,7 +9,7 @@ Server side: `docs/rules/APB-plan-approvals-backend.md` (`GET /api/plans/{id}/ou
 
 - APU1 A plan waiting for an approval that names exactly one output, a stack review, says "Approve it here." in its row, with a
   button "Review A1" (its own approval id) that opens the review in place of the list, as answering questions does. A
-  plan waiting for another approval says "This approval cannot be given here yet.", has no Review button, and still
+  plan waiting for the S6 document follows PRD3. A plan waiting for another unsupported approval says "This approval cannot be given here yet.", has no Review button, and still
   leads to its planner in Sessions, so nothing is approved here unseen (Simon, 2026-12-17).
 - APU2 The review is read from the server when it opens. While it loads the view says "Loading the stack review…"; a
   refusal shows the server's sentence as it is, with "Back to plans". Nothing is shown from a review the server refused. A view that fails to

@@ -22,6 +22,7 @@ export interface PlanQuestion {
 
 /** An output a step produced (plan-state.md, `outputs[]`): the Plan tab reads which kind each one is. */
 export interface PlanOutput {
+  step?: string
   id: string
   kind: string
   title?: string
@@ -237,7 +238,8 @@ function isStartingPlan(value: unknown): value is StartingPlan {
 
 /** One reply from the Plan tab (contract "Replies"): answers, and a decision on an approval (APU7, APU8). */
 export interface PlanReplyItem {
-  kind: 'answer' | 'later' | 'notApplicable' | 'followUpsDone' | 'moreFollowUps' | 'approve' | 'requestChanges'
+  kind: 'answer' | 'later' | 'notApplicable' | 'followUpsDone' | 'moreFollowUps' | 'approve' | 'requestChanges' | 'comment'
+  part?: { output: string; id: string } | null
   target: string
   text: string | null
 }
@@ -296,14 +298,24 @@ export interface StackReview {
 }
 
 /** The review, and the plan revision the server read it at, which a decision on it is sent for (APB20, APU13). */
-export type ReviewRead = { output: { id: string; title: string }; revision: number; review: StackReview } | { error: string }
+export interface Prd { markdown: string; parts: { id: string; label: string }[] }
+export type ReviewRead = { output: { id: string; title: string }; revision: number; review: StackReview | Prd } | { error: string }
 
 /** GET /api/plans/{id}/outputs/{output} (APB1, APU2): the review, or the server's sentence as it is. */
-export async function readStackReview(planId: string, outputId: string): Promise<ReviewRead> {
+export async function readStackReview(planId: string, outputId: string, prd = false): Promise<ReviewRead> {
   try {
     const response = await fetch(`/api/plans/${encodeURIComponent(planId)}/outputs/${encodeURIComponent(outputId)}`, { credentials: 'same-origin' })
-    if (!response.ok) return { error: await reasonFor(response, 'read the stack review') }
+    if (!response.ok) return { error: await reasonFor(response, prd ? 'read the PRD' : 'read the stack review') }
     const body = (await response.json().catch(() => null)) as unknown
+    if (prd) {
+      if (!isObject(body) || !isObject(body.output) || body.output.id !== outputId || body.output.kind !== 'document'
+        || !isString(body.output.title) || !listOf(body.output.parts, ['id', 'label'])
+        || typeof body.revision !== 'number' || !Number.isSafeInteger(body.revision) || !isString(body.review) || !body.review.trim()) {
+        return { error: 'This PRD could not be read.' }
+      }
+      return { output: { id: outputId, title: body.output.title }, revision: body.revision,
+        review: { markdown: body.review, parts: body.output.parts as Prd['parts'] } }
+    }
     // The server checked it against its schema; this only keeps the page from reading what is not there.
     if (!isObject(body) || !isObject(body.output) || !isString(body.output.id) || !isString(body.output.title)
       || typeof body.revision !== 'number' || !Number.isSafeInteger(body.revision) || !isStackReview(body.review)) {

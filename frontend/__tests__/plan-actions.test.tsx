@@ -76,9 +76,9 @@ describe('a plan card says what to do, and leads to its planner (#197)', () => {
 
   test.each([
     // #173 (Simon, 2026-12-16): questions are answered here, never in the terminal. Approvals too (Simon, 2026-12-17,
-    // APU1): one this tab cannot give yet (A2, a document) says so, and still leads to its planner.
+    // APU1): S6 now offers PRD review in the tab.
     ['questions to answer', answers, 'Your turn: answer 4 questions', 'Answer questions'],
-    ['an approval not given here yet', approval, 'This approval cannot be given here yet.', 'Open its planner in Sessions'],
+    ['PRD approval', approval, 'Your turn: review the PRD and approve it or ask for changes', 'Review A2'],
   ])('a plan waiting for %s says where to act, and leads there (B3)', async (_, plan, where, action) => {
     const list = await showPlans({ plans: [entry(plan)], starting: [] })
 

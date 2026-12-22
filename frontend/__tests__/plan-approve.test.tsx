@@ -44,7 +44,7 @@ function serve(plans: () => PlanEntry[], { review = () => answer(200, reviewOf()
     if (url === '/api/plans' && method === 'GET') return answer(200, { plans: plans(), starting: [] })
     if (method === 'GET') {
       reads.push(url)
-      return url === ReviewUrl ? review() : answer(404, { error: 'not here' })
+      return url === ReviewUrl || url === '/api/plans/plant-care/outputs/prd' ? review() : answer(404, { error: 'not here' })
     }
     posted.push({ url, body: JSON.parse(String(init.body)) })
     return reply()
@@ -83,7 +83,7 @@ afterEach(() => {
 })
 
 describe('opening the review (APU1, APU2)', () => {
-  test('a plan waiting for A1 offers its review here; one waiting for another approval says it cannot be given here yet (APU1)', async () => {
+  test('a plan waiting for A1 offers its review here; a PRD offers A2 (APU1)', async () => {
     const a2 = { ...(structuredClone(waitingForA2) as unknown as PlanState), id: 'plant-care-a2' }
     serve(() => [entry(a1()), entry(a2)])
     const list = await showList()
@@ -95,8 +95,8 @@ describe('opening the review (APU1, APU2)', () => {
 
     expect(within(first).getByText(/Your turn: review the tech stack/i)).toBeDefined()
     expect(within(first).getByRole('button', { name: 'Review A1' })).toBeDefined()
-    expect(within(second).getByText('This approval cannot be given here yet.')).toBeDefined()
-    expect(within(second).queryByRole('button', { name: /^Review/ })).toBeNull()
+    expect(within(second).getByText(/Your turn: review the PRD/)).toBeDefined()
+    expect(button(second, 'Review A2')).toBeDefined()
     expect(within(list).queryByText(/terminal/i)).toBeNull()
   })
 
@@ -356,7 +356,7 @@ describe('deciding (APU7–APU10)', () => {
 
     fireEvent.click(button(view, 'Approve A1'))
     const ask = dialog('Approve the stack review?')
-    expect(within(ask).getByText('This completes the technology review. Writing the PRD is not available yet.')).toBeDefined()
+    expect(within(ask).getByText('This confirms the technology choices for the PRD.')).toBeDefined()
     expect(button(ask, 'Cancel')).toBeDefined()
     expect(posted).toEqual([]) // Nothing before Simon confirms (APU13).
 
@@ -986,7 +986,7 @@ test('PTC7 PTC8 PTC11 approval shows the actual decision on panel and card, even
   const status = await within(view).findByRole('status', {name: 'Decision sent'})
   expect(document.activeElement).toBe(status)
   expect(status.textContent).toContain('You approved the tech stack')
-  expect(status.textContent).toContain('The technology review is complete. Writing the PRD is the next step, but this functionality is not available yet.')
+  expect(status.textContent).toContain('Technology approved. The next step is drafting the PRD.')
   expect(status.querySelector('.motion-safe\\:animate-spin')).toBeTruthy()
   expect(within(view).queryByRole('table')).toBeNull()
   expect(button(view, 'Show the stack review you approved').getAttribute('aria-expanded')).toBe('false')
@@ -994,7 +994,7 @@ test('PTC7 PTC8 PTC11 approval shows the actual decision on panel and card, even
   const card = await screen.findByRole('article')
   expect(card.textContent).toContain('You approved the tech stack')
   expect(card.textContent).not.toMatch(/Simon approves|Your turn/)
-  expect(card.textContent).toContain('The technology review is complete. Writing the PRD is the next step, but this functionality is not available yet.')
+  expect(card.textContent).toContain('Technology approved. The next step is drafting the PRD.')
   expect(document.activeElement).toBe(card)
 })
 
@@ -1028,4 +1028,74 @@ test('PTC9 successful Send immediately clears the tab action count while GET sti
   fireEvent.click(button(dialog('Approve the stack review?'),'Approve'))
   await screen.findByRole('status',{name:'Decision sent'})
   expect(screen.getByRole('tab',{name:'Plan'})).toBeDefined()
+})
+
+describe('S6 PRD1 PRD2 PRD3 PRD4', () => {
+  const draft = '# Plants\n\n### PLT-01 Add a plant\n\n**Offline**\n\n<img src=x> ![bad](https://example.com/pixel) [bad](javascript:alert)'
+  const prd = { output: waitingForA2.outputs[0], revision: waitingForA2.revision, review: draft }
+  const plan = () => structuredClone(waitingForA2) as unknown as PlanState
+  async function openPrd(data: unknown = prd) {
+    const {posted} = serve(() => [entry(plan())], {review: () => answer(200, data)})
+    fireEvent.click(button(await showList(), 'Review A2'))
+    const view = await screen.findByRole('region', {name:'PRD for A2'})
+    return {view, posted}
+  }
+  test.each(['', 'PLT-01'])('read a safe PRD, comment on %s and approve the displayed version', async part => {
+    const {view, posted} = await openPrd()
+    await within(view).findByRole('heading', {name:'Plants'})
+    expect(view.querySelector('strong')?.textContent).toBe('Offline')
+    expect(view.querySelector('img, a[href^="javascript"]')).toBeNull()
+    if (part) fireEvent.change(within(view).getByLabelText('Comment on'), {target:{value:part}})
+    fireEvent.change(within(view).getByLabelText('Comment'), {target:{value:'Is this offline?'}})
+    fireEvent.click(button(view,'Send comment'))
+    await within(view).findByText(/Comment saved/)
+    expect(posted[0].body).toEqual({revision:prd.revision,replies:[{kind:'comment',target:'A2',text:'Is this offline?',part:part ? {output:'prd',id:part} : null}]})
+    fireEvent.click(button(view,'Approve A2'))
+    fireEvent.click(button(dialog('Approve the PRD?'),'Approve'))
+    await within(view).findByText('You approved the PRD')
+    expect(posted[1].body).toEqual({revision:prd.revision,replies:[{kind:'approve',target:'A2',text:null}]})
+    fireEvent.click(button(view,'Show the PRD you approved'))
+    expect(within(view).getByRole('heading',{name:'Plants'})).toBeDefined()
+    expect(view.textContent).not.toMatch(/tech stack|technology review/i)
+  })
+  test('request a revised PRD without approving it', async () => {
+    const {view,posted} = await openPrd()
+    await within(view).findByRole('heading', {name:'Plants'})
+    requestChanges(view,'Add offline support')
+    fireEvent.click(button(view,'Send'))
+    fireEvent.click(button(dialog('Request changes to the PRD?'),'Send request'))
+    await within(view).findByText('You asked for changes')
+    expect(posted[0].body.replies).toEqual([{kind:'requestChanges',target:'A2',text:'Add offline support'}])
+    expect(view.textContent).toContain('revises the PRD')
+  })
+  test('a different output cannot be approved as a PRD', async () => {
+    const {view} = await openPrd(reviewOf())
+    await within(view).findByRole('alert')
+    expect(within(view).queryByText('Approve A2')).toBeNull()
+  })
+  test('an unsent PRD comment survives a new A2 round without following it', async () => {
+    vi.useFakeTimers({shouldAdvanceTime:true})
+    const current = plan()
+    const {posted} = serve(() => [entry(current)], {review: () => answer(200, prd)})
+    fireEvent.click(button(await showList(),'Review A2'))
+    const view = await screen.findByRole('region',{name:'PRD for A2'})
+    fireEvent.change(await within(view).findByLabelText('Comment'),{target:{value:'My draft note'}})
+    expect(button(view,'Approve A2').disabled).toBe(true)
+    current.revision++
+    if (current.waitingFor?.kind === 'approval') current.waitingFor.approvalRevision = current.revision
+    await act(() => vi.advanceTimersByTimeAsync(PlanRefreshMs))
+    expect(within(view).getByText('My draft note')).toBeDefined()
+    expect(within(view).queryByText('Send comment')).toBeNull()
+    expect(posted).toHaveLength(0)
+  })
+  test('S6 done stops at A2', async () => {
+    const done = plan()
+    done.waitingFor = null
+    done.steps.find(s => s.id === 'S6')!.status = 'done'
+    serve(() => [entry(done)])
+    const list = await showList()
+    expect(list.textContent).toContain('PRD approved')
+    expect(list.querySelector('[aria-current=step]')).toBeNull()
+    expect(list.textContent).not.toMatch(/Planner working|Next approval/)
+  })
 })
