@@ -79,13 +79,15 @@ GitHub. Refresh shows a change made on GitHub. "Other repository…" shows any o
 - FB23 Before anything is sent to the page, titles go through the same secret mask as every other page
   (`Sessions.SecretMask`: tokens, keys, passwords and the rest it knows), which shows "[hidden]" instead.
 - FB24 The two commands run at the same time; one failing fails the read (FB21), and both are ended at the timeout.
+  Error output past 64 KiB is read and dropped, so a failure with a lot of it is still that failure, never a timeout.
   Two reads at once (two tabs) each run their own commands; neither waits for the other.
 - FB25 The code lives in `*.Factory` namespaces only. `PlanIsolationTests` stays unchanged; a factory guard test shows
   that only the two FB20 commands can be started, and only from the board endpoint.
 - FB30 The `gh` login can write, so every command is a `list` of `issue` or `pr` that names its repository once with
   `--repo`; none is `gh api` or takes a method, input, field, host or web flag. A guard test checks every command.
 - FB31 `gh` gets an allow-list of Switchboard's environment (`PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `LANG`,
-  `LC_ALL`) plus the fixed values; nothing else from the shell reaches it: no host, token, repository, config
+  `LC_ALL`, and for the Linux keyring and config `XDG_CONFIG_HOME`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`) plus
+  the fixed values; nothing else from the shell reaches it: no host, token, repository, config
   folder, proxy or debug setting. So it uses Simon's own `gh` login on github.com. `GIT_DIR` points to a folder
   that does not exist and `GIT_CEILING_DIRECTORIES` stops at the state folder's parent, so `git` finds no repository
   even when the state folder sits inside one.

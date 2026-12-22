@@ -44,7 +44,7 @@ public sealed class FactoryBoardEndpointTests : IDisposable
 
     private static readonly System.Text.Json.JsonSerializerOptions Plain = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    private enum Answers { Normal, NotLoggedIn, NotFound, Hangs, Huge, NotJson, PrFails, Full, FullPullRequests }
+    private enum Answers { Normal, NotLoggedIn, NotFound, Hangs, Huge, NotJson, PrFails, LoudFailure, Full, FullPullRequests }
 
     private const string Issues = """
         [{"number":12,"title":"Ready one ghp_abcdefghijklmnopqrstuvwxyz0123456789","labels":[{"name":"P1"}],"body":"## Acceptance criteria\n- [ ] ok\n","url":"https://github.com/tinyrobotcompany/Switchboard/issues/12"},
@@ -83,11 +83,12 @@ public sealed class FactoryBoardEndpointTests : IDisposable
             Answers.Huge => "head -c 1100000 /dev/zero | tr '\\0' 'a'; exit 0",
             Answers.NotJson => "echo 'not json'; exit 0",
             Answers.PrFails => "if [ \"$1\" = pr ]; then echo boom >&2; exit 1; fi",
+            Answers.LoudFailure => "head -c 300000 /dev/zero | tr '\\0' 'e' >&2; exit 1", // far more than 64 KiB of errors
             _ => "",
         };
         var script = $$"""
             #!/bin/sh
-            printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$PWD" "$*" "${GH_PROMPT_DISABLED-unset}" "${GH_NO_UPDATE_NOTIFIER-unset}" "${GH_PAGER-unset}" "${NO_COLOR-unset}" "${GH_HOST-unset}" "${GH_TOKEN-unset}" "${GITHUB_TOKEN-unset}" "${GH_ENTERPRISE_TOKEN-unset}" "${GITHUB_ENTERPRISE_TOKEN-unset}" "${GH_REPO-unset}" "${GIT_DIR-unset}" "${GIT_CEILING_DIRECTORIES-unset}" "${GH_CONFIG_DIR-unset}" "${HTTPS_PROXY-unset}" "${GH_DEBUG-unset}" "${SWITCHBOARD_TEST_OTHER-unset}" "${HOME:+set}" >> '{{log}}'
+            printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$PWD" "$*" "${GH_PROMPT_DISABLED-unset}" "${GH_NO_UPDATE_NOTIFIER-unset}" "${GH_PAGER-unset}" "${NO_COLOR-unset}" "${GH_HOST-unset}" "${GH_TOKEN-unset}" "${GITHUB_TOKEN-unset}" "${GH_ENTERPRISE_TOKEN-unset}" "${GITHUB_ENTERPRISE_TOKEN-unset}" "${GH_REPO-unset}" "${GIT_DIR-unset}" "${GIT_CEILING_DIRECTORIES-unset}" "${GH_CONFIG_DIR-unset}" "${HTTPS_PROXY-unset}" "${GH_DEBUG-unset}" "${SWITCHBOARD_TEST_OTHER-unset}" "${HOME:+set}" "${DBUS_SESSION_BUS_ADDRESS-unset}" "${XDG_RUNTIME_DIR-unset}" "${XDG_CONFIG_HOME-unset}" >> '{{log}}'
             {{behave}}
             if [ "$1" = issue ]; then cat '{{bin}}/issues.json'; else cat '{{bin}}/prs.json'; fi
             """;
@@ -121,7 +122,8 @@ public sealed class FactoryBoardEndpointTests : IDisposable
     public async Task Gh_gets_only_the_allowed_environment_and_never_finds_a_git_checkout() // FB31
     {
         string[] names = ["GH_HOST", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_REPO",
-            "GH_CONFIG_DIR", "HTTPS_PROXY", "GH_DEBUG", "SWITCHBOARD_TEST_OTHER"];
+            "GH_CONFIG_DIR", "HTTPS_PROXY", "GH_DEBUG", "SWITCHBOARD_TEST_OTHER",
+            "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME"];
         var before = names.ToDictionary(name => name, Environment.GetEnvironmentVariable);
         try
         {
@@ -138,6 +140,8 @@ public sealed class FactoryBoardEndpointTests : IDisposable
                 Assert.Equal(Path.GetDirectoryName(Path.GetFullPath(state.Root).TrimEnd(Path.DirectorySeparatorChar)), call[13]);
                 Assert.Equal(["unset", "unset", "unset", "unset"], call[14..18]); // an allow-list: nothing else from the shell
                 Assert.Equal("set", call[18]); // HOME still reaches gh, so it finds Simon's own login
+                // On Linux gh keeps its token in the system keyring and its config under XDG_CONFIG_HOME: those still reach it.
+                Assert.Equal(["from-the-shell", "from-the-shell", "from-the-shell"], call[19..22]);
             });
         }
         finally
@@ -279,6 +283,8 @@ public sealed class FactoryBoardEndpointTests : IDisposable
         { nameof(Answers.Huge), "GitHub's answer could not be read. Try again." },
         { nameof(Answers.NotJson), "GitHub's answer could not be read. Try again." },
         { nameof(Answers.PrFails), "GitHub's answer could not be read. Try again." },
+        // A failure with a lot of error output is still that failure, never a timeout: the error output keeps draining.
+        { nameof(Answers.LoudFailure), "GitHub's answer could not be read. Try again." },
     };
 
     [Theory]

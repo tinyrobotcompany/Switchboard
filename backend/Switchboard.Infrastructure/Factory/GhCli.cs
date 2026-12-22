@@ -54,7 +54,9 @@ public sealed class GhCli(GhOptions options, string workingDirectory)
     }
 
     /// <summary>The only variables gh gets from Switchboard's own environment (FB31): where to find programs and the login.</summary>
-    private static readonly string[] Allowed = ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL"];
+    /// On Linux gh keeps its token in the system keyring (reached over D-Bus) and its config under XDG_CONFIG_HOME.
+    private static readonly string[] Allowed =
+        ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"];
 
     private sealed record Run(string? Output, GhFailure? Failure);
 
@@ -103,7 +105,7 @@ public sealed class GhCli(GhOptions options, string workingDirectory)
         {
             process.StandardInput.Close();
             var output = ReadCappedAsync(process.StandardOutput.BaseStream, GhOptions.MaxOutputBytes, timeout.Token);
-            var error = ReadCappedAsync(process.StandardError.BaseStream, 64 * 1024, timeout.Token);
+            var error = ReadCappedAsync(process.StandardError.BaseStream, 64 * 1024, timeout.Token, keepDraining: true);
             try
             {
                 // Output first: a process still writing past the limit is ended, not waited for.
@@ -150,16 +152,31 @@ public sealed class GhCli(GhOptions options, string workingDirectory)
     }
 
     /// <summary>Reads up to <paramref name="limit"/> bytes; more than that is an overflow, and reading stops.</summary>
-    private static async Task<(string Text, bool Overflow)> ReadCappedAsync(Stream stream, int limit, CancellationToken cancellationToken)
+    /// <summary>
+    /// Reads a stream up to <paramref name="limit"/> bytes. Past it, the output stops there (Overflow); with
+    /// <paramref name="keepDraining"/> the rest is read and dropped, so a process writing a lot of errors never blocks.
+    /// </summary>
+    private static async Task<(string Text, bool Overflow)> ReadCappedAsync(Stream stream, int limit, CancellationToken cancellationToken, bool keepDraining = false)
     {
         var buffer = new MemoryStream();
         var chunk = new byte[16 * 1024];
+        var overflow = false;
         int read;
         while ((read = await stream.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
         {
-            if (buffer.Length + read > limit) return ("", true);
+            if (overflow) continue;
+            if (buffer.Length + read > limit)
+            {
+                if (!keepDraining) return ("", true);
+                overflow = true;
+                buffer.Write(chunk, 0, (int)(limit - buffer.Length));
+                continue;
+            }
+
             buffer.Write(chunk, 0, read);
         }
+
+        if (overflow) return (Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length), true);
 
         return (Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length), false);
     }
