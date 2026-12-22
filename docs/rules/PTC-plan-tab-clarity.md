@@ -40,7 +40,7 @@ tell what happened, who acts next and where, without checking the terminal.
   delivery or activity, what happens next and one primary action, “Back to plans”. Remove both decision
   buttons. Collapse the exact review sent under “Show the stack review you approved” or “Show the stack
   review you asked to change”. Expanding it never restores the buttons.
-- PTC8 Approval says “You approved the tech stack” and “The technology review is complete. Writing the PRD is the next step, but this functionality is not available yet.” A change request says “You asked for changes” and “Next: the planner revises
+- PTC8 Approval says “You approved the tech stack” and “Technology approved. The next step is drafting the PRD.” A change request says “You asked for changes” and “Next: the planner revises
   the stack review. You’ll review it again.” The card echoes the decision and next step while pending.
   A comment alone leaves the decision open. Back to plans focuses that card, or the list heading if gone.
 - PTC9 For answers and decisions, distinguish notified, queued, ended and unknown planners. Show activity
@@ -63,9 +63,9 @@ tell what happened, who acts next and where, without checking the terminal.
   action, such as “Read 21 answers. Next: up to 12 follow-up questions.” Use the real limit and branch.
   When questions are complete, say the stack review comes next. Never solicit answers or approval in the terminal.
 - PTC13 When consuming a valid A1 decision, record it once and publish the resulting state before
-  starting further work. Approval records S5 done and stops before S6. Remove activity after acknowledgement. A change request returns S5 to
+  starting further work. Approval records S5 done before S6 starts (PRD1). Remove activity after acknowledgement. A change request returns S5 to
   revision without completing it. The next successful refresh reflects that transition. Print one line
-  naming the next action. Preserve approval and revision checks. No new post-A1 work or plan-state format.
+  naming the next action. Preserve approval and revision checks. Preserve the plan-state format.
 
 ## Boundaries
 

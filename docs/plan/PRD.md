@@ -94,6 +94,10 @@ is kept once beside the plans (ADR-0014), which is where Switchboard reads the s
 Steps S1 to S10 run once per project, in this order, and none can be skipped. A step can be marked
 "not applicable" only with a recorded reason. S11 and S12 repeat until the last gate is met.
 
+**S6 storage clarification (Simon, 2026-12-22).** The planner keeps a private Markdown review copy.
+For existing repositories it matches the PRD on a dedicated documentation branch. New projects have
+no repository yet, so the review copy is the S6 deliverable and is retained for later transfer.
+
 ### 5.2 Base questions
 
 Asked in S3 for every project, in this order. The tech stack group (Q-09 to Q-12) feeds the stack

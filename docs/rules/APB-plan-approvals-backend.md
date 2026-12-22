@@ -8,7 +8,7 @@ the UI part (APU). Contract: `docs/contracts/stack-review.md`, `docs/contracts/p
 
 - APB1 `GET /api/plans/{id}/outputs/{output}` answers `{ output: { id, title, kind, parts }, review }` for an output
   of kind `stackReview` listed in the plan's `outputs`. An unknown plan or output, an id not matching its pattern, or
-  an output of another kind answers 404 with a sentence, and nothing else.
+  an unsupported output (see PRD2 for S6) answers 404 with a sentence, and nothing else.
 - APB2 The file is found only by the output's own `file` name from the checked `plan.json`, never by anything in the
   request, inside the plan folder Switchboard lists. It is opened once by the system's own `open`, never following a
   link and never waiting (`O_NOFOLLOW | O_NONBLOCK`; Simon, 2026-12-17), refused if it is not a plain file, and read

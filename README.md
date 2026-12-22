@@ -30,7 +30,12 @@ Codex sessions, and the points where they wait for you. It runs on your own Mac 
   terminal" resumes it in a terminal of Switchboard's own.
 - **Follow a plan** from its starting timer through questions and technology review. Active plans appear newest
   first. “Your turn” marks a question or decision. After sending, check the card or the decision receipt.
-  Approving A1 completes the technology review. PRD drafting is not available yet.
+  Approving A1 lets the planner draft your product requirements document. Update the planning skills
+  to include `plan-prd`. For a plan paused after A1, ask its planner to continue S6 with the updated
+  plan skill. Choose **Review A2**, comment on the whole PRD or a requirement, and use **Request changes**
+  to get another draft. **Approve A2** finishes S6. New projects keep their PRD with the plan. Existing
+  repositories also have a copy at `docs/PRD.md` on a dedicated documentation branch. Deleting the plan
+  permanently removes its review copies.
 - **Connect a plan to its planner:** on the Plan tab, choose "Connect its planner", select the running Claude Code
   or Codex terminal, then confirm. Saved answers are announced to that terminal; Archive and Delete use the same
   selection. Plans created before private planner records were introduced need connecting once. When no planner is

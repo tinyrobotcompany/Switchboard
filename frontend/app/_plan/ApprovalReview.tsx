@@ -1,11 +1,12 @@
 'use client'
 
+import { Markdown } from '../_overview/Markdown'
 import { planDate } from './planDate'
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { Delivery, complete, decisionTitle, pending, type Receipt } from './Activity'
+import { Delivery, complete, prdComplete, decisionTitle, pending, type Receipt } from './Activity'
 import { instruction } from './progress'
 import { createPortal } from 'react-dom'
-import { readStackReview, sendDecision, type PlanEntry, type PlanReplyItem, type StackReview } from './api'
+import { readStackReview, sendDecision, type PlanEntry, type PlanReplyItem, type Prd, type StackReview } from './api'
 
 // Simon reads a plan's stack review here and approves it or requests changes, never in the planner's terminal
 // (Simon, 2026-12-17; rules APU1–APU19 in docs/rules/APU-plan-approvals-ui.md).
@@ -16,8 +17,8 @@ const primary = 'rounded-lg bg-accent px-4 py-2 text-[14px] font-semibold text-b
 const CommentMaxLength = 4000
 
 // `revision`: the server read the review at it (APB20); `readFor`: the list's revision the read was asked for.
-type Loaded = { kind: 'loading' } | { kind: 'refused'; error: string } | { kind: 'shown'; title: string; review: StackReview; revision: number; readFor: number; questions: PlanEntry['plan']['questions'] }
-type Ending = 'gone' | 'unreadable' | 'movedOn' | 'sentElsewhere'
+type Loaded = { kind: 'loading' } | { kind: 'refused'; error: string } | { kind: 'shown'; title: string; review: StackReview | Prd; revision: number; readFor: number; questions: PlanEntry['plan']['questions'] }
+type Ending = 'revised' | 'gone' | 'unreadable' | 'movedOn' | 'sentElsewhere'
 type Decision = 'approve' | 'request'
 
 /**
@@ -39,12 +40,17 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
     revision: entry?.plan.revision ?? 0,
   }))
   const { planId } = opened
+  const prd = approval === 'A2'
+  const subject = prd ? 'PRD' : 'stack review'
   const [{readAt, questions}, setRead] = useState(() => ({readAt: opened.revision, questions: entry?.plan.questions ?? []}))
   const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' })
   // A re-read the server refused: the last review stays, with why and "Read again" (APU19).
   const [readError, setReadError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [updated, setUpdated] = useState(false)
+  const [note, setNote] = useState('')
+  const [part, setPart] = useState('')
+  const [saved, setSaved] = useState('')
   const [requesting, setRequesting] = useState(false)
   const [comment, setComment] = useState('')
   const [confirming, setConfirming] = useState<Decision | null>(null)
@@ -61,7 +67,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
   // Read when it opens, and again when the planner writes a new revision while it still waits (APU2, APU19).
   useEffect(() => {
     let live = true
-    readStackReview(planId, outputId).then((read) => {
+    readStackReview(planId, outputId, prd).then((read) => {
       if (!live) return
       if ('error' in read) {
         // Nothing shown yet: the refusal is all there is. Shown before: it stays, and the refusal goes beside it.
@@ -74,7 +80,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
       setLoaded({ kind: 'shown', title: read.output.title, review: read.review, revision: read.revision, readFor: readAt, questions })
     })
     return () => { live = false }
-  }, [planId, outputId, readAt, questions, attempt])
+  }, [planId, outputId, prd, readAt, questions, attempt])
 
   // Focus goes to the heading once, when the review is first shown (APU11).
   useEffect(() => {
@@ -86,7 +92,11 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
 
   // Simon's own send, from its start: nothing read meanwhile ends the view or calls it "from elsewhere" (APU9).
   const own = sending || result !== null
-  const ending = own ? null : endingOf(entry, approval)
+  const wait = entry?.plan.waitingFor
+  const anotherDraft = prd && wait?.kind === 'approval' && wait.approval === approval
+    && ((wait.approvalRevision ?? entry!.plan.revision) > opened.revision
+      || wait.step !== 'S6' || wait.outputs.length !== 1 || wait.outputs[0] !== outputId)
+  const ending = own ? null : anotherDraft ? 'revised' : endingOf(entry, approval)
   // A new revision while it still waits for this approval: read the review again and say so (APU19). A read that
   // changes nothing changes nothing here (APU12).
   const revision = entry?.plan.revision ?? readAt
@@ -110,6 +120,22 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
   // an older one (APU19).
   const rereading = loaded.kind === 'shown' && loaded.readFor !== readAt
   const busy = sending || rereading
+
+  const sendComment = async () => {
+    if (inFlight.current || loaded.kind !== 'shown' || busy || !note.trim() || note.length > CommentMaxLength) return
+    inFlight.current = true
+    setSending(true)
+    setSaved('')
+    setError(null)
+    const result = await sendDecision(planId, loaded.revision, {
+      kind: 'comment', target: approval, text: note, part: part ? { output: outputId, id: part } : null,
+    })
+    setSending(false)
+    inFlight.current = false
+    if ('error' in result) return setError(result.error)
+    setNote('')
+    setSaved('Comment saved. ' + ('message' in result ? result.message : 'The PRD is still open for review.'))
+  }
 
   const ask = (decision: Decision) => {
     returnTo.current = decision === 'approve' ? approveButton : sendButton
@@ -142,30 +168,31 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
   useEffect(() => { if (result) panel.current?.focus() }, [result])
 
   const length = comment.length
+  const unsentNote = prd && note.trim() !== ''
   const commentProblem = comment.trim() === '' || length > CommentMaxLength
 
   return (
     <>
-      <section aria-label={`Stack review for ${approval}`} className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-6">
+      <section aria-label={`${prd ? "PRD" : "Stack review"} for ${approval}`} className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-6">
         {result && loaded.kind === 'shown' ? (
           <>
             <div ref={panel} tabIndex={-1} role="status" aria-label="Decision sent"
               className="flex flex-col items-start gap-3 rounded-xl border border-working/50 bg-working/5 p-5 focus-visible:outline-accent">
-              <h2 className="m-0 text-xl font-bold">{decisionTitle(result.kind)}</h2>
+              <h2 className="m-0 text-xl font-bold">{decisionTitle(result.kind, approval)}</h2>
               {result.kind === 'requestChanges' && <blockquote className="m-0 max-w-full whitespace-pre-wrap break-words border-l-2 border-line pl-3">{comment}</blockquote>}
               {!entry ? <p>This plan is no longer there.</p> : entry.unreadable ? <p>This plan cannot be read right now.</p>
                 : pending(entry, result) && entry.plan.waitingFor?.approval === approval
                   ? <Delivery receipt={result} ended={ended} />
-                  : result.kind === 'approve' ? <p>{complete}</p> : <p>{entry.plan.waitingFor?.approval === approval
-                    ? 'The revised review is ready. Return to plans to review it.' : 'The planner is revising the stack review.'}</p>}
+                  : result.kind === 'approve' ? <p>{prd ? prdComplete : complete}</p> : <p>{entry.plan.waitingFor?.approval === approval
+                    ? 'The revised review is ready. Return to plans to review it.' : `The planner is revising the ${subject}.`}</p>}
             </div>
             <div className="flex flex-wrap gap-3">
               <button type="button" className={primary} onClick={onClose}>Back to plans</button>
               <button type="button" className={secondary} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-                {expanded ? 'Hide' : 'Show'} the stack review you {result.kind === 'approve' ? 'approved' : 'asked to change'}
+                {expanded ? 'Hide' : 'Show'} the {subject} you {result.kind === 'approve' ? 'approved' : 'asked to change'}
               </button>
             </div>
-            {expanded && <ReviewTable review={loaded.review} questions={loaded.questions} />}
+            {expanded && <ReviewContent loaded={loaded} />}
           </>
         ) : <>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -173,7 +200,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
           <button type="button" className={secondary} onClick={onClose}>Back to plans</button>
         </div>
 
-        {loaded.kind === 'loading' && <p className="m-0 text-muted">Loading the stack review…</p>}
+        {loaded.kind === 'loading' && <p className="m-0 text-muted">Loading the {subject}…</p>}
         {loaded.kind === 'refused' && <p role="alert" className="m-0 text-attn">{loaded.error}</p>}
 
         {loaded.kind === 'shown' && (
@@ -184,15 +211,32 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
                 <span className="font-semibold">Approval {approval}</span>
                 {opened.what && <> · <span>{instruction(opened.what)}</span></>}
               </p>
-              <p className="m-0 text-[13px] text-muted">{madeAgainst(loaded.review)}</p>
+              {!('markdown' in loaded.review) && <p className="m-0 text-[13px] text-muted">{madeAgainst(loaded.review)}</p>}
             </div>
 
-            <Outcome ending={ending} approval={approval} updated={updated && !own && !rereading} comment={comment} />
+            <Outcome ending={ending} approval={approval} updated={updated && !own && !rereading} comment={[note, comment].filter(Boolean).join('\n')} />
 
+            {prd && <ReviewContent loaded={loaded} />}
             {ending === null && result === null && (
               <div className="flex flex-col gap-3">
+                {'markdown' in loaded.review && <fieldset disabled={busy} className="flex flex-col gap-2 rounded-lg border border-line p-4 text-sm">
+                  <legend className="px-1 font-semibold">Leave a comment</legend>
+                  <label htmlFor="prd-part">Comment on</label>
+                  <select id="prd-part" value={part} onChange={event => setPart(event.target.value)} className="max-w-full rounded-lg border border-line bg-bg p-2">
+                    <option value="">Whole PRD</option>
+                    {loaded.review.parts.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+                  </select>
+                  <label htmlFor="prd-note">Comment</label>
+                  <textarea id="prd-note" rows={3} maxLength={CommentMaxLength} value={note}
+                    onChange={event => { setNote(event.target.value); setSaved('') }} className="rounded-lg border border-line bg-bg p-2" />
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button className={secondary} disabled={!note.trim() || (!!part && !loaded.review.parts.some(item => item.id === part))} onClick={sendComment}>Send comment</button>
+                    <span className="text-muted">{unsentNote ? 'Send or clear your comment before deciding.' : 'To get a revised draft, request changes below.'}</span>
+                  </div>
+                  {saved && <p role="status">{saved}</p>}
+                </fieldset>}
                 <div className="flex flex-wrap gap-2">
-                  <button ref={approveButton} type="button" className={primary} disabled={busy} onClick={() => ask('approve')}>Approve {approval}</button>
+                  <button ref={approveButton} type="button" className={primary} disabled={busy || unsentNote || (prd && !!comment.trim())} onClick={() => ask('approve')}>Approve {approval}</button>
                   <button type="button" className={secondary} disabled={busy} onClick={() => { setRequesting(true); setError(null) }}>Request changes</button>
                 </div>
                 {requesting && (
@@ -206,7 +250,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
                       <span className={`text-xs ${length > CommentMaxLength ? 'text-attn' : 'text-muted'}`}>
                         {`${length.toLocaleString('en-US')} / ${CommentMaxLength.toLocaleString('en-US')}`}
                       </span>
-                      <button ref={sendButton} type="button" className={primary} disabled={busy || commentProblem} onClick={() => ask('request')}>Send</button>
+                      <button ref={sendButton} type="button" className={primary} disabled={busy || unsentNote || commentProblem} onClick={() => ask('request')}>Send</button>
                     </div>
                   </div>
                 )}
@@ -220,7 +264,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
               </div>
             )}
 
-            <ReviewTable review={loaded.review} questions={loaded.questions} />
+            {!prd && <ReviewContent loaded={loaded} />}
           </>
         )}
         </>}
@@ -228,8 +272,8 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
 
       {confirming !== null && ending === null && (
         <Confirm
-          title={confirming === 'approve' ? 'Approve the stack review?' : 'Request changes to the stack review?'}
-          text={confirming === 'approve' ? 'This completes the technology review. Writing the PRD is not available yet.' : 'The planner reads your comment and revises the review.'}
+          title={confirming === 'approve' ? `Approve the ${subject}?` : `Request changes to the ${subject}?`}
+          text={confirming === 'approve' ? (prd ? 'This completes S6. No further work starts.' : 'This confirms the technology choices for the PRD.') : 'The planner reads your comment and revises the review.'}
           confirm={confirming === 'approve' ? 'Approve' : 'Send request'}
           sending={sending}
           onCancel={() => setConfirming(null)}
@@ -249,11 +293,20 @@ function endingOf(entry: PlanEntry | null, approval: string): Ending | null {
   return (entry.sent ?? []).includes(approval) ? 'sentElsewhere' : null
 }
 
+function ReviewContent({ loaded }: { loaded: Extract<Loaded, {kind: 'shown'}> }) {
+  return 'markdown' in loaded.review
+    ? <article aria-label="PRD draft" className="min-w-0 overflow-x-auto rounded-lg border border-line bg-bg p-5 [overflow-wrap:anywhere]">
+        <Markdown document text={loaded.review.markdown} />
+      </article>
+    : <ReviewTable review={loaded.review} questions={loaded.questions} />
+}
+
 function madeAgainst({ standard }: StackReview): string {
   return `Made against ${standard.file}, section "${standard.section}", read ${planDate(standard.readAt)}`
 }
 
 const EndingText: Record<Ending, (approval: string) => string> = {
+  revised: () => 'The PRD has changed. Return to plans to review the current draft.',
   gone: () => 'This plan is no longer there.',
   unreadable: () => 'This plan cannot be read right now.',
   movedOn: (approval) => `This plan no longer waits for ${approval}.`,

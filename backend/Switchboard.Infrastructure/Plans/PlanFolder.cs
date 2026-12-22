@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Switchboard.Domain.Plans;
 using Switchboard.Domain.Sessions;
@@ -226,7 +228,10 @@ public sealed class PlanFolder(string stateDirectory)
             return new OutputRead.NotThere();
         }
 
-        if (output.GetProperty("kind").GetString() != "stackReview")
+        var prd = outputId == "prd" && output.GetProperty("step").GetString() == "S6"
+            && output.GetProperty("kind").GetString() == "document"
+            && output.GetProperty("file").GetString()!.EndsWith(".md", StringComparison.Ordinal);
+        if (!prd && output.GetProperty("kind").GetString() != "stackReview")
         {
             return new OutputRead.OtherKind();
         }
@@ -263,6 +268,11 @@ public sealed class PlanFolder(string stateDirectory)
         var bytes = opened.Bytes!;
         try
         {
+            if (prd)
+            {
+                return ReadPrd(good.Plan, output, bytes, revision);
+            }
+
             using var document = JsonDocument.Parse(bytes, Strict);
             ValidateStrings(document.RootElement);
             var review = document.RootElement;
@@ -287,6 +297,27 @@ public sealed class PlanFolder(string stateDirectory)
             // Whatever a hostile file makes the checks throw, the review is refused, as plan reads are (Read).
             return new OutputRead.Unreadable("could not be checked");
         }
+    }
+
+    // PRD2. Compare the original bytes with the latest recording before decoding and masking.
+    private static OutputRead ReadPrd(JsonElement plan, JsonElement output, byte[] bytes, long revision)
+    {
+        var recorded = plan.GetProperty("history").EnumerateArray()
+            .Where(item => item.GetProperty("kind").GetString() == "outputRecorded" && item.GetProperty("target").GetString() == "S6")
+            .Select(item => item.GetProperty("text").GetString())
+            .LastOrDefault(text => text?.StartsWith("prd sha256 ", StringComparison.Ordinal) == true);
+        if (recorded != "prd sha256 " + Convert.ToHexStringLower(SHA256.HashData(bytes)))
+        {
+            return new OutputRead.Refused("The PRD does not match the recorded draft. Ask the planner to restore it.");
+        }
+
+        var markdown = new UTF8Encoding(false, true).GetString(bytes);
+        if (string.IsNullOrWhiteSpace(markdown) || markdown.Contains('\0'))
+        {
+            return new OutputRead.Refused("The PRD must be a readable Markdown document.");
+        }
+
+        return new OutputRead.Good(output.Clone(), JsonSerializer.SerializeToElement(SecretMask.Hide(markdown)), revision);
     }
 
     private PlanRead Checked(string id, string folder, JsonElement plan)

@@ -5,7 +5,7 @@ import { refusalText } from '../_overview/refusal'
 import { useEffect, useRef, useState } from 'react'
 import { readTerminals, type OwnedTerminal } from '../_overview/terminals'
 import { changePlan, connectPlanner, type ArchivedPlan, type PlanEntry, type ReadFailure, type StartingPlan } from './api'
-import { withReceipts, pending, Activity, Delivery, complete, decisionTitle, type Receipt } from './Activity'
+import { withReceipts, pending, Activity, Delivery, complete, prdComplete, decisionTitle, type Receipt } from './Activity'
 import { AnswerForm } from './AnswerForm'
 import { ApprovalReview } from './ApprovalReview'
 import { clearDraft } from './answers'
@@ -410,10 +410,10 @@ function PlanCard({ plan, planner, receipt }: { plan: PlanSummary; planner: Plan
       </div>
       <div className="min-w-0">
         <StepBar steps={plan.steps} waiting={waiting} />
-        <p className="m-0 mt-2 text-[13px] text-muted">{plan.current ? stepTitle(plan.current) : 'All steps done'}</p>
+        <p className="m-0 mt-2 text-[13px] text-muted">{plan.current ? stepTitle(plan.current) : plan.state.kind === 'paused' ? 'S6 · PRD' : 'All steps done'}</p>
         {plan.state.kind !== 'paused' && plan.nextApproval && <p className="m-0 mt-1 text-xs text-muted">Next approval {plan.nextApproval.id}: {plan.nextApproval.what}</p>}
         {receipt && <div className="mt-3">
-          {(receipt.kind === 'approve' || receipt.kind === 'requestChanges') && <strong>{decisionTitle(receipt.kind)}</strong>}
+          {(receipt.kind === 'approve' || receipt.kind === 'requestChanges') && <strong>{decisionTitle(receipt.kind, receipt.targets[0])}</strong>}
           <Delivery receipt={receipt} remaining={plan.offered} ended={!!plan.planner && !recordedRuns} />
         </div>}
       </div>
@@ -456,7 +456,7 @@ function PlanBadge({ plan, planner, receipt }: { plan: PlanSummary; planner: Pla
       {terminal ? 'Its planner has ended.' : 'The planner is unknown.'} Connect its planner to continue.
     </span>
   }
-  if (state.kind === 'paused') return <p role="status" className="m-0 text-sm">{complete}</p>
+  if (state.kind === 'paused') return <p role="status" className="m-0 text-sm">{state.approvedPrd ? prdComplete : complete}</p>
   if (state.kind === 'waiting' && !plan.offered && plan.sent) {
     return <div className="flex flex-col items-start gap-1 md:items-end md:text-right">
       {!receipt && <span role="status">{plan.sent.text}</span>}
@@ -470,6 +470,7 @@ function PlanBadge({ plan, planner, receipt }: { plan: PlanSummary; planner: Pla
         {plan.sent && !receipt && <span className="text-xs text-muted">{plan.sent.text}</span>}
         {state.detail && <span className="text-xs text-muted">{state.detail}</span>}
         <span role="status" className="text-sm font-semibold text-text">{state.where}</span>
+        {state.review?.approval === 'A2' && plan.offered && <PlannerLink terminal={terminal} startedAt={plan.startedAt} planner={planner} />}
         {state.here
           ? plan.offered ? (
             <button type="button" data-main-action className="whitespace-nowrap rounded-lg bg-accent px-3 py-1.5 text-[13px] font-semibold text-bg"
