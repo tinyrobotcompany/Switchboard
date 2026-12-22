@@ -67,7 +67,7 @@ async function openReview() {
   return view
 }
 
-const rowOf = (view: HTMLElement, label: string) => within(view).getByRole('rowheader', { name: label }).closest('tr') as HTMLElement
+const rowOf = (view: HTMLElement, label: string) => within(view).getByRole('rowheader', { name: label }).closest('tbody') as HTMLElement
 const dialog = (name: string) => screen.getByRole('dialog', { name })
 const button = (scope: HTMLElement, name: string) => within(scope).getByRole('button', { name }) as HTMLButtonElement
 
@@ -191,10 +191,10 @@ describe('the review (APU3–APU6)', () => {
     const made = within(view).getByText(/Made against/)
     expect(made.textContent).toContain('~/.codex/AGENTS.md')
     expect(made.textContent).toContain('11. Preferred technology stack')
-    expect(made.textContent).toContain('read 2026-12-14')
+    expect(made.textContent).toMatch(/read Dec 1[45], 2026, \d{2}:\d{2}/)
   })
 
-  test('one row per layer, in the review\'s order, with its proposal, choice, ADR, reason, questions, alternatives and facts (APU4)', async () => {
+  test('one comparison per layer, in the review\'s order, with its proposal, choice, ADR, reason, questions, alternatives and facts (APU4)', async () => {
     serve(() => [entry(a1())])
     const view = await openReview()
     const table = within(view).getByRole('table', { name: 'Stack review' })
@@ -203,10 +203,17 @@ describe('the review (APU3–APU6)', () => {
     expect(labels).toEqual(stackReview.layers.map((layer) => layer.label))
 
     const keep = rowOf(view, 'Language and runtime')
-    expect(within(keep).getByText('Keep')).toBeDefined()
+    expect(within(table).getAllByRole('columnheader').map(h => h.textContent)).toEqual([
+      'Technology layer', 'Standard technology', 'Recommended technology', 'Recommendation',
+    ])
+    expect(within(keep).getByText('Use standard')).toBeDefined()
+    const details = keep.querySelector('details')!
+    expect(details.open).toBe(false)
+    fireEvent.click(within(keep).getByText('Why this recommendation?'))
+    expect(details.open).toBe(true)
     expect(within(keep).getByText('An iPhone app with a small backend (Q-07, Q-13)')).toBeDefined()
     // PSR1 PSR2 Both older and improved planner output use the recorded questions.
-    expect(keep.textContent).toContain('Keeps the standard: ' + stackReview.layers[0].standard)
+    expect(within(keep).getAllByText(stackReview.layers[0].standard)).toHaveLength(2)
     for (const index of [6,12]) expect(keep.textContent).toContain(waitingForA1.questions[index].text)
     expect(keep.textContent!.indexOf(waitingForA1.questions[6].text)).toBeLessThan(keep.textContent!.indexOf(waitingForA1.questions[12].text))
     expect(keep.textContent).not.toContain('Based on Q-07')
@@ -215,22 +222,22 @@ describe('the review (APU3–APU6)', () => {
     expect(within(keep).getByText('Against: Outside the standard; a second toolchain to maintain')).toBeDefined()
     expect(within(keep).getByText('.NET 10 is supported until November 2028')).toBeDefined()
     expect(within(keep).getByText('https://learn.microsoft.com/dotnet/core/releases-and-support')).toBeDefined()
-    expect(within(keep).getByText('checked 2026-12-14')).toBeDefined()
+    expect(within(keep).getByText('checked Dec 14, 2026')).toBeDefined()
 
     const change = rowOf(view, 'Frontend or mobile')
-    expect(within(change).getByText('Change')).toBeDefined()
+    expect(within(change).getByText('Use alternative')).toBeDefined()
     expect(within(change).getByText('SwiftUI only')).toBeDefined()
-    expect(change.textContent).toMatch(/From\s*:?\s*SwiftUI; Next.js for web.*To\s*:?\s*SwiftUI only/)
+    expect([...change.querySelectorAll('td')].slice(0, 2).map(c => c.textContent)).toEqual(['SwiftUI; Next.js for web', 'SwiftUI only'])
     expect(within(change).getByText('ADR: Plant care ships no web front end')).toBeDefined()
-    expect(within(rowOf(view, 'AI and agent frameworks')).getByText('Not applicable')).toBeDefined()
+    expect(within(rowOf(view, 'AI and agent frameworks')).getByText('Not required')).toBeDefined()
     const unused = rowOf(view, 'AI and agent frameworks')
     expect(unused.textContent).toContain(stackReview.layers[8].reason)
-    expect(unused.textContent).not.toMatch(/From:|To:|Keeps the standard/)
+    expect(unused.querySelectorAll('td')[1].textContent).toBe('—')
 
     // Each fact sits in its own layer's row, and nowhere else.
     const shown = stackReview.facts.filter((fact) => within(rowOf(view, labelOf(fact.layer))).queryByText(fact.fact) !== null)
     expect(shown).toHaveLength(stackReview.facts.length)
-    expect(within(view).getAllByText(/^checked \d{4}-\d{2}-\d{2}$/)).toHaveLength(stackReview.facts.length)
+    expect(within(view).getAllByText(/^checked [A-Z][a-z]{2} \d{1,2}, \d{4}$/)).toHaveLength(stackReview.facts.length)
   })
 
   test('PSR1 PSR2 PSR3 legacy labels, missing references and the exact submitted review', async () => {
@@ -245,7 +252,7 @@ describe('the review (APU3–APU6)', () => {
     serve(() => [entry(current)], {review: () => answer(200, reviewOf(current === plan ? review : stackReview))})
     const view = await openReview()
     const check = () => {
-      const legend = within(view).getByText(/Keep.*Change.*Not applicable.*A1.*stack/i)
+      const legend = within(view).getByText(/standard technology stack.*Approving A1.*technology choices/i)
       expect(legend.compareDocumentPosition(within(view).getByRole('table')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       const row = rowOf(view, 'Frontend or mobile')
       expect(within(row).getByText('ADR: Use a native app')).toBeDefined()

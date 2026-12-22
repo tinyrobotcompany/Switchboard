@@ -1,5 +1,6 @@
 'use client'
 
+import { planDate } from './planDate'
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Delivery, complete, decisionTitle, pending, type Receipt } from './Activity'
 import { instruction } from './progress'
@@ -249,7 +250,7 @@ function endingOf(entry: PlanEntry | null, approval: string): Ending | null {
 }
 
 function madeAgainst({ standard }: StackReview): string {
-  return `Made against ${standard.file}, section "${standard.section}", read ${standard.readAt.slice(0, 10)}`
+  return `Made against ${standard.file}, section "${standard.section}", read ${planDate(standard.readAt)}`
 }
 
 const EndingText: Record<Ending, (approval: string) => string> = {
@@ -279,79 +280,91 @@ function Outcome({ ending, approval, updated, comment }: {
   return updated ? <p role="status" className="m-0 text-[14px] text-attn">The planner updated the plan. This is the review as it is now.</p> : null
 }
 
-const ProposalText = { keep: 'Keep', change: 'Change', notApplicable: 'Not applicable' } as const
+const ProposalText = { keep: 'Use standard', change: 'Use alternative', notApplicable: 'Not required' } as const
 
-/** One row per layer, in the review's order, each with its own facts (APU4); every string as text (APU5). */
+/** One row group per layer, in the review's order, each with its own facts (APU4); every string as text (APU5). */
 function ReviewTable({ review, questions }: { review: StackReview; questions: PlanEntry['plan']['questions'] }) {
   const prompts = new Map(questions.filter(q => typeof q.text === 'string').map(q => [q.id, q.text]))
   const labels = new Map(review.layers.map((layer) => [layer.id, layer.label]))
   return (
     <>
-      <p className="m-0 text-sm text-muted">Keep follows the standard. Change proposes an alternative. Not applicable means the project skips that layer. Approving A1 accepts this stack and completes the technology review.</p>
+      <p className="m-0 text-sm text-muted">The planner compared your organisation’s standard technology stack with what this project needs. Approving A1 confirms the recommended technology choices for this project and completes the technology review.</p>
       {/* Wide content scrolls here, never the page (APU6). */}
       <div className="overflow-x-auto rounded-lg border border-line">
-        <table aria-label="Stack review" className="w-full min-w-[960px] border-collapse text-left text-[13px]">
+        <table aria-label="Stack review" className="w-full min-w-[720px] table-fixed [overflow-wrap:anywhere] border-collapse text-left text-[13px]">
           <thead className="bg-raised text-muted">
             <tr>
-              {['Layer', 'Proposal', 'Reason', 'Alternatives', 'Facts checked'].map((name) => (
+              {['Technology layer', 'Standard technology', 'Recommended technology', 'Recommendation'].map((name) => (
                 <th key={name} scope="col" className="px-3 py-2 font-semibold">{name}</th>
               ))}
             </tr>
           </thead>
-          <tbody>
-            {review.layers.map((layer) => (
-              <tr key={layer.id} className="border-t border-line align-top">
-                <th scope="row" className="px-3 py-3 text-[14px] font-semibold">{layer.label}</th>
-                <td className="px-3 py-3">
-                  <Lines>
-                    <p className={`m-0 font-semibold ${layer.proposal === 'change' ? 'text-attn' : ''}`}>{ProposalText[layer.proposal]}</p>
-                    {layer.proposal === 'change' ? <>
-                      <p className="m-0 text-muted"><strong>From</strong> {layer.standard}</p>
-                      <p className="m-0"><strong>To</strong> <span>{layer.choice}</span></p>
-                      {layer.adr && <p className="m-0 text-muted">{`ADR: ${layer.adr.trim().replace(/^(?:ADR\s*:\s*)+/i, '')}`}</p>}
-                    </> : <p className="m-0 text-muted">{layer.proposal === 'keep' ? 'Keeps the standard: ' : 'Standard: '}{layer.standard}</p>}
-                  </Lines>
+          {review.layers.map((layer) => (
+            <tbody key={layer.id} className="border-t border-line">
+              <tr className="align-top">
+                <th scope="rowgroup" className="px-3 pt-3 text-[14px] font-semibold">{layer.label}</th>
+                <td className="px-3 pt-3 text-muted">{layer.standard}</td>
+                <td className="px-3 pt-3">
+                  {layer.proposal === 'keep' ? layer.standard : layer.proposal === 'change' ? layer.choice : '—'}
                 </td>
-                <td className="px-3 py-3">
-                  <Lines>
-                    <p className="m-0">{layer.reason}</p>
-                    {layer.basedOn.length > 0 && <div className="text-muted">
-                      Based on
-                      <ul className="m-0 pl-4">{layer.basedOn.map((id, index) =>
-                        <li key={index}>{prompts.get(id) || `Question unavailable (${id})`}</li>)}</ul>
-                    </div>}
-                  </Lines>
-                </td>
-                <td className="px-3 py-3">
-                  <ul className="m-0 flex list-none flex-col gap-2 p-0">
-                    {layer.alternatives.map((alternative, index) => (
-                      <li key={index}>
-                        <Lines>
-                          <p className="m-0 font-semibold">{alternative.name}</p>
-                          <p className="m-0">{`For: ${alternative.for}`}</p>
-                          <p className="m-0">{`Against: ${alternative.against}`}</p>
-                        </Lines>
-                      </li>
-                    ))}
-                  </ul>
-                </td>
-                <td className="px-3 py-3">
-                  <ul className="m-0 flex list-none flex-col gap-2 p-0">
-                    {review.facts.filter((fact) => fact.layer === layer.id).map((fact, index) => (
-                      <li key={index}>
-                        <Lines>
-                          <p className="m-0">{fact.fact}</p>
-                          {/* A source is text, never a link (APU5). */}
-                          <p className="m-0 break-all text-muted">{fact.source}</p>
-                          <p className="m-0 text-muted">{`checked ${fact.checkedAt}`}</p>
-                        </Lines>
-                      </li>
-                    ))}
-                  </ul>
+                <td className="px-3 pt-3">
+                  <p className={layer.proposal === 'change' ? 'font-semibold text-attn' : 'font-semibold'}>{ProposalText[layer.proposal]}</p>
+                  {layer.adr && <p className="m-0 text-muted">{`ADR: ${layer.adr.trim().replace(/^(?:ADR\s*:\s*)+/i, '')}`}</p>}
                 </td>
               </tr>
-            ))}
-          </tbody>
+              <tr>
+                <td colSpan={4} className="px-3 pb-2">
+                  <details>
+                    <summary className="cursor-pointer py-2 text-accent">
+                      Why this recommendation?<span className="sr-only"> {layer.label}</span>
+                    </summary>
+                    <div className="grid gap-4 bg-raised p-3 md:grid-cols-3">
+                      <div>
+                        <h4 className="font-semibold">Reason</h4>
+                        <Lines>
+                          <p className="m-0">{layer.reason}</p>
+                          {layer.basedOn.length > 0 && <div className="text-muted">
+                            Based on
+                            <ul className="m-0 pl-4">{layer.basedOn.map((id, index) =>
+                              <li key={index}>{prompts.get(id) || `Question unavailable (${id})`}</li>)}</ul>
+                          </div>}
+                        </Lines>
+                      </div>
+                      <div>
+                        <h4 className="font-semibold">Alternatives</h4>
+                        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                          {layer.alternatives.map((alternative, index) => (
+                            <li key={index}>
+                              <Lines>
+                                <p className="m-0 font-semibold">{alternative.name}</p>
+                                <p className="m-0">{`For: ${alternative.for}`}</p>
+                                <p className="m-0">{`Against: ${alternative.against}`}</p>
+                              </Lines>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div>
+                        <h4 className="font-semibold">Facts checked</h4>
+                        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                          {review.facts.filter((fact) => fact.layer === layer.id).map((fact, index) => (
+                            <li key={index}>
+                              <Lines>
+                                <p className="m-0">{fact.fact}</p>
+                                {/* A source is text, never a link (APU5). */}
+                                <p className="m-0 break-all text-muted">{fact.source}</p>
+                                <p className="m-0 text-muted">{`checked ${planDate(fact.checkedAt)}`}</p>
+                              </Lines>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  </details>
+                </td>
+              </tr>
+            </tbody>
+          ))}
         </table>
       </div>
       {review.standardChanges.length > 0 && (

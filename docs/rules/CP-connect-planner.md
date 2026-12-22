@@ -17,7 +17,7 @@ is in Switchboard's own list of terminals now.
   recorded planner, even when it has ended, or null. The Plan tab treats a missing `plannerTerminal` (an older
   Switchboard) as null; any other value that is not a string makes the list unreadable, like any malformed entry.
 - CP2 Connect its planner opens a panel on the card listing the agents running now in Switchboard's own terminals,
-  each as its agent, folder and start time ("Claude Code in Switchboard, started 07:15"). Nothing is chosen for Simon.
+  each as its agent, folder and start time ("Claude Code in Switchboard, started Dec 17, 2026, 07:15"). Nothing is chosen for Simon.
 - CP3 When the terminal the planner wrote in `plan.json` is among them, it is listed first and marked "The plan names
   this one", but it is still not chosen: Simon picks, then confirms with **Connect**.
 - CP4 The planner record is Switchboard's own file `<state>/planners/<plan id>.json`

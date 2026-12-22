@@ -2,11 +2,13 @@
 
 Simon can explain the standard, proposal, impact and reason for each change before deciding A1.
 
-- PSR1 Explain Keep, Change, Not applicable and the effect of A1 above the table. For each
-  change show From (standard) before To (choice). Keep names the retained standard. Not applicable
-  explains why without inventing a choice. Preserve reasons, alternatives and checked facts.
+- PSR1 Explain the standard and what A1 approves. Compare standard and recommended technology
+  side by side for each layer. Label recommendations Use standard, Use alternative or Not required.
+  Show a dash for unused technology. Expand each layer to see reasons, alternatives and checked facts.
+  Plan dates use English abbreviated months (Dec 22, 2026). Timestamps add local 24-hour time
+  (Dec 22, 2026, 14:35). Calendar dates retain their original day. Stored values stay unchanged.
 - PSR2 Show the ADR label once for old and new titles. Resolve each basedOn reference to its
-  question text inline in order, without hover or extra clicks. Mark unavailable references clearly.
+  question text in order within the expanded details. Mark unavailable references clearly.
   Render paths, markup, dashes and control characters as text. Keep wide content inside the table.
 - PSR3 Use the same presentation for the open review and its collapsed receipt. Preserve the
   submitted review across refreshes, keep revised reviews distinct, and never restore decision

@@ -19,8 +19,8 @@ Server side: `docs/rules/APB-plan-approvals-backend.md` (`GET /api/plans/{id}/ou
 
 - APU3 At the top: the approval and what it is for (from the workflow), and the standard the review was made against:
   its file, section and the date it was read.
-- APU4 One row per layer, in the review's order, each with: its label; the proposal as "Keep", "Change" or "Not
-  applicable"; for a change, the choice and its ADR title; the reason, with the questions it is based on; the
+- APU4 One comparison per layer in review order (PSR1), with its label, standard, recommended technology,
+  recommendation and any ADR title. Expand its details to see the reason, with the questions it is based on; the
   alternatives, each with what speaks for and against it; and the facts checked for that layer, each with its source and
   the date it was checked. Standard changes the review proposes are listed after the rows.
 - APU5 Every string from the review is shown as text, never as markup: a source is shown as its text and is never a link,

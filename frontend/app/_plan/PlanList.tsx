@@ -1,5 +1,6 @@
 'use client'
 
+import { planDate } from './planDate'
 import { refusalText } from '../_overview/refusal'
 import { useEffect, useRef, useState } from 'react'
 import { readTerminals, type OwnedTerminal } from '../_overview/terminals'
@@ -364,11 +365,11 @@ function ConnectPlanner({ plan, planner }: { plan: PlanSummary; planner: Planner
   )
 }
 
-/** "Claude Code in plant-care, started 08:15", in local time (CP2, CP12); the one plan.json names is marked (CP3). */
+/** "Claude Code in plant-care, started Dec 17, 2026, 08:15", in local time (CP2, CP12); the one plan.json names is marked (CP3). */
 function choiceLabel(terminal: OwnedTerminal, named: boolean): string {
   const agent = terminal.agent === 'codex' ? 'Codex' : 'Claude Code'
   const folder = terminal.projectDirectory.split('/').filter(Boolean).pop() ?? terminal.projectDirectory
-  const at = new Date(terminal.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const at = planDate(terminal.startedAt)
   return `${agent} in ${folder}, started ${at}${named ? ' (The plan names this one)' : ''}`
 }
 
@@ -492,7 +493,7 @@ function PlanBadge({ plan, planner, receipt }: { plan: PlanSummary; planner: Pla
       {state.kind === 'working' ? <>
         <span className="text-sm">Nothing to do now. The planner is working.</span>
         {Number.isFinite(Date.parse(plan.updatedAt)) && <span className="text-xs text-muted">
-          Last updated <time dateTime={plan.updatedAt}>{new Date(plan.updatedAt).toLocaleString()}</time>
+          Last updated <time dateTime={plan.updatedAt}>{planDate(plan.updatedAt)}</time>
         </span>}
       </> : <span className="text-xs text-muted">Nothing needed from you now.</span>}
       <PlannerLink terminal={terminal} startedAt={plan.startedAt} planner={planner} /> {/* A finished plan too, once connected (CF3). */}

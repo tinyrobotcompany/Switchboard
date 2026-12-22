@@ -487,6 +487,7 @@ describe('Plan card clarity', () => {
       if (s.id === step) break
       s.status = 'done'
     }
+    working.plan.updatedAt = new Date(2026, 11, 2, 0, 5).toISOString()
     working.plan.steps.find(s => s.id === step)!.status = 'working'
     render(<PlanList plans={[working]} failure={null} onChanged={() => {}} />)
     const row = screen.getByRole('article')
@@ -494,7 +495,7 @@ describe('Plan card clarity', () => {
     expect(row.textContent).toContain(workflow.steps.find(s => s.id === step)!.name)
     expect(row.textContent).not.toMatch(/Next approval|review the tech stack/i)
     expect(row.textContent).toMatch(/Nothing to do now/i)
-    expect(row.textContent).toContain('Last updated')
+    expect(row.textContent).toContain('Last updated Dec 2, 2026, 00:05')
     expect(row.querySelector('time')?.dateTime).toBe(working.plan.updatedAt)
     expect(row.querySelector('.motion-safe\\:animate-spin')).toBeTruthy()
   })
