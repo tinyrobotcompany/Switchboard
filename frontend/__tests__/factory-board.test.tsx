@@ -282,6 +282,23 @@ describe('the Factory tab', () => {
     await waitFor(() => expect(boardReads(fetchMock)).toEqual([{ repo: 'o/n' }]))
   })
 
+  test('showing the tab again keeps what is on screen and reads nothing new', async () => { // FB2
+    const fetchMock = serve({ boards: [answer(200, board()), answer(503, { message: 'GitHub found no repository o/b that you can read.' })] })
+    const { rerender } = render(<FactoryBoard signedIn shown />)
+    await choose('tinyrobotcompany/Switchboard')
+    fireEvent.click(screen.getByRole('button', { name: 'Other repository…' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Repository' }), { target: { value: 'o/b' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Show issues' }))
+    await screen.findByText('GitHub found no repository o/b that you can read.')
+
+    rerender(<FactoryBoard signedIn shown={false} />)
+    rerender(<FactoryBoard signedIn shown />)
+    await act(async () => {})
+
+    expect(boardReads(fetchMock)).toHaveLength(2)
+    expect(screen.getByText('GitHub found no repository o/b that you can read.')).toBeTruthy()
+  })
+
   test('every control is a real button or field, reachable by Tab', async () => { // FB9
     serve()
     showBoard()

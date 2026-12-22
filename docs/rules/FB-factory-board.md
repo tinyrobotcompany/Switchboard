@@ -18,7 +18,8 @@ GitHub. Refresh shows a change made on GitHub. "Other repository…" shows any o
   `repository.path`; archived plans not included) and of each agent session (its repository, else its working folder).
   Each is shown as `owner/name` with what uses it: "1 agent" or "2 agents", then "plan a" or "plans a, b", joined by " · ". Repositories with an agent
   running come first, then the rest; alphabetical within each. Clicking one shows its issues. The one shown last is
-  remembered in this browser and shown again when the tab opens.
+  remembered in this browser and shown again when the tab first opens; opening the tab again later keeps what is on
+  screen and reads nothing new.
 - FB26 A folder's GitHub repository is read from the `url` of `[remote "origin"]` in its Git config file (the main
   repository's `.git/config` for a worktree), by reading the file, never by running `git`. Recognised forms:
   `https://github.com/o/n`, `git@github.com:o/n` and `ssh://git@github.com/o/n`, each with or without `.git` or a final

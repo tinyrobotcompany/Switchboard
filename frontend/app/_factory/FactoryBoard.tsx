@@ -67,12 +67,14 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
   const [otherOpen, setOtherOpen] = useState(false)
   const [other, setOther] = useState('')
   const reading = useRef(false)
+  const started = useRef(false) // the remembered repository is read once, on the first show
   const field = useRef<HTMLInputElement>(null)
   const messageId = useId()
 
   const show = useCallback(async (repository: string) => {
     if (reading.current) return // FB7: one read at a time
     reading.current = true
+    started.current = true
     setChosen(repository)
     setRead({ kind: 'reading' })
     try {
@@ -96,7 +98,8 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
     }
   }, [])
 
-  // Each time the tab opens: the known repositories, and the one shown last read again (FB2).
+  // Each time the tab opens: the known repositories. The first time only: the one shown last, read again (FB2);
+  // later, what is on screen stays.
   useEffect(() => {
     if (!signedIn || !shown) return
     let current = true
@@ -116,7 +119,10 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
     void (async () => {
       await null // after the effect, so the read's own state changes happen outside it
       const last = remembered()
-      if (current && last) await show(last)
+      if (current && last && !started.current) {
+        started.current = true
+        await show(last)
+      }
     })()
     return () => { current = false }
   }, [signedIn, shown, show])
