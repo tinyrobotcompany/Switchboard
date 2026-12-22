@@ -299,6 +299,57 @@ describe('the Factory tab', () => {
     expect(screen.getByText('GitHub found no repository o/b that you can read.')).toBeTruthy()
   })
 
+  test('a name refused from the field leaves the screen as it was', async () => { // FB27 FB19
+    serve({ boards: [answer(200, board()), answer(400, { message: 'Name the repository as owner/name.' })] })
+    showBoard()
+    await choose('tinyrobotcompany/Switchboard')
+    fireEvent.click(screen.getByRole('button', { name: 'Other repository…' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Repository' }), { target: { value: 'not a repo' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Show issues' }))
+
+    await screen.findByText('Name the repository as owner/name.')
+    expect(screen.getByRole('heading', { name: /^Issues in/ }).textContent).toBe('Issues in tinyrobotcompany/Switchboard')
+    expect(screen.getAllByRole('heading', { level: 3 })[0].textContent).toBe('Ready (2)')
+  })
+
+  test('a name refused from the field before any board was shown leaves the choose prompt', async () => { // FB27 FB8
+    serve({ boards: [answer(400, { message: 'Name the repository as owner/name.' })] })
+    showBoard()
+    fireEvent.click(await screen.findByRole('button', { name: 'Other repository…' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Repository' }), { target: { value: 'not a repo' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Show issues' }))
+
+    await screen.findByText('Name the repository as owner/name.')
+    expect(screen.queryByRole('heading', { name: /^Issues in/ })).toBeNull()
+    expect(screen.getByText('Choose a repository to see its open issues')).toBeTruthy()
+  })
+
+  test('a refused name from a button or the remembered one still says why, with Try again', async () => { // FB8 FB19
+    localStorage.setItem('switchboard.factory.repository', 'bad name')
+    serve({ boards: [answer(400, { message: 'Name the repository as owner/name.' })] })
+    showBoard()
+
+    expect(await screen.findByText('Name the repository as owner/name.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+    expect(screen.queryByRole('textbox', { name: 'Repository' })).toBeNull()
+  })
+
+  test('a repository list that cannot be read says so and can be read again, never "No repository yet"', async () => { // FB29
+    let calls = 0
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/factory/repositories') return calls++ === 0 ? answer(500, {}) : answer(200, { repositories: known })
+      return answer(404, {})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    showBoard()
+
+    expect(await screen.findByText('Switchboard could not read its repositories.')).toBeTruthy()
+    expect(screen.queryByText(/No repository yet/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Read them again' }))
+
+    expect(await screen.findByRole('button', { name: /^tinyrobotcompany\/Switchboard/ })).toBeTruthy()
+  })
+
   test('every control is a real button or field, reachable by Tab', async () => { // FB9
     serve()
     showBoard()

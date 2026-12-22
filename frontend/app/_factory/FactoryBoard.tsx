@@ -27,7 +27,7 @@ interface Board {
 
 interface Known { repository: string; uses: string }
 
-type Read = { kind: 'idle' } | { kind: 'reading' } | { kind: 'board'; board: Board } | { kind: 'failed'; message: string; refused: boolean }
+type Read = { kind: 'idle' } | { kind: 'reading' } | { kind: 'board'; board: Board } | { kind: 'failed'; message: string }
 
 const Remembered = 'switchboard.factory.repository'
 const Unreadable = "GitHub's answer could not be read. Try again."
@@ -61,20 +61,26 @@ function remember(repository: string) {
 
 /** The Factory tab's content. Nothing is read before sign-in or while the tab is hidden (FB2). */
 export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: boolean }) {
-  const [known, setKnown] = useState<Known[] | null>(null)
+  const [known, setKnown] = useState<Known[] | 'failed' | null>(null)
+  const [listAsked, setListAsked] = useState(0)
   const [chosen, setChosen] = useState<string | null>(null)
   const [read, setRead] = useState<Read>({ kind: 'idle' })
   const [otherOpen, setOtherOpen] = useState(false)
   const [other, setOther] = useState('')
   const reading = useRef(false)
   const started = useRef(false) // the remembered repository is read once, on the first show
+  // A name refused from the field leaves the screen as it was (FB29): what was shown before each read.
+  const [fieldError, setFieldError] = useState<string | null>(null)
+  const shownBefore = useRef<{ chosen: string | null; read: Read }>({ chosen: null, read: { kind: 'idle' } })
+  useEffect(() => { if (read.kind !== 'reading') shownBefore.current = { chosen, read } }, [chosen, read])
   const field = useRef<HTMLInputElement>(null)
   const messageId = useId()
 
-  const show = useCallback(async (repository: string) => {
+  const show = useCallback(async (repository: string, fromField = false) => {
     if (reading.current) return // FB7: one read at a time
     reading.current = true
     started.current = true
+    const before = { chosen: shownBefore.current.chosen, read: shownBefore.current.read }
     setChosen(repository)
     setRead({ kind: 'reading' })
     try {
@@ -84,15 +90,21 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
         body: JSON.stringify({ repo: repository }),
       })
       const body = await response.json().catch(() => null)
+      const message = typeof body?.message === 'string' ? body.message : Unreadable
       if (response.ok && body) {
         remember(repository)
+        setFieldError(null)
         setRead({ kind: 'board', board: body as Board })
+      } else if (fromField && response.status === 400) {
+        setChosen(before.chosen)
+        setRead(before.read)
+        setFieldError(message)
       } else {
-        const message = typeof body?.message === 'string' ? body.message : Unreadable
-        setRead({ kind: 'failed', message, refused: response.status === 400 })
+        setFieldError(null)
+        setRead({ kind: 'failed', message })
       }
     } catch {
-      setRead({ kind: 'failed', message: Unreadable, refused: false })
+      setRead({ kind: 'failed', message: Unreadable })
     } finally {
       reading.current = false
     }
@@ -107,13 +119,15 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
       try {
         const response = await fetch('/api/factory/repositories')
         const body = response.ok ? await response.json() : null
-        if (current) {
-          const list: Known[] = Array.isArray(body?.repositories) ? body.repositories : []
-          setKnown(list)
-          if (list.length === 0) setOtherOpen(true) // FB28
+        if (!current) return
+        if (!Array.isArray(body?.repositories)) {
+          setKnown('failed') // FB29: never "No repository yet"
+          return
         }
+        setKnown(body.repositories)
+        if (body.repositories.length === 0) setOtherOpen(true) // FB28
       } catch {
-        if (current) setKnown([])
+        if (current) setKnown('failed')
       }
     })()
     void (async () => {
@@ -125,7 +139,7 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
       }
     })()
     return () => { current = false }
-  }, [signedIn, shown, show])
+  }, [signedIn, shown, show, listAsked])
 
   const busy = read.kind === 'reading'
   const openOther = () => {
@@ -133,24 +147,31 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
     requestAnimationFrame(() => field.current?.focus())
   }
   useEffect(() => { if (otherOpen) field.current?.focus() }, [otherOpen])
-  const showOther = () => { if (other.trim() !== '') void show(other.trim()) }
+  const showOther = () => { if (other.trim() !== '') void show(other.trim(), true) }
   const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
       event.preventDefault()
       showOther()
     }
   }
-  const refused = read.kind === 'failed' && read.refused
+  const refused = fieldError !== null
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6 px-6 py-6">
       <section aria-labelledby="factory-repositories" className="flex flex-col gap-3">
         <h2 id="factory-repositories" className="m-0 text-lg font-semibold">Repositories</h2>
-        {known !== null && known.length === 0 && (
+        {known === 'failed' && (
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="m-0 text-[13px] text-attn">Switchboard could not read its repositories.</p>
+            <button type="button" onClick={() => setListAsked((count) => count + 1)}
+              className="rounded-lg border border-line px-3 py-1.5 text-[13px] text-text">Read them again</button>
+          </div>
+        )}
+        {Array.isArray(known) && known.length === 0 && (
           <p className="m-0 text-[13px] text-muted">No repository yet: start a plan or an agent in one, or choose Other repository…</p>
         )}
         <div className="flex flex-wrap gap-2">
-          {(known ?? []).map((repository) => (
+          {(Array.isArray(known) ? known : []).map((repository) => (
             <button key={repository.repository} type="button" disabled={busy} onClick={() => void show(repository.repository)}
               aria-pressed={chosen === repository.repository}
               className={`flex flex-col items-start rounded-lg border px-3 py-2 text-left disabled:opacity-60 ${
@@ -178,7 +199,7 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
                 Show issues
               </button>
             </div>
-            {refused && <p id={messageId} className="m-0 text-[13px] text-attn">{read.message}</p>}
+            {refused && <p id={messageId} className="m-0 text-[13px] text-attn">{fieldError}</p>}
           </div>
         )}
       </section>
@@ -207,7 +228,7 @@ function BoardPart({ read, chosen, busy, onRefresh }: { read: Read; chosen: stri
           : board ? `${Groups.map((group) => `${board.counts[group.status] ?? 0} ${group.counted}`).join(' · ')}. Read at ${readTime.format(Date.parse(board.readAt))}`
           : ''}
       </p>
-      {read.kind === 'failed' && !read.refused && (
+      {read.kind === 'failed' && (
         <div className="flex flex-wrap items-center gap-3">
           <p className="m-0 text-[13px] text-attn">{read.message}</p>
           <button type="button" onClick={onRefresh} className="rounded-lg border border-line px-3 py-1.5 text-[13px] text-text">Try again</button>

@@ -30,6 +30,10 @@ GitHub. Refresh shows a change made on GitHub. "Other repository…" shows any o
   this way is remembered (FB2) but not added to the list.
 - FB28 No repository known: the list says "No repository yet: start a plan or an agent in one, or choose Other
   repository…", and the field is open.
+- FB29 When the list of repositories cannot be read, it says "Switchboard could not read its repositories." with
+  **Read them again**, and never "No repository yet". A refused name (FB19) that did not come from the field is shown
+  in the board's failure line with **Try again**, like any other failure (FB8). A name refused from the field leaves the
+  screen as it was (the board shown before, or the choose prompt) and shows its message beside the field only.
 - FB3 Above the list, one line counts each status, for example "3 ready · 2 in progress · 5 blocked · 1 needs your
   decision · 4 not ready", and says when it was read ("Read at 14:05", local 24-hour time).
 - FB4 Issues are grouped by status in this order: **Ready**, **In progress**, **Needs your decision**, **Blocked**,
