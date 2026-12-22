@@ -26,6 +26,9 @@ many times per issue.
    prompt for each one. That is this repository's local exception to the global rule (see `CLAUDE.md`).
 4. **The other rules stay as they are:**
    - at most the `medium` size (fewer than 10 agents) per workflow;
+   - at most 2 Agent in Chief runs at once (the agreed work-in-progress limit of 2 to 3; a higher limit
+     needs Simon's OK). A batch waits in a queue beyond that;
+   - the approval of a batch shows the total number of agents and their models across its issues;
    - test-first, the hook and coverage gates;
    - one push per PR;
    - the two-round stop;

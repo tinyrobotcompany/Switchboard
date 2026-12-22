@@ -22,7 +22,8 @@ a finished report.
 There is one user: Simon, on his own Mac. Switchboard must fit the way he already works, as defined in
 `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md` (the `custom-skills` repository):
 
-- **Simon decides.** He approves every workflow launch (in Claude Code's own launch prompt), merge,
+- **Simon decides.** He approves every workflow launch (in Claude Code's own launch prompt; for the coding
+  factory's Agent in Chief, once in its approved plan, ADR-0017), merge,
   deployment and hardware action. For Codex multi-agent work, he approves every outgoing assignment.
 - **AiC (Agent in Chief):** the main Claude Code or Codex session that plans, launches, reviews and
   reports.

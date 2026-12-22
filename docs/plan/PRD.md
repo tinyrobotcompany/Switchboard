@@ -35,7 +35,8 @@ There is one user: Simon. Plan follows the working model in the [Switchboard PRD
 - **Builder agents.** Claude Code or Codex sessions that Simon starts from the Plan tab, one per issue
   (DSP). Each creates its own branch and worktree, works under the project's instructions, and ends with
   the return-format report. If a builder runs a multi-agent workflow inside its issue, the global
-  workflow rules apply unchanged, including Simon's approval in the launch prompt.
+  workflow rules apply unchanged, including Simon's approval in the launch prompt, except for the
+  coding factory's Agent in Chief, whose approved plan replaces the launch prompt (ADR-0017).
 - **Visual and interactive.** Simon runs the workflow from the Plan tab: he sees where each plan
   stands, answers questions as cards, reads drafts rendered and approves with buttons. The planner's
   terminal stays available and always shows the same state.

@@ -20,7 +20,13 @@ costs plan usage on every refresh.
 - **Only the backend runs them**, each as a fixed command with its arguments as a list, never as a shell
   string. Arguments that come from a page, such as an issue number or a repository, are checked against
   a fixed pattern first.
-- **Only from a request that passed ADR-0004's checks**: local address, session token and origin.
+- **Only from one of three triggers:**
+  - a request that passed ADR-0004's checks (local address, session token and origin);
+  - Switchboard's own timer, for reads only, with no value taken from a page;
+  - a step of a factory run that Simon approved (ADR-0017), for the writes that run is recorded to make.
+  A value that came from a page is always checked against its pattern, whatever the trigger.
+- **Only factory code runs them.** The commands live in the factory's own namespaces (`*.Factory`), never
+  in `*.Plans`.
 - **Local `git` is read-only** (status, log, branch and worktree lists, diffs). Any local write, such as
   reset, checkout, branch or worktree removal, or clean, is a named action recorded in its rule file
   before it is built, and never touches an agent's uncommitted work.
@@ -37,6 +43,9 @@ costs plan usage on every refresh.
 - **Switchboard's own read-only GitHub token:** a second secret to store and rotate (SEC-04). Rejected.
 
 ## Consequences
+
+- `PlanIsolationTests` stays as it is: Plan code still starts no process and opens no connection. The
+  factory gets its own guard test that it runs only the fixed commands.
 
 - Positive: the factory board shows live issues and pull requests without spending plan usage.
 - Negative: a bug that let a web page drive Switchboard would now reach GitHub with Simon's `gh`
