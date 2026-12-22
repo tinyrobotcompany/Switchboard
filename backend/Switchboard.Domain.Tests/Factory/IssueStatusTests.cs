@@ -39,6 +39,9 @@ public sealed class IssueStatusTests
         { "mergedPrDependency", Criteria + "## Dependencies\n- PR #500\n", IssueStatus.Ready, "Ready for an agent" },
         { "issueAndPr", Criteria + "## Dependencies\n- #170 and PR #231\n", IssueStatus.Blocked, "Blocked by #170, PR #231" },
         // FB16: a # line inside a fenced code block is not a heading.
+        { "fencedSectionHeading", "```md\n## Dependencies\n#170\n```\n" + Criteria, IssueStatus.Ready, "Ready for an agent" },
+        { "fencedThenReal", "~~~\n## Dependencies\nnone\n~~~\n" + Criteria + "## Dependencies\n#170\n", IssueStatus.Blocked, "Blocked by #170" },
+        { "fencedCriteriaOnly", "```\n## Acceptance criteria\n- [ ] in an example\n```\n", IssueStatus.NotReady, "No acceptance criteria" },
         { "fencedComment", "## Acceptance criteria\n```sh\n# run this\n```\n- [ ] ok\n", IssueStatus.Ready, "Ready for an agent" },
         { "fencedTilde", "## Dependencies\n~~~\n# not a heading\n~~~\n#170\n" + Criteria, IssueStatus.Blocked, "Blocked by #170" },
         // FB14

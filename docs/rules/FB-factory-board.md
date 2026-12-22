@@ -50,7 +50,7 @@ GitHub. Refresh shows a change made on GitHub. "Other repository…" shows any o
   (`- [ ]` or `- [x]`). Reason: "No acceptance criteria".
 - FB15 **Ready**: none of the above. Reason: "Ready for an agent".
 - FB16 The first rule that applies wins, in the order FB11, FB12, FB13, FB14, FB15. Section headings match whatever
-  their letter case and level (`##` to `####`); a section ends at the next heading, and a `#` line inside a fenced code block (three backticks or `~~~`) is not a heading. A dependency is open when it is in the board's open-issue or open-PR list.
+  their letter case and level (`##` to `####`); a section ends at the next heading, and a `#` line inside a fenced code block (three backticks or `~~~`) is never a heading, neither the start nor the end of a section. A dependency is open when it is in the board's open-issue or open-PR list.
 - FB17 When either list is full (200 open issues or 200 open pull requests), the board says "Showing the first 200
   open issues and pull requests". When either list is full, a dependency in neither list counts as unknown, never as
   closed: the issue is Blocked with "Depends on #9, which is not in the first 200 open issues or pull requests; check it on GitHub". An issue never blocks itself.
