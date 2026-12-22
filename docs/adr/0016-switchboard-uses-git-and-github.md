@@ -45,8 +45,10 @@ is slow and costs plan usage on every refresh.
 ## Consequences
 
 - Positive: the factory board shows live issues and pull requests without spending plan usage.
-- Negative: a bug that let a web page drive Switchboard could now read GitHub with Simon's `gh` rights,
-  though not write. The ADR-0004 checks, fixed read commands and argument patterns are the mitigation.
+- Negative: Simon's `gh` login can write (`repo`, `workflow`, `admin:org`, ADR-0010), so "read-only" is a
+  property of the fixed command list, not of the token. A bug in that list or its argument checks would act
+  with full rights. The mitigation: the ADR-0004 checks, the fixed read commands, the argument patterns, and
+  a guard test that the list never holds `gh api` or any command that takes a method or path.
 - `PlanIsolationTests` stays as it is: Plan code still starts no process and opens no connection. The
   commands live in the factory's own namespaces (`*.Factory`), with their own guard test.
 
