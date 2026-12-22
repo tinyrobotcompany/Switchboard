@@ -87,7 +87,7 @@ public sealed class FactoryBoardEndpointTests : IDisposable
         };
         var script = $$"""
             #!/bin/sh
-            printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$PWD" "$*" "${GH_PROMPT_DISABLED-unset}" "${GH_NO_UPDATE_NOTIFIER-unset}" "${GH_PAGER-unset}" "${NO_COLOR-unset}" "${GH_HOST-unset}" "${GH_TOKEN-unset}" "${GITHUB_TOKEN-unset}" "${GH_ENTERPRISE_TOKEN-unset}" "${GITHUB_ENTERPRISE_TOKEN-unset}" "${GH_REPO-unset}" "${GIT_DIR-unset}" "${GIT_CEILING_DIRECTORIES-unset}" >> '{{log}}'
+            printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$PWD" "$*" "${GH_PROMPT_DISABLED-unset}" "${GH_NO_UPDATE_NOTIFIER-unset}" "${GH_PAGER-unset}" "${NO_COLOR-unset}" "${GH_HOST-unset}" "${GH_TOKEN-unset}" "${GITHUB_TOKEN-unset}" "${GH_ENTERPRISE_TOKEN-unset}" "${GITHUB_ENTERPRISE_TOKEN-unset}" "${GH_REPO-unset}" "${GIT_DIR-unset}" "${GIT_CEILING_DIRECTORIES-unset}" "${GH_CONFIG_DIR-unset}" "${HTTPS_PROXY-unset}" "${GH_DEBUG-unset}" "${SWITCHBOARD_TEST_OTHER-unset}" "${HOME:+set}" >> '{{log}}'
             {{behave}}
             if [ "$1" = issue ]; then cat '{{bin}}/issues.json'; else cat '{{bin}}/prs.json'; fi
             """;
@@ -118,9 +118,10 @@ public sealed class FactoryBoardEndpointTests : IDisposable
     }
 
     [Fact]
-    public async Task Gh_gets_no_host_token_or_repository_from_the_shell_and_never_finds_a_git_checkout() // FB31
+    public async Task Gh_gets_only_the_allowed_environment_and_never_finds_a_git_checkout() // FB31
     {
-        string[] names = ["GH_HOST", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_REPO"];
+        string[] names = ["GH_HOST", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_REPO",
+            "GH_CONFIG_DIR", "HTTPS_PROXY", "GH_DEBUG", "SWITCHBOARD_TEST_OTHER"];
         var before = names.ToDictionary(name => name, Environment.GetEnvironmentVariable);
         try
         {
@@ -135,6 +136,8 @@ public sealed class FactoryBoardEndpointTests : IDisposable
                 Assert.Equal(["unset", "unset", "unset", "unset", "unset", "unset"], call[6..12]);
                 Assert.Equal(Path.Combine(Path.GetFullPath(state.Root), ".no-git"), call[12]); // git finds no repository
                 Assert.Equal(Path.GetDirectoryName(Path.GetFullPath(state.Root).TrimEnd(Path.DirectorySeparatorChar)), call[13]);
+                Assert.Equal(["unset", "unset", "unset", "unset"], call[14..18]); // an allow-list: nothing else from the shell
+                Assert.Equal("set", call[18]); // HOME still reaches gh, so it finds Simon's own login
             });
         }
         finally

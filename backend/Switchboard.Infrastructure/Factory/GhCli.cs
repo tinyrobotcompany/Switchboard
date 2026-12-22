@@ -53,9 +53,8 @@ public sealed class GhCli(GhOptions options, string workingDirectory)
         return failure is not null ? new GhBoardRead(null, null, failure) : new GhBoardRead(results[0].Output, results[1].Output, null);
     }
 
-    /// <summary>Variables that would send gh to another host, token or repository (FB31).</summary>
-    private static readonly string[] ShellOverrides =
-        ["GH_HOST", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_REPO"];
+    /// <summary>The only variables gh gets from Switchboard's own environment (FB31): where to find programs and the login.</summary>
+    private static readonly string[] Allowed = ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL"];
 
     private sealed record Run(string? Output, GhFailure? Failure);
 
@@ -70,14 +69,22 @@ public sealed class GhCli(GhOptions options, string workingDirectory)
             UseShellExecute = false,
         };
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
+
+        // FB31: an allow-list. Nothing else from the shell reaches gh: no host, token, config folder, proxy or debug
+        // setting, so it uses Simon's own login on github.com and its answer keeps its plain shape.
+        var allowed = Allowed.ToDictionary(name => name, Environment.GetEnvironmentVariable);
+        start.Environment.Clear();
+        foreach (var (name, value) in allowed)
+        {
+            if (value is not null) start.Environment[name] = value;
+        }
+
         start.Environment["GH_PROMPT_DISABLED"] = "1";
         start.Environment["GH_NO_UPDATE_NOTIFIER"] = "1";
         start.Environment["GH_PAGER"] = "";
         start.Environment["NO_COLOR"] = "1";
 
-        // FB31: no host, token or repository from the shell, so gh uses Simon's own login on github.com;
-        // and git, should gh ever start it, finds no repository even if the state folder sits inside one.
-        foreach (var name in ShellOverrides) start.Environment.Remove(name);
+        // git, should gh ever start it, finds no repository even if the state folder sits inside one.
         var folder = Path.GetFullPath(workingDirectory);
         start.Environment["GIT_DIR"] = Path.Combine(folder, ".no-git");
         start.Environment["GIT_CEILING_DIRECTORIES"] = Path.GetDirectoryName(folder.TrimEnd(Path.DirectorySeparatorChar)) ?? folder;

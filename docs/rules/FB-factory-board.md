@@ -84,10 +84,11 @@ GitHub. Refresh shows a change made on GitHub. "Other repository…" shows any o
   that only the two FB20 commands can be started, and only from the board endpoint.
 - FB30 The `gh` login can write, so every command is a `list` of `issue` or `pr` that names its repository once with
   `--repo`; none is `gh api` or takes a method, input, field, host or web flag. A guard test checks every command.
-- FB31 `gh` runs with no host, token or repository from the shell (`GH_HOST`, `GH_TOKEN`, `GITHUB_TOKEN`,
-  `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN` and `GH_REPO` removed), so it uses Simon's own `gh` login.
-  `GIT_DIR` points to a folder that does not exist and `GIT_CEILING_DIRECTORIES` stops at the state folder's parent,
-  so `git` finds no repository even when the state folder sits inside one.
+- FB31 `gh` gets an allow-list of Switchboard's environment (`PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `LANG`,
+  `LC_ALL`) plus the fixed values; nothing else from the shell reaches it: no host, token, repository, config
+  folder, proxy or debug setting. So it uses Simon's own `gh` login on github.com. `GIT_DIR` points to a folder
+  that does not exist and `GIT_CEILING_DIRECTORIES` stops at the state folder's parent, so `git` finds no repository
+  even when the state folder sits inside one.
 
 ## Out of scope
 
