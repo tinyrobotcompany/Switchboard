@@ -22,8 +22,7 @@ a finished report.
 There is one user: Simon, on his own Mac. Switchboard must fit the way he already works, as defined in
 `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md` (the `custom-skills` repository):
 
-- **Simon decides.** He approves every workflow launch (in Claude Code's own launch prompt; for the coding
-  factory's Agent in Chief, once in its approved plan, ADR-0017), merge,
+- **Simon decides.** He approves every workflow launch (in Claude Code's own launch prompt), merge,
   deployment and hardware action. For Codex multi-agent work, he approves every outgoing assignment.
 - **AiC (Agent in Chief):** the main Claude Code or Codex session that plans, launches, reviews and
   reports.
@@ -91,7 +90,7 @@ IDs are referenced by backlog issues and tests.
 |---|---|
 | ATT-01 | Receive Claude Code hook events (for example `Notification`, `Stop`) so "waiting for you" is shown within seconds. |
 | ATT-02 | Notify on attention states: highlight, optional sound and a macOS notification. Each can be turned on or off. |
-| ATT-03 | Workflow launch prompts and "don't ask again" choices are **only** answered in the real terminal. The dashboard offers no shortcut for them (ADR-0005). Exception (ADR-0017): the coding factory's Agent in Chief, after Simon approves its plan in Switchboard, launches its approved workflows without a launch prompt. |
+| ATT-03 | Workflow launch prompts and "don't ask again" choices are **only** answered in the real terminal. The dashboard offers no shortcut for them (ADR-0005). |
 | ATT-04 | Quick-reply buttons are allowed only for ordinary tool-permission prompts. They show the full prompt text and send exactly the keystroke the terminal expects. |
 
 ### Security (SEC)

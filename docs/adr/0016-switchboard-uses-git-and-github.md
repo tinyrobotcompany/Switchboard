@@ -24,7 +24,8 @@ costs plan usage on every refresh.
   - a request that passed ADR-0004's checks (local address, session token and origin);
   - Switchboard's own timer, for reads only, with no value taken from a page;
   - a step of a factory run that Simon approved (ADR-0017), for the writes that run is recorded to make.
-  A value that came from a page is always checked against its pattern, whatever the trigger.
+  Every argument that does not come from Switchboard's own code (a page, a plan or board file, agent
+  output) is checked against its pattern, whatever the trigger, and may never start with `-`.
 - **Only factory code runs them.** The commands live in the factory's own namespaces (`*.Factory`), never
   in `*.Plans`.
 - **Local `git` is read-only** (status, log, branch and worktree lists, diffs). Any local write, such as
@@ -56,7 +57,8 @@ costs plan usage on every refresh.
 ## Validation
 
 - A table-driven test covers every command Switchboard can run: arguments are passed as a list, and a
-  page-supplied value outside its pattern is refused before any process starts.
+  value from a page, a plan or board file, or agent output that is outside its pattern (or starts with
+  `-`) is refused before any process starts.
 - A request without a valid session token or origin never starts a `git` or `gh` process.
 
 ## Review trigger

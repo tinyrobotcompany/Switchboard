@@ -2,10 +2,7 @@
 
 ## Status
 
-Accepted (on merge of the pull request that adds this record). Partly superseded on 2026-12-22 by
-[ADR-0017](0017-factory-agent-in-chief.md): an Agent in Chief that the coding factory started, after Simon
-approved its plan in Switchboard, launches its approved workflows without a launch prompt. Everything
-else here still applies, including to that session's own tool-permission prompts.
+Accepted (on merge of the pull request that adds this record).
 
 ## Context
 

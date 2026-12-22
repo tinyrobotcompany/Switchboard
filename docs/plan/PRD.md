@@ -35,8 +35,7 @@ There is one user: Simon. Plan follows the working model in the [Switchboard PRD
 - **Builder agents.** Claude Code or Codex sessions that Simon starts from the Plan tab, one per issue
   (DSP). Each creates its own branch and worktree, works under the project's instructions, and ends with
   the return-format report. If a builder runs a multi-agent workflow inside its issue, the global
-  workflow rules apply unchanged, including Simon's approval in the launch prompt, except for the
-  coding factory's Agent in Chief, whose approved plan replaces the launch prompt (ADR-0017).
+  workflow rules apply unchanged, including Simon's approval in the launch prompt.
 - **Visual and interactive.** Simon runs the workflow from the Plan tab: he sees where each plan
   stands, answers questions as cards, reads drafts rendered and approves with buttons. The planner's
   terminal stays available and always shows the same state.
@@ -56,9 +55,8 @@ There is one user: Simon. Plan follows the working model in the [Switchboard PRD
 
 - Not a general project-management tool. No Gantt charts, estimates, time tracking or team features.
 - It does not replace GitHub Projects. The board stays on GitHub. Switchboard shows a copy and links to it.
-- No automatic agent starts. An agent starts on a task only when Simon starts it. (Narrowed by ADR-0017: the factory's Agent in Chief starts only after Simon approves, then launches the sub-agent workflows he approved.)
-- No automatic approval of plans, plan changes, launches or merges (same rule as ATT-03). Exception
-  (ADR-0017): the factory's Agent in Chief launches the workflows Simon approved in its plan.
+- No automatic agent starts. An agent starts on a task only when Simon starts it.
+- No automatic approval of plans, plan changes, launches or merges (same rule as ATT-03).
 - ~~Switchboard never contacts GitHub itself (ADR-0010).~~ Superseded by ADR-0016: Switchboard may use git and GitHub.
 - ~~No Git operations from the dashboard.~~ Superseded by ADR-0016. Agents still create their own branches and
   worktrees.
@@ -276,8 +274,7 @@ to the planner's terminal. He reads what the planner produced, answers its quest
 sends back each step with buttons. The terminal stays available and shows the same state.
 
 These approvals are Plan's own approval points (A1 to A7). They are not the agents' tool-permission
-or workflow-launch prompts, which stay in the real terminal (ATT-03, ADR-0005; the factory's Agent in
-Chief is the one exception, ADR-0017). Merging a PR stays on
+or workflow-launch prompts, which stay in the real terminal (ATT-03, ADR-0005). Merging a PR stays on
 GitHub. The Plan tab links to the PR and shows when it is merged.
 
 | ID | Requirement |
@@ -299,7 +296,7 @@ GitHub. The Plan tab links to the PR and shows when it is merged.
 | DSP-01 | From a ready issue, Simon starts a Claude Code or Codex agent in the issue's repository, in a Switchboard-owned tmux session (CTL-01). The agent creates its own branch and worktree as its first step, following `branch-discipline`. |
 | DSP-02 | The agent starts with a fixed first instruction that names the issue and tells it to read the issue's brief and the project's `AGENTS.md`. Switchboard does not paste the brief's text. |
 | DSP-03 | The session is linked to the issue, so PUI-07 can show it. A session started outside Switchboard is linked when its branch name contains the issue ID, ignoring letter case (`swb-171` matches `SWB-171`). |
-| DSP-04 | Starting an agent is never automatic and never bypasses any approval in the agent's own terminal (ATT-03). Exception (ADR-0017): after Simon approves its plan, the factory's Agent in Chief launches its approved workflows without a launch prompt for each. |
+| DSP-04 | Starting an agent is never automatic and never bypasses any approval in the agent's own terminal (ATT-03). |
 
 ### Feedback (FBK)
 

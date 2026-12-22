@@ -182,5 +182,5 @@ this rule).
 ## Decision of 2026-12-22 (Simon): git and GitHub
 
 Rule 8 gains a second recorded exception: the backend may run the fixed `git` and `gh` commands that
-[ADR-0016](0016-switchboard-uses-git-and-github.md) allows, with Simon's `gh` login. They reach GitHub only; they
-send no session or transcript content, and only a request that passed rules 1 to 5 can start one.
+[ADR-0016](0016-switchboard-uses-git-and-github.md) allows, with Simon's `gh` login. They reach GitHub only and
+send no session or transcript content. They start only from the three triggers ADR-0016 lists.
