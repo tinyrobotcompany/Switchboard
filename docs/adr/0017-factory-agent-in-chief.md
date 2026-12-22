@@ -21,7 +21,8 @@ Claude Code's launch prompt for every workflow launch (ADR-0005, ATT-03).
 3. **Simon approves every workflow launch in Claude Code's launch prompt**, as his central rules say.
    No rule is relaxed: there is no exception in this repository (Simon, 2026-12-22).
 4. **At most 2 Agent in Chief runs at once** (the agreed work-in-progress limit of 2 to 3; a higher limit
-   needs Simon's OK). Further issues wait in a queue.
+   needs Simon's OK). Further issues wait in a queue, and a queued issue starts only when Simon starts it
+   again once a run ends; nothing starts on its own (Plan PRD DSP-04).
 5. **Simon merges.** A run ends at a PR ready for his review.
 
 ## Alternatives considered

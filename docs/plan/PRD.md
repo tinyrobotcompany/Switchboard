@@ -315,7 +315,7 @@ GitHub. The Plan tab links to the PR and shows when it is merged.
 
 | ID | Requirement |
 |---|---|
-| PSEC-01 | All Switchboard security rules (SEC-01 to SEC-05, ADR-0004) apply, unchanged. |
+| PSEC-01 | All Switchboard security rules (SEC-01 to SEC-05, ADR-0004) apply, with ADR-0004 rule 8 as amended by ADR-0016 (fixed, read-only `gh` reads). |
 | PSEC-02 | Switchboard contacts GitHub only through the fixed, read-only `gh` commands ADR-0016 allows, with Simon's `gh` login, and stores no GitHub token. All GitHub writing is done by agents, through their own tools, with Simon's approvals; any Switchboard write or `git` command needs a later ADR. (Before 2026-12-22, ADR-0010: no GitHub contact at all.) |
 | PSEC-03 | Session transcript content is never written to GitHub by Switchboard. |
 | PSEC-04 | Briefs never contain secrets. The secret masking used for session text is also applied to everything shown from plan files. |

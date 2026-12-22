@@ -25,7 +25,11 @@ is slow and costs plan usage on every refresh.
   shell string. Every argument that does not come from Switchboard's own code (a page, a plan or board
   file, agent output) is checked against its pattern and may never start with `-`. Every command names its
   repository with `--repo owner/name` and runs from Switchboard's state folder, outside any repository, so
-  `gh` never runs `git` in a checkout or reads its config.
+  `gh` never runs `git` in a checkout or reads its config. The repository is exactly `owner/name` (never
+  `HOST/owner/name`).
+- **Fixed environment.** `gh` gets no host, token or repository from the shell (`GH_HOST`, `GH_TOKEN`,
+  `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN` and `GH_REPO` are removed), prompts and the
+  update notifier are off, and `GIT_DIR` and `GIT_CEILING_DIRECTORIES` keep `git` from finding any repository.
 - **Started only by a checked request**: a POST that passed ADR-0004's checks (local address, session
   cookie, Host, and Origin, which rule 4 requires on every state-changing request), for example opening or
   refreshing the factory board. A GET never starts `gh`, and no timer does.
@@ -57,7 +61,7 @@ is slow and costs plan usage on every refresh.
 
 - A table-driven test covers every command: arguments are passed as a list, it only reads, and a value
   outside its pattern (or starting with `-`) is refused before any process starts; each names `--repo` and
-  runs from the state folder.
+  runs from the state folder with the fixed environment.
 - A request without a valid session cookie or Origin, or any GET, never starts a `gh` process.
 - An oversized, malformed or HTML-bearing answer is refused or shown as text; a timeout or a missing
   `gh` shows a message, not an error page.
