@@ -45,6 +45,9 @@ public sealed class SwitchboardFactory : WebApplicationFactory<Program>
 
     public CapturingLoggerProvider Logs { get; } = new();
 
+    /// <summary>More settings for this start, applied before it starts (for example a fake gh for the factory board).</summary>
+    public Dictionary<string, string> Settings { get; } = [];
+
     public string TokenPath => Path.Combine(StateDirectory, "token");
 
     /// <summary>Starts the app (if not yet started) and returns the token it wrote for this start.</summary>
@@ -103,6 +106,11 @@ public sealed class SwitchboardFactory : WebApplicationFactory<Program>
         if (UiRoot is not null)
         {
             builder.UseSetting("Switchboard:UiRoot", UiRoot);
+        }
+
+        foreach (var (key, value) in Settings)
+        {
+            builder.UseSetting(key, value);
         }
 
         builder.ConfigureLogging(logging => logging.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
