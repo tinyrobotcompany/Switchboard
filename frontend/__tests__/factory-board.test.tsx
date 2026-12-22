@@ -1,0 +1,295 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { PlanTabs } from '../app/_plan/PlanTabs'
+import { FactoryBoard } from '../app/_factory/FactoryBoard'
+import { SignedIn } from './support/signedIn'
+
+// FB1 to FB10, FB26 to FB28: the Factory tab. The server works out every status and message (one source); the page
+// shows them, in words, and never as HTML.
+
+const answer = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) })
+
+const board = (over: Partial<Record<string, unknown>> = {}) => ({
+  repository: 'tinyrobotcompany/Switchboard',
+  readAt: '2026-12-22T14:05:09Z',
+  truncated: false,
+  counts: { ready: 2, inProgress: 1, needsDecision: 1, blocked: 1, notReady: 1 },
+  items: [
+    { number: 12, title: 'Ready P0', priority: 'P0', status: 'ready', reason: 'Ready for an agent', url: 'https://github.com/tinyrobotcompany/Switchboard/issues/12', parent: { number: 165, title: 'Plan: from idea' } },
+    { number: 14, title: 'Ready plain', priority: null, status: 'ready', reason: 'Ready for an agent', url: 'https://github.com/tinyrobotcompany/Switchboard/issues/14', parent: null },
+    { number: 13, title: 'Taken <b>bold</b>', priority: 'P1', status: 'inProgress', reason: 'PR #230 is a draft', url: 'https://github.com/tinyrobotcompany/Switchboard/issues/13', parent: { number: 300, title: null } },
+    { number: 20, title: 'Choose', priority: null, status: 'needsDecision', reason: 'A decision for you', url: 'https://github.com/tinyrobotcompany/Switchboard/issues/20', parent: null },
+    { number: 21, title: 'Waits', priority: 'P2', status: 'blocked', reason: 'Blocked by #168, #170', url: 'https://github.com/tinyrobotcompany/Switchboard/issues/21', parent: null },
+    { number: 22, title: 'Vague', priority: null, status: 'notReady', reason: 'No acceptance criteria', url: 'https://github.com/tinyrobotcompany/Switchboard/issues/22', parent: null },
+  ],
+  ...over,
+})
+
+const known = [
+  { repository: 'tinyrobotcompany/Switchboard', uses: '2 agents · plan coding-factory' },
+  { repository: 'simonholmes001/voxa', uses: 'plan voxa' },
+]
+
+type Reply = ReturnType<typeof answer> | Promise<ReturnType<typeof answer>>
+
+/** Switchboard answering the factory's two requests; `boards` answers each board read in turn. */
+function serve({ repositories = known, boards = [answer(200, board())] as Reply[] } = {}) {
+  let read = 0
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/factory/repositories') return answer(200, { repositories })
+    if (url === '/api/factory/board' && init?.method === 'POST') return boards[Math.min(read++, boards.length - 1)]
+    if (url === '/api/plans') return answer(200, { plans: [] })
+    return answer(404, {})
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+const boardReads = (fetchMock: ReturnType<typeof serve>) =>
+  fetchMock.mock.calls.filter(([url]) => url === '/api/factory/board').map(([, init]) => JSON.parse((init as RequestInit).body as string))
+
+function showBoard() {
+  render(<FactoryBoard signedIn shown />)
+}
+
+async function choose(repository: string) {
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${repository}`) }))
+  await screen.findByRole('heading', { name: /^Ready/ })
+}
+
+describe('the Factory tab', () => {
+  beforeEach(() => localStorage.clear())
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  test('is the third tab, after Sessions and Plan, with ⌃3 shown', async () => { // FB1
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: 'MacIntel' })
+    serve()
+    render(<PlanTabs sessions={(view) => <SignedIn view={view} />} />)
+
+    const tabs = screen.getAllByRole('tab')
+    expect(tabs.map((tab) => tab.textContent?.replace(/[⌃⇧\d]|Ctrl/g, '').trim())).toEqual(['Sessions', 'Plan', 'Factory'])
+    expect(tabs[2].getAttribute('aria-keyshortcuts')).toBe('Control+3')
+
+    fireEvent.keyDown(window, { key: '3', code: 'Digit3', ctrlKey: true })
+    expect(screen.getByRole('tab', { name: /^Factory/ }).getAttribute('aria-selected')).toBe('true')
+    expect(await screen.findByRole('button', { name: /^tinyrobotcompany\/Switchboard/ })).toBeTruthy()
+  })
+
+  test('lists the repositories Switchboard knows, with what uses each', async () => { // FB2
+    serve()
+    showBoard()
+
+    const first = await screen.findByRole('button', { name: /^tinyrobotcompany\/Switchboard/ })
+    expect(first.textContent).toContain('2 agents · plan coding-factory')
+    expect(screen.getByRole('button', { name: /^simonholmes001\/voxa/ }).textContent).toContain('plan voxa')
+    expect(screen.getByText('Choose a repository to see its open issues')).toBeTruthy() // FB8
+  })
+
+  test('clicking a repository reads its board', async () => { // FB2 FB18
+    const fetchMock = serve()
+    showBoard()
+
+    await choose('tinyrobotcompany/Switchboard')
+
+    expect(boardReads(fetchMock)).toEqual([{ repo: 'tinyrobotcompany/Switchboard' }])
+  })
+
+  test('groups the issues by status, in order, and leaves empty groups out', async () => { // FB4
+    serve({ boards: [answer(200, board({ counts: { ready: 1, inProgress: 0, needsDecision: 0, blocked: 1, notReady: 0 }, items: [board().items[0], board().items[4]] }))] })
+    showBoard()
+    await choose('tinyrobotcompany/Switchboard')
+
+    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Ready (1)', 'Blocked (1)'])
+  })
+
+  test('all five groups appear in their order', async () => { // FB4
+    serve()
+    showBoard()
+    await choose('tinyrobotcompany/Switchboard')
+
+    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent))
+      .toEqual(['Ready (2)', 'In progress (1)', 'Needs your decision (1)', 'Blocked (1)', 'Not ready (1)'])
+    const ready = screen.getByRole('region', { name: 'Ready (2)' })
+    expect(within(ready).getAllByRole('article').map((article) => within(article).getByText(/^#\d+$/).textContent)).toEqual(['#12', '#14'])
+  })
+
+  test('counts each status and says when it was read, in local 24-hour time', async () => { // FB3
+    serve()
+    showBoard()
+    await choose('tinyrobotcompany/Switchboard')
+
+    const status = screen.getByRole('status')
+    expect(status.getAttribute('aria-live')).toBe('polite') // FB9
+    expect(status.textContent).toContain('2 ready · 1 in progress · 1 needs your decision · 1 blocked · 1 not ready')
+    const local = new Date('2026-12-22T14:05:09Z').toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    expect(status.textContent).toContain(`Read at ${local}`)
+  })
+
+  test('each issue shows its number, title, priority, reason, parent and a safe link', async () => { // FB5 FB6 FB10
+    serve()
+    showBoard()
+    await choose('tinyrobotcompany/Switchboard')
+
+    const first = screen.getAllByRole('article')[0]
+    expect(within(first).getByText('#12')).toBeTruthy()
+    expect(within(first).getByText('Ready P0')).toBeTruthy()
+    expect(within(first).getByText('P0')).toBeTruthy()
+    expect(within(first).getByText('Ready for an agent')).toBeTruthy()
+    expect(within(first).getByText('Part of #165 Plan: from idea')).toBeTruthy()
+    const link = within(first).getByRole('link', { name: 'Open #12 on GitHub' })
+    expect(link.getAttribute('href')).toBe('https://github.com/tinyrobotcompany/Switchboard/issues/12')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+
+    const taken = screen.getAllByRole('article')[2]
+    expect(within(taken).getByText('Taken <b>bold</b>')).toBeTruthy() // shown as text, never HTML
+    expect(taken.querySelector('b')).toBeNull()
+    expect(within(taken).getByText('Part of #300')).toBeTruthy()
+    expect(within(screen.getAllByRole('article')[1]).queryByText(/^P\d$/)).toBeNull() // no priority, none shown
+  })
+
+  test('a truncated list says so', async () => { // FB17
+    serve({ boards: [answer(200, board({ truncated: true }))] })
+    showBoard()
+    await choose('tinyrobotcompany/Switchboard')
+
+    expect(screen.getByText('Showing the first 200 open issues and pull requests')).toBeTruthy()
+  })
+
+  test('a repository with no open issues says so', async () => { // FB8
+    serve({ boards: [answer(200, board({ items: [], counts: { ready: 0, inProgress: 0, needsDecision: 0, blocked: 0, notReady: 0 } }))] })
+    showBoard()
+    fireEvent.click(await screen.findByRole('button', { name: /^tinyrobotcompany\/Switchboard/ }))
+
+    expect(await screen.findByText('tinyrobotcompany/Switchboard has no open issues')).toBeTruthy()
+  })
+
+  test('while reading, the controls are disabled and it says so; Refresh reads again', async () => { // FB7
+    let release: (value: ReturnType<typeof answer>) => void = () => {}
+    const slow = new Promise<ReturnType<typeof answer>>((resolve) => { release = resolve })
+    const fetchMock = serve({ boards: [answer(200, board()), slow] })
+    showBoard()
+    await choose('tinyrobotcompany/Switchboard')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(await screen.findByText('Reading issues from GitHub…')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Refresh' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: /^simonholmes001\/voxa/ }) as HTMLButtonElement).disabled).toBe(true)
+    await act(async () => release(answer(200, board({ counts: { ready: 9, inProgress: 0, needsDecision: 0, blocked: 0, notReady: 0 } }))))
+
+    expect(boardReads(fetchMock)).toHaveLength(2)
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('9 ready'))
+  })
+
+  test('Enter in the field while a read runs starts no second read', async () => { // FB7
+    let release: (value: ReturnType<typeof answer>) => void = () => {}
+    const slow = new Promise<ReturnType<typeof answer>>((resolve) => { release = resolve })
+    const fetchMock = serve({ boards: [slow] })
+    showBoard()
+    fireEvent.click(await screen.findByRole('button', { name: /^tinyrobotcompany\/Switchboard/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Other repository…' }))
+    const field = screen.getByRole('textbox', { name: 'Repository' })
+    fireEvent.change(field, { target: { value: 'simonholmes001/voxa' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect((screen.getByRole('button', { name: 'Show issues' }) as HTMLButtonElement).disabled).toBe(true)
+    await act(async () => release(answer(200, board())))
+
+    expect(boardReads(fetchMock)).toEqual([{ repo: 'tinyrobotcompany/Switchboard' }])
+  })
+
+  test('the repository shown last is remembered and read again when the tab opens', async () => { // FB2
+    const fetchMock = serve()
+    showBoard()
+    await choose('simonholmes001/voxa')
+    cleanup()
+
+    showBoard()
+
+    await screen.findByRole('heading', { name: /^Ready/ })
+    expect(boardReads(fetchMock).at(-1)).toEqual({ repo: 'simonholmes001/voxa' })
+  })
+
+  test('Other repository… reads any owner/name, by button or Enter, and remembers it without listing it', async () => { // FB27
+    const fetchMock = serve()
+    showBoard()
+    fireEvent.click(await screen.findByRole('button', { name: 'Other repository…' }))
+    const field = screen.getByRole('textbox', { name: 'Repository' })
+    expect(document.activeElement).toBe(field)
+
+    fireEvent.change(field, { target: { value: 'tinyrobotcompany/Tempo' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await screen.findByRole('heading', { name: /^Ready/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Show issues' }))
+    await waitFor(() => expect(boardReads(fetchMock)).toEqual([{ repo: 'tinyrobotcompany/Tempo' }, { repo: 'tinyrobotcompany/Tempo' }]))
+
+    expect(screen.queryByRole('button', { name: /^tinyrobotcompany\/Tempo/ })).toBeNull()
+    expect(localStorage.getItem('switchboard.factory.repository')).toBe('tinyrobotcompany/Tempo')
+  })
+
+  test('a refused name shows the server message beside the field', async () => { // FB19 FB27
+    serve({ boards: [answer(400, { message: 'Name the repository as owner/name.' })] })
+    showBoard()
+    fireEvent.click(await screen.findByRole('button', { name: 'Other repository…' }))
+    const field = screen.getByRole('textbox', { name: 'Repository' })
+    fireEvent.change(field, { target: { value: 'nonsense' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Show issues' }))
+
+    const message = await screen.findByText('Name the repository as owner/name.')
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    expect(field.getAttribute('aria-describedby')).toBe(message.id)
+  })
+
+  test('no repository known: it says what to do and the field is open', async () => { // FB28
+    serve({ repositories: [] })
+    showBoard()
+
+    expect(await screen.findByText('No repository yet: start a plan or an agent in one, or choose Other repository…')).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: 'Repository' })).toBeTruthy()
+  })
+
+  test('a failure shows the server message and Try again reads again', async () => { // FB8 FB21
+    const fetchMock = serve({ boards: [answer(503, { message: 'Log in to GitHub first: run gh auth login in a terminal, then try again.' }), answer(200, board())] })
+    showBoard()
+    fireEvent.click(await screen.findByRole('button', { name: /^tinyrobotcompany\/Switchboard/ }))
+
+    expect(await screen.findByText('Log in to GitHub first: run gh auth login in a terminal, then try again.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+
+    await screen.findByRole('heading', { name: /^Ready/ })
+    expect(boardReads(fetchMock)).toHaveLength(2)
+  })
+
+  test('a failure with no message still says something plain', async () => { // FB21
+    serve({ boards: [answer(500, {})] })
+    showBoard()
+    fireEvent.click(await screen.findByRole('button', { name: /^tinyrobotcompany\/Switchboard/ }))
+
+    expect(await screen.findByText("GitHub's answer could not be read. Try again.")).toBeTruthy()
+  })
+
+  test('nothing is read before sign-in or while the tab is hidden', async () => { // FB2
+    const fetchMock = serve()
+    localStorage.setItem('switchboard.factory.repository', 'o/n')
+    const { rerender } = render(<FactoryBoard signedIn={false} shown />)
+    rerender(<FactoryBoard signedIn shown={false} />)
+    await act(async () => {})
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    rerender(<FactoryBoard signedIn shown />)
+    await waitFor(() => expect(boardReads(fetchMock)).toEqual([{ repo: 'o/n' }]))
+  })
+
+  test('every control is a real button or field, reachable by Tab', async () => { // FB9
+    serve()
+    showBoard()
+    await choose('tinyrobotcompany/Switchboard')
+
+    for (const control of [...screen.getAllByRole('button'), ...screen.getAllByRole('link')]) {
+      expect(control.getAttribute('tabindex')).not.toBe('-1')
+      expect(['BUTTON', 'A', 'INPUT']).toContain(control.tagName)
+    }
+  })
+})

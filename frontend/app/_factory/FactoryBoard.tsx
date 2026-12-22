@@ -1,0 +1,249 @@
+'use client'
+
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+
+// The Factory tab (docs/rules/FB-factory-board.md): pick a repository Switchboard knows, see its open GitHub issues as
+// work. The server works out every status, reason and message (one source); this page only shows them, as text.
+
+type Status = 'ready' | 'inProgress' | 'needsDecision' | 'blocked' | 'notReady'
+
+interface Item {
+  number: number
+  title: string
+  priority: string | null
+  status: Status
+  reason: string
+  url: string
+  parent: { number: number; title: string | null } | null
+}
+
+interface Board {
+  repository: string
+  readAt: string
+  truncated: boolean
+  counts: Record<Status, number>
+  items: Item[]
+}
+
+interface Known { repository: string; uses: string }
+
+type Read = { kind: 'idle' } | { kind: 'reading' } | { kind: 'board'; board: Board } | { kind: 'failed'; message: string; refused: boolean }
+
+const Remembered = 'switchboard.factory.repository'
+const Unreadable = "GitHub's answer could not be read. Try again."
+
+// FB4: the groups, in their order, with their headings; FB3: the same order for the counts.
+const Groups: { status: Status; heading: string; counted: string }[] = [
+  { status: 'ready', heading: 'Ready', counted: 'ready' },
+  { status: 'inProgress', heading: 'In progress', counted: 'in progress' },
+  { status: 'needsDecision', heading: 'Needs your decision', counted: 'needs your decision' },
+  { status: 'blocked', heading: 'Blocked', counted: 'blocked' },
+  { status: 'notReady', heading: 'Not ready', counted: 'not ready' },
+]
+
+const readTime = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+
+function remembered(): string | null {
+  try {
+    return localStorage.getItem(Remembered)
+  } catch {
+    return null
+  }
+}
+
+function remember(repository: string) {
+  try {
+    localStorage.setItem(Remembered, repository)
+  } catch {
+    // Private mode: nothing is remembered.
+  }
+}
+
+/** The Factory tab's content. Nothing is read before sign-in or while the tab is hidden (FB2). */
+export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: boolean }) {
+  const [known, setKnown] = useState<Known[] | null>(null)
+  const [chosen, setChosen] = useState<string | null>(null)
+  const [read, setRead] = useState<Read>({ kind: 'idle' })
+  const [otherOpen, setOtherOpen] = useState(false)
+  const [other, setOther] = useState('')
+  const reading = useRef(false)
+  const field = useRef<HTMLInputElement>(null)
+  const messageId = useId()
+
+  const show = useCallback(async (repository: string) => {
+    if (reading.current) return // FB7: one read at a time
+    reading.current = true
+    setChosen(repository)
+    setRead({ kind: 'reading' })
+    try {
+      const response = await fetch('/api/factory/board', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ repo: repository }),
+      })
+      const body = await response.json().catch(() => null)
+      if (response.ok && body) {
+        remember(repository)
+        setRead({ kind: 'board', board: body as Board })
+      } else {
+        const message = typeof body?.message === 'string' ? body.message : Unreadable
+        setRead({ kind: 'failed', message, refused: response.status === 400 })
+      }
+    } catch {
+      setRead({ kind: 'failed', message: Unreadable, refused: false })
+    } finally {
+      reading.current = false
+    }
+  }, [])
+
+  // Each time the tab opens: the known repositories, and the one shown last read again (FB2).
+  useEffect(() => {
+    if (!signedIn || !shown) return
+    let current = true
+    void (async () => {
+      try {
+        const response = await fetch('/api/factory/repositories')
+        const body = response.ok ? await response.json() : null
+        if (current) {
+          const list: Known[] = Array.isArray(body?.repositories) ? body.repositories : []
+          setKnown(list)
+          if (list.length === 0) setOtherOpen(true) // FB28
+        }
+      } catch {
+        if (current) setKnown([])
+      }
+    })()
+    void (async () => {
+      await null // after the effect, so the read's own state changes happen outside it
+      const last = remembered()
+      if (current && last) await show(last)
+    })()
+    return () => { current = false }
+  }, [signedIn, shown, show])
+
+  const busy = read.kind === 'reading'
+  const openOther = () => {
+    setOtherOpen(true)
+    requestAnimationFrame(() => field.current?.focus())
+  }
+  useEffect(() => { if (otherOpen) field.current?.focus() }, [otherOpen])
+  const showOther = () => { if (other.trim() !== '') void show(other.trim()) }
+  const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      showOther()
+    }
+  }
+  const refused = read.kind === 'failed' && read.refused
+
+  return (
+    <div className="mx-auto flex max-w-5xl flex-col gap-6 px-6 py-6">
+      <section aria-labelledby="factory-repositories" className="flex flex-col gap-3">
+        <h2 id="factory-repositories" className="m-0 text-lg font-semibold">Repositories</h2>
+        {known !== null && known.length === 0 && (
+          <p className="m-0 text-[13px] text-muted">No repository yet: start a plan or an agent in one, or choose Other repository…</p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {(known ?? []).map((repository) => (
+            <button key={repository.repository} type="button" disabled={busy} onClick={() => void show(repository.repository)}
+              aria-pressed={chosen === repository.repository}
+              className={`flex flex-col items-start rounded-lg border px-3 py-2 text-left disabled:opacity-60 ${
+                chosen === repository.repository ? 'border-accent bg-raised' : 'border-line'}`}>
+              <span className="font-mono text-[13px] font-semibold text-text">{repository.repository}</span>
+              <span className="text-xs text-muted"> {repository.uses}</span>
+            </button>
+          ))}
+          {!otherOpen && (
+            <button type="button" onClick={openOther} className="rounded-lg border border-dashed border-line px-3 py-2 text-[13px] text-text">
+              Other repository…
+            </button>
+          )}
+        </div>
+        {otherOpen && (
+          <div className="flex flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="factory-other" className="text-[13px] text-muted">Repository</label>
+              <input id="factory-other" ref={field} type="text" value={other} placeholder="owner/name" spellCheck={false} autoComplete="off"
+                onChange={(event) => setOther(event.target.value)} onKeyDown={onKey}
+                aria-invalid={refused ? 'true' : undefined} aria-describedby={refused ? messageId : undefined}
+                className="w-72 rounded-lg border border-line bg-surface px-3 py-1.5 font-mono text-[13px] text-text" />
+              <button type="button" disabled={busy} onClick={showOther}
+                className="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-semibold text-bg disabled:opacity-60">
+                Show issues
+              </button>
+            </div>
+            {refused && <p id={messageId} className="m-0 text-[13px] text-attn">{read.message}</p>}
+          </div>
+        )}
+      </section>
+
+      <BoardPart read={read} chosen={chosen} busy={busy} onRefresh={() => chosen && void show(chosen)} />
+    </div>
+  )
+}
+
+function BoardPart({ read, chosen, busy, onRefresh }: { read: Read; chosen: string | null; busy: boolean; onRefresh: () => void }) {
+  if (chosen === null) return <p className="m-0 text-muted">Choose a repository to see its open issues</p>
+  const board = read.kind === 'board' ? read.board : null
+  return (
+    <section aria-labelledby="factory-board" className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="factory-board" className="m-0 text-lg font-semibold">
+          Issues in <span className="font-mono">{board?.repository ?? chosen}</span>
+        </h2>
+        <button type="button" disabled={busy} onClick={onRefresh}
+          className="rounded-lg border border-line px-3 py-1.5 text-[13px] text-text disabled:opacity-60">
+          Refresh
+        </button>
+      </div>
+      <p role="status" aria-live="polite" className="m-0 text-[13px] text-muted">
+        {busy ? 'Reading issues from GitHub…'
+          : board ? `${Groups.map((group) => `${board.counts[group.status] ?? 0} ${group.counted}`).join(' · ')}. Read at ${readTime.format(Date.parse(board.readAt))}`
+          : ''}
+      </p>
+      {read.kind === 'failed' && !read.refused && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="m-0 text-[13px] text-attn">{read.message}</p>
+          <button type="button" onClick={onRefresh} className="rounded-lg border border-line px-3 py-1.5 text-[13px] text-text">Try again</button>
+        </div>
+      )}
+      {board?.truncated && <p className="m-0 text-[13px] text-muted">Showing the first 200 open issues and pull requests</p>}
+      {board && board.items.length === 0 && <p className="m-0 text-muted">{board.repository} has no open issues</p>}
+      {board && Groups.map((group) => {
+        const items = board.items.filter((item) => item.status === group.status)
+        if (items.length === 0) return null // FB4: an empty group is not shown
+        const id = `factory-group-${group.status}`
+        return (
+          <section key={group.status} aria-labelledby={id} className="flex flex-col gap-2">
+            <h3 id={id} className="m-0 text-[15px] font-semibold">{`${group.heading} (${items.length})`}</h3>
+            {items.map((item) => <IssueCard key={item.number} item={item} />)}
+          </section>
+        )
+      })}
+    </section>
+  )
+}
+
+function IssueCard({ item }: { item: Item }) {
+  return (
+    <article className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
+      <div className="min-w-0">
+        <p className="m-0 flex flex-wrap items-baseline gap-2">
+          <span className="font-mono text-[13px] text-muted">{`#${item.number}`}</span>
+          <span className="break-words text-[15px] font-semibold">{item.title}</span>
+          {item.priority && <span className="rounded-full bg-raised px-2 py-px text-xs font-semibold text-muted">{item.priority}</span>}
+        </p>
+        <p className="m-0 mt-1 text-[13px] text-text">{item.reason}</p>
+        {item.parent && (
+          <p className="m-0 mt-1 text-xs text-muted">
+            {item.parent.title ? `Part of #${item.parent.number} ${item.parent.title}` : `Part of #${item.parent.number}`}
+          </p>
+        )}
+      </div>
+      <a href={item.url} target="_blank" rel="noopener noreferrer" aria-label={`Open #${item.number} on GitHub`}
+        className="whitespace-nowrap text-[13px] text-accent underline">
+        Open on GitHub
+      </a>
+    </article>
+  )
+}

@@ -10,8 +10,10 @@ It works for any GitHub repository Simon's `gh` login can read. It shows a repos
 itself is a good first try). Its open issues appear grouped by status, each with its reason in words and a link to
 GitHub. Refresh shows a change made on GitHub. "Other repository…" shows any other one.
 
-## The screen (the screen-only rules come with the Factory tab, in the next PR)
+## The screen
 
+- FB1 Switchboard has three tabs: Sessions, Plan and **Factory**, in that order. Factory's shortcut is ⌃3 on a Mac and
+  Ctrl+Shift+3 on Linux, matched by key position (`Digit3`) like the others and shown on the tab.
 - FB2 The tab first lists the **repositories Switchboard knows**: the repository folder of each plan (`plan.json`
   `repository.path`; archived plans not included) and of each agent session (its repository, else its working folder).
   Each is shown as `owner/name` with what uses it: "1 agent" or "2 agents", then "plan a" or "plans a, b", joined by " · ". Repositories with an agent
@@ -23,6 +25,10 @@ GitHub. Refresh shows a change made on GitHub. "Other repository…" shows any o
   `/`, owner and name compared without letter case. A folder with no origin, another host, a name outside FB19, a
   config file over 64 KiB or one that cannot be read is not listed. The same repository from several folders is listed
   once. Read by `GET /api/factory/repositories`, which starts no process.
+- FB27 **Other repository…** opens a field (`owner/name`) with **Show issues**; Enter shows them too. A repository shown
+  this way is remembered (FB2) but not added to the list.
+- FB28 No repository known: the list says "No repository yet: start a plan or an agent in one, or choose Other
+  repository…", and the field is open.
 - FB3 Above the list, one line counts each status, for example "3 ready · 2 in progress · 5 blocked · 1 needs your
   decision · 4 not ready", and says when it was read ("Read at 14:05", local 24-hour time).
 - FB4 Issues are grouped by status in this order: **Ready**, **In progress**, **Needs your decision**, **Blocked**,
@@ -33,6 +39,13 @@ GitHub. Refresh shows a change made on GitHub. "Other repository…" shows any o
   `https://github.com/<repo>/issues/<N>`, never taken from GitHub's answer.
 - FB6 Epics (label `epic`) are not work items: they are not counted or grouped. An issue whose body names a parent
   ("Parent issue: … #165") shows the parent's number and title ("Part of #165 Plan: from idea …").
+- FB7 **Refresh** reads the board again. While a read runs, the repository buttons, Show issues and Refresh are disabled and the board says
+  "Reading issues from GitHub…"; Enter in the field starts nothing either, so only one read runs at a time.
+- FB8 States, each in words: no repository chosen yet ("Choose a repository to see its open issues"); reading; no open issues ("tinyrobotcompany/Switchboard has no open issues"); failure (FB21), with **Try again**.
+- FB9 Keyboard: every control is reachable by Tab with a visible focus; the
+  status groups are headings, the counts line is announced politely when it changes (`aria-live="polite"`).
+- FB10 All text from GitHub (titles, labels) is shown as plain text, never as HTML. Issue bodies are read only to
+  work out the status; they are never shown or stored.
 
 ## Status, worked out from the issue (one source: `statusOf`)
 
