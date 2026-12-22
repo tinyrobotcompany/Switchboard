@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (on merge of the pull request that adds this record).
+Superseded by [0016](0016-switchboard-uses-git-and-github.md) on 2026-12-22.
 
 ## Context
 

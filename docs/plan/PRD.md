@@ -55,11 +55,11 @@ There is one user: Simon. Plan follows the working model in the [Switchboard PRD
 
 - Not a general project-management tool. No Gantt charts, estimates, time tracking or team features.
 - It does not replace GitHub Projects. The board stays on GitHub. Switchboard shows a copy and links to it.
-- No automatic agent starts. An agent starts on a task only when Simon starts it.
+- No automatic agent starts. An agent starts on a task only when Simon starts it. (Narrowed by ADR-0017: the factory's Agent in Chief starts only after Simon approves, then launches the sub-agent workflows he approved.)
 - No automatic approval of plans, plan changes, launches or merges (same rule as ATT-03).
-- Switchboard never contacts GitHub itself. Agents do all GitHub reading and writing (ADR-0010).
-- No Git operations from the dashboard (Switchboard non-goal). Agents create their own branches and
-  worktrees, as they do today.
+- ~~Switchboard never contacts GitHub itself (ADR-0010).~~ Superseded by ADR-0016: Switchboard may use git and GitHub.
+- ~~No Git operations from the dashboard.~~ Superseded by ADR-0016. Agents still create their own branches and
+  worktrees.
 - No hosting, accounts or remote access (Switchboard non-goals apply).
 - No issue trackers other than GitHub in v1.
 
@@ -296,7 +296,7 @@ GitHub. The Plan tab links to the PR and shows when it is merged.
 | DSP-01 | From a ready issue, Simon starts a Claude Code or Codex agent in the issue's repository, in a Switchboard-owned tmux session (CTL-01). The agent creates its own branch and worktree as its first step, following `branch-discipline`. |
 | DSP-02 | The agent starts with a fixed first instruction that names the issue and tells it to read the issue's brief and the project's `AGENTS.md`. Switchboard does not paste the brief's text. |
 | DSP-03 | The session is linked to the issue, so PUI-07 can show it. A session started outside Switchboard is linked when its branch name contains the issue ID, ignoring letter case (`swb-171` matches `SWB-171`). |
-| DSP-04 | Starting an agent is never automatic and never bypasses any approval in the agent's own terminal (ATT-03). |
+| DSP-04 | Starting an agent is never automatic and never bypasses any approval in the agent's own terminal (ATT-03). Exception (ADR-0017): after Simon approves its plan, the factory's Agent in Chief launches its approved workflows without a launch prompt for each. |
 
 ### Feedback (FBK)
 
@@ -311,7 +311,7 @@ GitHub. The Plan tab links to the PR and shows when it is merged.
 | ID | Requirement |
 |---|---|
 | PSEC-01 | All Switchboard security rules (SEC-01 to SEC-05, ADR-0004) apply, unchanged. |
-| PSEC-02 | Switchboard never contacts GitHub and stores no GitHub token. All GitHub reading and writing is done by agents, through their own tools and Simon's `gh` login, with Simon's approvals (ADR-0010). |
+| PSEC-02 | Switchboard never contacts GitHub and stores no GitHub token. All GitHub reading and writing is done by agents, through their own tools and Simon's `gh` login, with Simon's approvals (ADR-0010). Superseded by ADR-0016: the backend may run fixed `git` and `gh` commands with Simon's `gh` login, and still stores no GitHub token. |
 | PSEC-03 | Session transcript content is never written to GitHub by Switchboard. |
 | PSEC-04 | Briefs never contain secrets. The secret masking used for session text is also applied to everything shown from plan files. |
 | PSEC-05 | Plan files are written by agents and treated as untrusted: they are checked against their schema and size limit before use, shown through the existing safe Markdown view (raw HTML shown as text, unsafe links inert), and never run. |
@@ -354,7 +354,7 @@ Simon decided on 2026-12-14:
 | D-01 | Where tasks live | GitHub issues are the only source of truth for tasks; the repository holds the PRD and ADRs |
 | D-02 | Codex as planner | Claude Code first; the Codex planner comes in PL5 |
 | D-03 | Brief sections | Keep the current long issue template, add **Read first**, and move the delivery rules into the project's `AGENTS.md` (BRF-01, BRF-04) |
-| D-04 | GitHub access from Switchboard | Switchboard never contacts GitHub. Agents read the board and write a local board copy; agents do all writing (ADR-0010) |
+| D-04 | GitHub access from Switchboard | Switchboard never contacts GitHub. Agents read the board and write a local board copy; agents do all writing (ADR-0010). Changed on 2026-12-22: Switchboard may use git and GitHub (ADR-0016) |
 | D-05 | Feature name | Plan |
 | D-06 | Gate labels | `phase:pl0`…`phase:pl5` for Plan inside Switchboard; other projects use `phase:gN` |
 | D-07 | Where this PRD lives | `docs/plan/PRD.md` |
