@@ -14,11 +14,11 @@ when Simon merges the pull request that adds it. Later changes supersede a recor
 | [0007](0007-mac-packages-built-and-checked-on-linux.md) | Mac packages built and checked on Linux, with no Mac in the release pipeline | Accepted |
 | [0008](0008-agent-state-read-from-its-screen.md) | What an agent is doing right now is read from its screen | Accepted |
 | [0009](0009-linux-through-homebrew-and-an-apt-repository.md) | Linux through Homebrew and a signed apt repository | Accepted |
-| [0010](0010-plan-reaches-github-only-through-agents.md) | Plan reaches GitHub only through agents; Switchboard never contacts GitHub | Superseded by 0016 |
+| [0010](0010-plan-reaches-github-only-through-agents.md) | Plan reaches GitHub only through agents; Switchboard never contacts GitHub | Accepted; partly superseded by 0016 |
 | [0011](0011-plan-state-file.md) | A plan state file joins the planner and the Plan tab | Accepted; partly superseded by 0013 |
 | [0012](0012-plan-workflow-definition.md) | One workflow definition, in custom-skills, as JSON | Accepted; partly superseded by 0014 |
 | [0013](0013-plan-replies-are-separate-files.md) | Simon's replies are separate files, each created once | Accepted |
 | [0014](0014-one-workflow-copy-per-version.md) | One copy of each workflow version, beside the plans | Accepted |
 | [0015](0015-background-shells-and-individual-stop.md) | Background shells are tracked independently, with individual stop controls | Accepted |
-| [0016](0016-switchboard-uses-git-and-github.md) | Switchboard may use git and GitHub, through fixed backend commands | Accepted |
+| [0016](0016-switchboard-uses-git-and-github.md) | Switchboard may read GitHub through fixed `gh` commands | Accepted |
 | [0017](0017-factory-agent-in-chief.md) | The factory starts an Agent in Chief when Simon approves an issue; Simon still approves every launch | Accepted |

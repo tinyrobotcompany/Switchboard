@@ -2,7 +2,8 @@
 
 ## Status
 
-Superseded by [0016](0016-switchboard-uses-git-and-github.md) on 2026-12-22.
+Accepted; partly superseded on 2026-12-22 by [0016](0016-switchboard-uses-git-and-github.md): Switchboard may
+now read GitHub through fixed `gh` commands. The board copy and its checks still stand.
 
 ## Context
 
