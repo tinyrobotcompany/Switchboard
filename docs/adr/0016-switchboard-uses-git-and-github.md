@@ -3,7 +3,8 @@
 ## Status
 
 Accepted (on merge of the pull request that adds this record). Decided by Simon on 2026-12-22.
-Supersedes [0010](0010-plan-reaches-github-only-through-agents.md).
+Supersedes [0010](0010-plan-reaches-github-only-through-agents.md). Amends rule 8 of
+[0004](0004-local-only-security-model.md) (no outbound calls) with a second recorded exception.
 
 ## Context
 
@@ -20,6 +21,9 @@ costs plan usage on every refresh.
   string. Arguments that come from a page, such as an issue number or a repository, are checked against
   a fixed pattern first.
 - **Only from a request that passed ADR-0004's checks**: local address, session token and origin.
+- **Local `git` is read-only** (status, log, branch and worktree lists, diffs). Any local write, such as
+  reset, checkout, branch or worktree removal, or clean, is a named action recorded in its rule file
+  before it is built, and never touches an agent's uncommitted work.
 - **Reading comes first.** Reads (issues, labels, pull requests, check results) need no further approval.
   Each write (for example a label or a comment) is a named action that Simon starts or that an approved
   factory run (ADR-0017) performs. The write is recorded in its rule file before it is built.

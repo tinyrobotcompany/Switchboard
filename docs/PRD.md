@@ -45,7 +45,7 @@ There is one user: Simon, on his own Mac. Switchboard must fit the way he alread
 
 - No hosting, accounts or remote access. Switchboard is local to one Mac.
 - It does not replace Claude Code's or Codex's own interfaces, and it does not automate approvals.
-- No editing of code or Git operations from the dashboard.
+- No editing of code from the dashboard. (Git operations: changed on 2026-12-22, ADR-0016.)
 - No support for agents other than Claude Code and Codex in v1.
 
 ## 5. Functional requirements
@@ -90,7 +90,7 @@ IDs are referenced by backlog issues and tests.
 |---|---|
 | ATT-01 | Receive Claude Code hook events (for example `Notification`, `Stop`) so "waiting for you" is shown within seconds. |
 | ATT-02 | Notify on attention states: highlight, optional sound and a macOS notification. Each can be turned on or off. |
-| ATT-03 | Workflow launch prompts and "don't ask again" choices are **only** answered in the real terminal. The dashboard offers no shortcut for them (ADR-0005). |
+| ATT-03 | Workflow launch prompts and "don't ask again" choices are **only** answered in the real terminal. The dashboard offers no shortcut for them (ADR-0005). Exception (ADR-0017): the coding factory's Agent in Chief, after Simon approves its plan in Switchboard, launches its approved workflows without a launch prompt. |
 | ATT-04 | Quick-reply buttons are allowed only for ordinary tool-permission prompts. They show the full prompt text and send exactly the keystroke the terminal expects. |
 
 ### Security (SEC)

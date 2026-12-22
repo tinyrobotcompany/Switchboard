@@ -56,7 +56,8 @@ There is one user: Simon. Plan follows the working model in the [Switchboard PRD
 - Not a general project-management tool. No Gantt charts, estimates, time tracking or team features.
 - It does not replace GitHub Projects. The board stays on GitHub. Switchboard shows a copy and links to it.
 - No automatic agent starts. An agent starts on a task only when Simon starts it. (Narrowed by ADR-0017: the factory's Agent in Chief starts only after Simon approves, then launches the sub-agent workflows he approved.)
-- No automatic approval of plans, plan changes, launches or merges (same rule as ATT-03).
+- No automatic approval of plans, plan changes, launches or merges (same rule as ATT-03). Exception
+  (ADR-0017): the factory's Agent in Chief launches the workflows Simon approved in its plan.
 - ~~Switchboard never contacts GitHub itself (ADR-0010).~~ Superseded by ADR-0016: Switchboard may use git and GitHub.
 - ~~No Git operations from the dashboard.~~ Superseded by ADR-0016. Agents still create their own branches and
   worktrees.
@@ -274,7 +275,8 @@ to the planner's terminal. He reads what the planner produced, answers its quest
 sends back each step with buttons. The terminal stays available and shows the same state.
 
 These approvals are Plan's own approval points (A1 to A7). They are not the agents' tool-permission
-or workflow-launch prompts, which stay in the real terminal (ATT-03, ADR-0005). Merging a PR stays on
+or workflow-launch prompts, which stay in the real terminal (ATT-03, ADR-0005; the factory's Agent in
+Chief is the one exception, ADR-0017). Merging a PR stays on
 GitHub. The Plan tab links to the PR and shows when it is merged.
 
 | ID | Requirement |

@@ -3,7 +3,8 @@
 ## Status
 
 Accepted (on merge of the pull request that adds this record). Amended 2026-12-02 with Simon's decisions on
-the port, the start command and the browser session (see "Decisions of 2026-12-02").
+the port, the start command and the browser session (see "Decisions of 2026-12-02"). Rule 8 amended on
+2026-12-22 by ADR-0016 (git and GitHub).
 
 ## Context
 
@@ -39,7 +40,8 @@ A compromise would effectively mean remote code execution on Simon's Mac.
 7. **Input is only for owned sessions.** The WebSocket accepts keystrokes only for sessions on the
    `switchboard` tmux socket. Session ids are checked against the live list, never interpolated.
 8. **No exfiltration.** No outbound network calls, no telemetry, and transcript content is never
-   written to Switchboard's own logs. One recorded exception: the once-a-day update check (decision of 2026-12-09).
+   written to Switchboard's own logs. Recorded exceptions: the once-a-day update check (decision of 2026-12-09) and the fixed `git` and `gh`
+   commands of ADR-0016 (decision of 2026-12-22).
 9. **Hook endpoint** accepts only JSON up to 1 MB, with the token header, from `127.0.0.1`.
 
 ## Decisions of 2026-12-02 (Simon)
@@ -176,3 +178,9 @@ SWB-040 (server, token and checks), SWB-041 (SSE), SWB-042 (static serving and C
 
 Any need for remote access, a second user or a new inbound endpoint (the image drop of 2026-12-11 was reviewed under
 this rule).
+
+## Decision of 2026-12-22 (Simon): git and GitHub
+
+Rule 8 gains a second recorded exception: the backend may run the fixed `git` and `gh` commands that
+[ADR-0016](0016-switchboard-uses-git-and-github.md) allows, with Simon's `gh` login. They reach GitHub only; they
+send no session or transcript content, and only a request that passed rules 1 to 5 can start one.

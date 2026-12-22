@@ -3,7 +3,9 @@
 ## Status
 
 Accepted (on merge of the pull request that adds this record). Decided by Simon on 2026-12-22.
-Changes the Plan PRD non-goal "No automatic agent starts" and DSP-04.
+Partly supersedes [0005](0005-approvals-stay-in-the-real-terminal.md) (workflow launch prompts in the
+real terminal), for these sessions only. Changes ATT-03 in the Switchboard PRD, and the Plan PRD non-goals
+"No automatic agent starts" and "No automatic approval of … launches", and DSP-04.
 
 ## Context
 
