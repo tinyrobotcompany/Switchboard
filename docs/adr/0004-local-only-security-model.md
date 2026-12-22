@@ -182,5 +182,5 @@ this rule).
 ## Decision of 2026-12-22 (Simon): reading GitHub
 
 Rule 8 gains a second recorded exception: the backend may run the fixed, read-only `gh` commands that
-[ADR-0016](0016-switchboard-uses-git-and-github.md) allows, with Simon's `gh` login, started only by a request
-that passed rules 1 to 5. They send GitHub only the command's checked arguments.
+[ADR-0016](0016-switchboard-uses-git-and-github.md) allows, with Simon's `gh` login, started only by a POST
+that passed rules 1 to 5, so the session cookie, Host and Origin are all checked; a GET never starts `gh`. They send GitHub only the command's checked arguments.

@@ -22,9 +22,12 @@ is slow and costs plan usage on every refresh.
   when a factory step needs it.
 - **Fixed commands.** Each command is fixed in the code, with its arguments passed as a list, never as a
   shell string. Every argument that does not come from Switchboard's own code (a page, a plan or board
-  file, agent output) is checked against its pattern and may never start with `-`.
-- **Started only by a checked request**: one that passed ADR-0004's checks (local address, session token
-  and origin), for example opening or refreshing the factory board. No timer starts one.
+  file, agent output) is checked against its pattern and may never start with `-`. Every command names its
+  repository with `--repo owner/name` and runs from Switchboard's state folder, outside any repository, so
+  `gh` never runs `git` in a checkout or reads its config.
+- **Started only by a checked request**: a POST that passed ADR-0004's checks (local address, session
+  cookie, Host, and Origin, which rule 4 requires on every state-changing request), for example opening or
+  refreshing the factory board. A GET never starts `gh`, and no timer does.
 - **What comes back is untrusted.** Issue and PR text is written by other people. The answer is parsed
   against a schema, limited to 1 MB, masked for secrets and shown only through the safe Markdown view, as
   the board copy is (ADR-0010).
@@ -50,8 +53,9 @@ is slow and costs plan usage on every refresh.
 ## Validation
 
 - A table-driven test covers every command: arguments are passed as a list, it only reads, and a value
-  outside its pattern (or starting with `-`) is refused before any process starts.
-- A request without a valid session token or origin never starts a `gh` process.
+  outside its pattern (or starting with `-`) is refused before any process starts; each names `--repo` and
+  runs from the state folder.
+- A request without a valid session cookie or Origin, or any GET, never starts a `gh` process.
 - An oversized, malformed or HTML-bearing answer is refused or shown as text; a timeout or a missing
   `gh` shows a message, not an error page.
 
