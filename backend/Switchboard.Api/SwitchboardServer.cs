@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Options;
 using Switchboard.Api.Events;
+using Switchboard.Api.Factory;
 using Switchboard.Api.Plans;
 using Switchboard.Api.Security;
 using Switchboard.Api.Terminals;
@@ -42,6 +43,7 @@ public static class SwitchboardServer
         builder.Services.AddHostedService<PlanWatchService>(); // Reads the plans before the server answers (#168).
         builder.Services.AddHostedService<TokenPublisher>(); // Writes the token once the server is listening.
         builder.Services.AddUpdateCheck();
+        builder.Services.AddFactory(); // The factory board reads GitHub through gh (ADR-0016).
         // Agents run on Switchboard's own tmux server (ADR-0002); tests point it at a throwaway socket.
         builder.Services.AddSingleton<ITerminalHost>(_ => new TmuxTerminalHost(new TmuxOptions
         {
@@ -74,6 +76,7 @@ public static class SwitchboardServer
         app.MapPlanReplies();
         app.MapPlanKeeping();
         app.MapPlanConnect();
+        app.MapFactory();
         return app;
     }
 
