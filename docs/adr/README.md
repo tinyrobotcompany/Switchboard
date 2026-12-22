@@ -14,7 +14,7 @@ when Simon merges the pull request that adds it. Later changes supersede a recor
 | [0007](0007-mac-packages-built-and-checked-on-linux.md) | Mac packages built and checked on Linux, with no Mac in the release pipeline | Accepted |
 | [0008](0008-agent-state-read-from-its-screen.md) | What an agent is doing right now is read from its screen | Accepted |
 | [0009](0009-linux-through-homebrew-and-an-apt-repository.md) | Linux through Homebrew and a signed apt repository | Accepted |
-| [0010](0010-plan-reaches-github-only-through-agents.md) | Plan reaches GitHub only through agents; Switchboard never contacts GitHub | Accepted; partly superseded by 0016 |
+| [0010](0010-plan-reaches-github-only-through-agents.md) | Plan reaches GitHub only through agents (its "Switchboard never contacts GitHub" is replaced by 0016's read-only `gh` reads) | Accepted; partly superseded by 0016 |
 | [0011](0011-plan-state-file.md) | A plan state file joins the planner and the Plan tab | Accepted; partly superseded by 0013 |
 | [0012](0012-plan-workflow-definition.md) | One workflow definition, in custom-skills, as JSON | Accepted; partly superseded by 0014 |
 | [0013](0013-plan-replies-are-separate-files.md) | Simon's replies are separate files, each created once | Accepted |
