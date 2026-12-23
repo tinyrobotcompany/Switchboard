@@ -22,6 +22,10 @@ GitHub. Refresh shows a change made on GitHub. "Other repository…" shows any o
   **Read them again**, and never "No repository yet". A refused name (FB19) that did not come from the field is shown
   in the board's failure line with **Try again**, like any other failure (FB8). A name refused from the field leaves the
   screen as it was (the board shown before, or the choose prompt) and shows its message beside the field only.
+- FB32 Starting a read never loses the keyboard place: the control pressed keeps focus while the read runs, marked
+  unavailable (`aria-disabled`) rather than `disabled`, and pressing it again starts nothing. **Try again** goes away
+  while the read runs, so it hands focus to **Refresh** first. **Read them again** goes away once the list is read, so
+  it hands focus to **Other repository…** first (to the field when that is open).
 - FB2 The tab first lists the **repositories Switchboard knows**: the repository folder of each plan (`plan.json`
   `repository.path`; archived plans not included) and of each agent session (its repository, else its working folder).
   Each is shown as `owner/name` with what uses it: "1 agent" or "2 agents", then "plan a" or "plans a, b", joined by " · ". Repositories with an agent
@@ -45,7 +49,7 @@ GitHub. Refresh shows a change made on GitHub. "Other repository…" shows any o
 - FB6 Epics (label `epic`) are not work items: they are not counted or grouped. An issue whose body names a parent
   ("Parent issue: … #165") shows the parent's number and title ("Part of #165 Plan: from idea …").
 
-- FB7 **Refresh** reads the board again. While a read runs, the repository buttons, Show issues and Refresh are disabled and the board says
+- FB7 **Refresh** reads the board again. While a read runs, the repository buttons, Show issues and Refresh are unavailable (FB32) and the board says
   "Reading issues from GitHub…"; Enter in the field starts nothing either, so only one read runs at a time.
 - FB8 States, each in words: no repository chosen yet ("Choose a repository to see its open issues"); reading; no open issues ("tinyrobotcompany/Switchboard has no open issues"); failure (FB21), with **Try again**.
 - FB9 Keyboard: every control is reachable by Tab with a visible focus; the

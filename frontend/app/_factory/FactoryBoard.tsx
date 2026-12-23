@@ -74,6 +74,7 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
   const shownBefore = useRef<{ chosen: string | null; read: Read }>({ chosen: null, read: { kind: 'idle' } })
   useEffect(() => { if (read.kind !== 'reading') shownBefore.current = { chosen, read } }, [chosen, read])
   const field = useRef<HTMLInputElement>(null)
+  const otherButton = useRef<HTMLButtonElement>(null) // FB32: Read them again hands focus here before it goes away
   const messageId = useId()
 
   const show = useCallback(async (repository: string, fromField = false) => {
@@ -142,11 +143,8 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
   }, [signedIn, shown, show, listAsked])
 
   const busy = read.kind === 'reading'
-  const openOther = () => {
-    setOtherOpen(true)
-    requestAnimationFrame(() => field.current?.focus())
-  }
-  useEffect(() => { if (otherOpen) field.current?.focus() }, [otherOpen])
+  const openOther = () => setOtherOpen(true)
+  useEffect(() => { if (otherOpen) field.current?.focus() }, [otherOpen]) // the field takes focus when it opens
   const showOther = () => { if (other.trim() !== '') void show(other.trim(), true) }
   const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
@@ -163,7 +161,7 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
         {known === 'failed' && (
           <div className="flex flex-wrap items-center gap-3">
             <p className="m-0 text-[13px] text-attn">Switchboard could not read its repositories.</p>
-            <button type="button" onClick={() => setListAsked((count) => count + 1)}
+            <button type="button" onClick={() => { (otherButton.current ?? field.current)?.focus(); setListAsked((count) => count + 1) }}
               className="rounded-lg border border-line px-3 py-1.5 text-[13px] text-text">Read them again</button>
           </div>
         )}
@@ -172,16 +170,16 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
         )}
         <div className="flex flex-wrap gap-2">
           {(Array.isArray(known) ? known : []).map((repository) => (
-            <button key={repository.repository} type="button" disabled={busy} onClick={() => void show(repository.repository)}
+            <button key={repository.repository} type="button" aria-disabled={busy} onClick={() => void show(repository.repository)}
               aria-pressed={chosen === repository.repository}
-              className={`flex flex-col items-start rounded-lg border px-3 py-2 text-left disabled:opacity-60 ${
+              className={`flex flex-col items-start rounded-lg border px-3 py-2 text-left aria-disabled:opacity-60 ${
                 chosen === repository.repository ? 'border-accent bg-raised' : 'border-line'}`}>
               <span className="font-mono text-[13px] font-semibold text-text">{repository.repository}</span>
               <span className="text-xs text-muted"> {repository.uses}</span>
             </button>
           ))}
           {!otherOpen && (
-            <button type="button" onClick={openOther} className="rounded-lg border border-dashed border-line px-3 py-2 text-[13px] text-text">
+            <button ref={otherButton} type="button" onClick={openOther} className="rounded-lg border border-dashed border-line px-3 py-2 text-[13px] text-text">
               Other repository…
             </button>
           )}
@@ -194,8 +192,8 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
                 onChange={(event) => setOther(event.target.value)} onKeyDown={onKey}
                 aria-invalid={refused ? 'true' : undefined} aria-describedby={refused ? messageId : undefined}
                 className="w-72 rounded-lg border border-line bg-surface px-3 py-1.5 font-mono text-[13px] text-text" />
-              <button type="button" disabled={busy} onClick={showOther}
-                className="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-semibold text-bg disabled:opacity-60">
+              <button type="button" aria-disabled={busy} onClick={showOther}
+                className="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-semibold text-bg aria-disabled:opacity-60">
                 Show issues
               </button>
             </div>
@@ -210,6 +208,7 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
 }
 
 function BoardPart({ read, chosen, busy, onRefresh }: { read: Read; chosen: string | null; busy: boolean; onRefresh: () => void }) {
+  const refresh = useRef<HTMLButtonElement>(null) // FB32: Try again hands focus here before it goes away
   if (chosen === null) return <p className="m-0 text-muted">Choose a repository to see its open issues</p>
   const board = read.kind === 'board' ? read.board : null
   return (
@@ -218,8 +217,8 @@ function BoardPart({ read, chosen, busy, onRefresh }: { read: Read; chosen: stri
         <h2 id="factory-board" className="m-0 text-lg font-semibold">
           Issues in <span className="font-mono">{board?.repository ?? chosen}</span>
         </h2>
-        <button type="button" disabled={busy} onClick={onRefresh}
-          className="rounded-lg border border-line px-3 py-1.5 text-[13px] text-text disabled:opacity-60">
+        <button ref={refresh} type="button" aria-disabled={busy} onClick={onRefresh}
+          className="rounded-lg border border-line px-3 py-1.5 text-[13px] text-text aria-disabled:opacity-60">
           Refresh
         </button>
       </div>
@@ -231,7 +230,7 @@ function BoardPart({ read, chosen, busy, onRefresh }: { read: Read; chosen: stri
       {read.kind === 'failed' && (
         <div className="flex flex-wrap items-center gap-3">
           <p className="m-0 text-[13px] text-attn">{read.message}</p>
-          <button type="button" onClick={onRefresh} className="rounded-lg border border-line px-3 py-1.5 text-[13px] text-text">Try again</button>
+          <button type="button" onClick={() => { refresh.current?.focus(); onRefresh() }} className="rounded-lg border border-line px-3 py-1.5 text-[13px] text-text">Try again</button>
         </div>
       )}
       {board?.truncated && <p className="m-0 text-[13px] text-muted">Showing the first 200 open issues and pull requests</p>}

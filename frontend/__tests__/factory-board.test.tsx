@@ -167,7 +167,7 @@ describe('the Factory tab', () => {
     expect(await screen.findByText('tinyrobotcompany/Switchboard has no open issues')).toBeTruthy()
   })
 
-  test('while reading, the controls are disabled and it says so; Refresh reads again', async () => { // FB7
+  test('while reading, the controls are unavailable and it says so; Refresh reads again', async () => { // FB7
     let release: (value: ReturnType<typeof answer>) => void = () => {}
     const slow = new Promise<ReturnType<typeof answer>>((resolve) => { release = resolve })
     const fetchMock = serve({ boards: [answer(200, board()), slow] })
@@ -176,12 +176,67 @@ describe('the Factory tab', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     expect(await screen.findByText('Reading issues from GitHub…')).toBeTruthy()
-    expect((screen.getByRole('button', { name: 'Refresh' }) as HTMLButtonElement).disabled).toBe(true)
-    expect((screen.getByRole('button', { name: /^simonholmes001\/voxa/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Refresh' }).getAttribute('aria-disabled')).toBe('true')
+    expect(screen.getByRole('button', { name: /^simonholmes001\/voxa/ }).getAttribute('aria-disabled')).toBe('true')
     await act(async () => release(answer(200, board({ counts: { ready: 9, inProgress: 0, needsDecision: 0, blocked: 0, notReady: 0 } }))))
 
     expect(boardReads(fetchMock)).toHaveLength(2)
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('9 ready'))
+  })
+
+  // FB32: one case per control that starts a read. The pressed control keeps focus, says it is unavailable, and a
+  // second press starts nothing; the read then ends with focus still there.
+  const starters: { name: string; readsFirst: number; press: () => Promise<HTMLElement> }[] = [
+    { name: 'Refresh', readsFirst: 1, press: async () => {
+      await choose('tinyrobotcompany/Switchboard')
+      return screen.getByRole('button', { name: 'Refresh' })
+    } },
+    { name: 'a repository button', readsFirst: 0, press: async () => screen.findByRole('button', { name: /^simonholmes001\/voxa/ }) },
+    { name: 'Show issues', readsFirst: 0, press: async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Other repository…' }))
+      const field = screen.getByRole('textbox', { name: 'Repository' })
+      await waitFor(() => expect(document.activeElement).toBe(field)) // the field takes focus when it opens (FB27)
+      fireEvent.change(field, { target: { value: 'simonholmes001/voxa' } })
+      return screen.getByRole('button', { name: 'Show issues' })
+    } },
+  ]
+  test.each(starters)('pressing $name keeps the keyboard focus on it while the read runs', async ({ readsFirst, press }) => { // FB32
+    let release: (value: ReturnType<typeof answer>) => void = () => {}
+    const slow = new Promise<ReturnType<typeof answer>>((resolve) => { release = resolve })
+    const fetchMock = serve({ boards: [...Array(readsFirst).fill(answer(200, board())), slow] })
+    showBoard()
+    const control = await press()
+    const readsBefore = boardReads(fetchMock).length
+    control.focus()
+    expect(document.activeElement).toBe(control) // precondition: it had focus
+
+    fireEvent.click(control)
+    expect(await screen.findByText('Reading issues from GitHub…')).toBeTruthy()
+    expect(document.activeElement).toBe(control)
+    expect((control as HTMLButtonElement).disabled).toBe(false) // a browser moves focus off a disabled button
+    expect(control.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(control)
+    await act(async () => release(answer(200, board())))
+
+    expect(boardReads(fetchMock)).toHaveLength(readsBefore + 1)
+    expect(document.activeElement).toBe(control)
+    expect(control.getAttribute('aria-disabled')).toBe('false')
+  })
+
+  test('Try again hands the keyboard focus to Refresh before it goes away', async () => { // FB32
+    let release: (value: ReturnType<typeof answer>) => void = () => {}
+    const slow = new Promise<ReturnType<typeof answer>>((resolve) => { release = resolve })
+    serve({ boards: [answer(503, { message: 'GitHub did not answer.' }), slow] })
+    showBoard()
+    fireEvent.click(await screen.findByRole('button', { name: /^tinyrobotcompany\/Switchboard/ }))
+    const again = await screen.findByRole('button', { name: 'Try again' })
+    again.focus()
+
+    fireEvent.click(again)
+    expect(await screen.findByText('Reading issues from GitHub…')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Refresh' }))
+    await act(async () => release(answer(200, board())))
   })
 
   test('Enter in the field while a read runs starts no second read', async () => { // FB7
@@ -194,7 +249,7 @@ describe('the Factory tab', () => {
     const field = screen.getByRole('textbox', { name: 'Repository' })
     fireEvent.change(field, { target: { value: 'simonholmes001/voxa' } })
     fireEvent.keyDown(field, { key: 'Enter' })
-    expect((screen.getByRole('button', { name: 'Show issues' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Show issues' }).getAttribute('aria-disabled')).toBe('true')
     await act(async () => release(answer(200, board())))
 
     expect(boardReads(fetchMock)).toEqual([{ repo: 'tinyrobotcompany/Switchboard' }])
@@ -348,6 +403,23 @@ describe('the Factory tab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Read them again' }))
 
     expect(await screen.findByRole('button', { name: /^tinyrobotcompany\/Switchboard/ })).toBeTruthy()
+  })
+
+  test('Read them again hands the keyboard focus to Other repository… before it goes away', async () => { // FB32
+    let calls = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/api/factory/repositories') return calls++ === 0 ? answer(500, {}) : answer(200, { repositories: known })
+      return answer(404, {})
+    }))
+    showBoard()
+    const again = await screen.findByRole('button', { name: 'Read them again' })
+    again.focus()
+
+    fireEvent.click(again)
+    await screen.findByRole('button', { name: /^tinyrobotcompany\/Switchboard/ })
+
+    expect(screen.queryByRole('button', { name: 'Read them again' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Other repository…' }))
   })
 
   test('every control is a real button or field, reachable by Tab', async () => { // FB9
