@@ -69,7 +69,7 @@ public static partial class PlanEndpoints
                     kind = good.Output.GetProperty("kind"),
                     parts = good.Output.GetProperty("parts"),
                 };
-                return Results.Json(new { output = shown, revision = good.Revision, review = good.Review }, SessionContract.JsonOptions);
+                return Results.Json(new { output = output == "adrs" ? (object)good.Output : shown, revision = good.Revision, review = good.Review }, SessionContract.JsonOptions);
             case OutputRead.NotThere:
                 return Error(StatusCodes.Status404NotFound, OutputNotThere);
             case OutputRead.OtherKind:

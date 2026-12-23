@@ -99,6 +99,12 @@ Steps S1 to S10 run once per project, in this order, and none can be skipped. A 
 For existing repositories it matches the PRD on a dedicated documentation branch. New projects have
 no repository yet, so the review copy is the S6 deliverable and is retained for later transfer.
 
+**S7 clarification (Simon, 2026-12-23).** After A2, review the decision index and individual ADRs in
+the Plan tab. Comment or request a revision there. For new projects the private snapshot and explicit
+A3 approval in the tab replace the repository and merge requirements in SPEC-03 and SPEC-05.
+For existing projects the planner verifies Simon merged the reviewed documentation PR with the
+approved PRD, index and decisions. Switchboard never queries GitHub. Stop after A3.
+
 ### 5.2 Base questions
 
 Asked in S3 for every project, in this order. The tech stack group (Q-09 to Q-12) feeds the stack

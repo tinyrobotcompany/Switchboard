@@ -50,4 +50,22 @@ public sealed class PlanRepliesTests
     }
 
     private static JsonObject Table() => JsonNode.Parse(File.ReadAllText(PlanFixtures.PathOf("reply-cases.json")))!.AsObject();
+
+    [Fact]
+    public void Existing_projects_require_a_merge_for_A3() // ADR4
+    {
+        var plan = PlanFixtures.Plan("good/plant-care-a2");
+        plan["repository"]!["isNew"] = false;
+        plan["waitingFor"]!["approval"] = "A3";
+        plan["waitingFor"]!["step"] = "S7";
+        var reply = new PlanReply((string)plan["id"]!, (long)plan["revision"]!, "approve", "A3", null, null);
+        Assert.NotEmpty(PlanReplies.Problems(reply, PlanFixtures.Element(plan)));
+        foreach (var kind in new[] { "comment", "requestChanges" })
+        {
+            Assert.Empty(PlanReplies.Problems(reply with { Kind = kind, Text = "Explain" }, PlanFixtures.Element(plan)));
+        }
+
+        plan["repository"]!["isNew"] = true;
+        Assert.Empty(PlanReplies.Problems(reply, PlanFixtures.Element(plan)));
+    }
 }

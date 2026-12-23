@@ -299,14 +299,33 @@ export interface StackReview {
 
 /** The review, and the plan revision the server read it at, which a decision on it is sent for (APB20, APU13). */
 export interface Prd { markdown: string; parts: { id: string; label: string }[] }
-export type ReviewRead = { output: { id: string; title: string }; revision: number; review: StackReview | Prd } | { error: string }
+export interface Decisions extends Prd {
+  decisions: { file: string; title: string; markdown: string }[]
+  pullRequest: string | null
+}
+export type ReviewRead = { output: { id: string; title: string }; revision: number; review: StackReview | Prd | Decisions } | { error: string }
 
 /** GET /api/plans/{id}/outputs/{output} (APB1, APU2): the review, or the server's sentence as it is. */
-export async function readStackReview(planId: string, outputId: string, prd = false): Promise<ReviewRead> {
+export async function readStackReview(planId: string, outputId: string, prd = false, existing?: boolean): Promise<ReviewRead> {
   try {
     const response = await fetch(`/api/plans/${encodeURIComponent(planId)}/outputs/${encodeURIComponent(outputId)}`, { credentials: 'same-origin' })
-    if (!response.ok) return { error: await reasonFor(response, prd ? 'read the PRD' : 'read the stack review') }
+    if (!response.ok) return { error: await reasonFor(response, existing !== undefined ? 'read the decisions' : prd ? 'read the PRD' : 'read the stack review') }
     const body = (await response.json().catch(() => null)) as unknown
+    if (existing !== undefined) {
+      const bad = { error: 'These architecture decisions could not be read.' }
+      if (!isObject(body) || !isObject(body.output) || body.output.id !== outputId || body.output.kind !== 'files'
+        || !isString(body.output.title) || !listOf(body.output.parts, ['id','label'])
+        || typeof body.revision !== 'number' || !Number.isSafeInteger(body.revision)
+        || !isObject(body.review) || !isString(body.review.index) || !body.review.index.trim()
+        || !listOf(body.review.decisions,['file','title','markdown'])) return bad
+      const {pullRequest} = body.output
+      if (existing ? !isString(pullRequest) || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*$/.test(pullRequest) : pullRequest !== null) return bad
+      const parts = body.output.parts as Prd['parts']
+      const decisions = body.review.decisions as Decisions['decisions']
+      if (parts.length !== decisions.length || decisions.some((item,i) => !item.markdown.trim() || parts[i].id !== 'ADR-'+item.file.slice(0,4))) return bad
+      return { output: { id: outputId, title: body.output.title }, revision: body.revision,
+        review: { markdown: body.review.index, decisions, parts, pullRequest: pullRequest as string | null } }
+    }
     if (prd) {
       if (!isObject(body) || !isObject(body.output) || body.output.id !== outputId || body.output.kind !== 'document'
         || !isString(body.output.title) || !listOf(body.output.parts, ['id', 'label'])
