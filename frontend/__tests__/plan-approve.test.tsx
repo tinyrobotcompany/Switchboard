@@ -44,7 +44,7 @@ function serve(plans: () => PlanEntry[], { review = () => answer(200, reviewOf()
     if (url === '/api/plans' && method === 'GET') return answer(200, { plans: plans(), starting: [] })
     if (method === 'GET') {
       reads.push(url)
-      return url === ReviewUrl || url === '/api/plans/plant-care/outputs/prd' ? review() : answer(404, { error: 'not here' })
+      return url === ReviewUrl || url === '/api/plans/plant-care/outputs/adrs' || url === '/api/plans/plant-care/outputs/prd' ? review() : answer(404, { error: 'not here' })
     }
     posted.push({ url, body: JSON.parse(String(init.body)) })
     return reply()
@@ -102,7 +102,7 @@ describe('opening the review (APU1, APU2)', () => {
 
   test.each([
     ['A1 whose output is not a stack review', 'A1', 'document', false],
-    ['another approval whose output is a stack review', 'A3', 'stackReview', true],
+    ['another approval whose output is a stack review', 'A3', 'stackReview', false],
   ])('the button follows the output\'s kind, not the approval: %s (APU1)', async (_, approval, kind, offered) => {
     const plan = a1()
     const loose = plan as unknown as { outputs: { id: string; kind: string }[]; waitingFor: { approval: string; outputs: string[] } }
@@ -492,7 +492,7 @@ describe('deciding (APU7–APU10)', () => {
     const plan = a1()
     const loose = plan as unknown as { outputs: { id: string; kind: string }[]; waitingFor: { approval: string; outputs: string[] } }
     loose.outputs[0] = { ...loose.outputs[0], id: 'tech-review' }
-    loose.waitingFor = { ...loose.waitingFor, approval: 'A3', outputs: ['tech-review'] }
+    loose.waitingFor = { ...loose.waitingFor, approval: 'A4', outputs: ['tech-review'] }
     const posted: { url: string; body: unknown }[] = []
     const reads: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -505,15 +505,15 @@ describe('deciding (APU7–APU10)', () => {
       return answer(201, { sent: 1, notice: 'sent' })
     }))
     const list = await showList()
-    fireEvent.click(within(list).getByRole('button', { name: 'Review A3' }))
-    const view = await screen.findByRole('region', { name: 'Stack review for A3' })
+    fireEvent.click(within(list).getByRole('button', { name: 'Review A4' }))
+    const view = await screen.findByRole('region', { name: 'Stack review for A4' })
     await within(view).findByRole('table', { name: 'Stack review' })
 
     expect(reads).toEqual(['/api/plans/plant-care/outputs/tech-review'])
-    fireEvent.click(button(view, 'Approve A3'))
+    fireEvent.click(button(view, 'Approve A4'))
     fireEvent.click(button(dialog('Approve the stack review?'), 'Approve'))
     await waitFor(() => expect(posted).toHaveLength(1))
-    expect(posted[0]).toEqual({ url: RepliesUrl, body: { revision: 31, replies: [{ kind: 'approve', target: 'A3', text: null }] } })
+    expect(posted[0]).toEqual({ url: RepliesUrl, body: { revision: 31, replies: [{ kind: 'approve', target: 'A4', text: null }] } })
   })
 
   test('Request changes needs a comment of at most 4,000 characters, counted as the server counts them (APU8, APU14)', async () => {
@@ -1097,5 +1097,68 @@ describe('S6 PRD1 PRD2 PRD3 PRD4', () => {
     expect(list.textContent).toContain('PRD approved')
     expect(list.querySelector('[aria-current=step]')).toBeNull()
     expect(list.textContent).not.toMatch(/Planner working|Next approval/)
+  })
+})
+
+describe('S7 architecture decisions', () => {
+  const link = 'https://github.com/example/plant-care/pull/42'
+  const output = {id:'adrs', kind:'files', step:'S7', title:'Architecture decisions', parts:[{id:'ADR-0001', label:'Storage'}]}
+  const review = {index:'[Storage](0001-storage.md)', decisions:[{file:'0001-storage.md', title:'Storage', layer:'data-storage', markdown:'# Storage\n\n**Local** ![bad](https://example.com/pixel)'}]}
+  function setup(existing = false, done = false) {
+    const plan = structuredClone(waitingForA2) as unknown as PlanState
+    plan.repository.isNew = !existing
+    plan.steps[5].status = 'done'
+    plan.steps[6].status = done ? 'done' : 'waitingForSimon'
+    plan.waitingFor = done ? null : {kind:'approval', approval:'A3',step:'S7',outputs:['adrs']}
+    const item = {...output,pullRequest:existing ? link : null}
+    plan.outputs = [item]
+    return {plan, ...serve(() => [entry(plan)], {review:()=>answer(200,{revision:plan.revision,output:item,review})})}
+  }
+  test.each([true,false])('ADR1 ADR2 ADR3 ADR4 read, comment and use the correct approval path (existing %s)', async existing => {
+    const {posted} = setup(existing)
+    fireEvent.click(button(await showList(),'Review A3'))
+    const view = await screen.findByRole('region',{name:'Architecture decisions for A3'})
+    fireEvent.click(await within(view).findByText(/ADR-0001.*Storage/,{selector:'summary'}))
+    expect(view.querySelector('details strong')?.textContent).toBe('Local')
+    expect(view.querySelector('img')).toBeNull()
+    fireEvent.change(within(view).getByLabelText('Comment on'),{target:{value:'ADR-0001'}})
+    fireEvent.change(within(view).getByLabelText('Comment'),{target:{value:'Why local?'}})
+    fireEvent.click(button(view,'Send comment'))
+    await within(view).findByText(/Comment saved/)
+    expect(posted[0].body).toMatchObject({replies:[{kind:'comment',target:'A3',part:{output:'adrs',id:'ADR-0001'}}]})
+    if (existing) {
+      expect(view.querySelector('a[href="'+link+'"]')).toBeTruthy()
+      expect(within(view).queryByText('Approve A3')).toBeNull()
+      requestChanges(view,'Use cloud storage')
+      fireEvent.click(button(view,'Send'))
+      fireEvent.click(button(screen.getByRole('dialog'),'Send request'))
+      await waitFor(()=>expect(posted[1]?.body).toMatchObject({replies:[{kind:'requestChanges',target:'A3',text:'Use cloud storage'}]}))
+    } else {
+      fireEvent.click(button(view,'Approve A3'))
+      fireEvent.click(button(screen.getByRole('dialog'),'Approve'))
+      await waitFor(()=>expect(posted[1]?.body).toMatchObject({replies:[{kind:'approve',target:'A3'}]}))
+      fireEvent.click(await within(view).findByRole('button',{name:/Show the architecture decisions/}))
+      expect(view.textContent).toContain('Local')
+    }
+  })
+  test('ADR3 revised decisions preserve an unsent comment and disable the stale draft',async()=>{
+    vi.useFakeTimers({shouldAdvanceTime:true})
+    const {plan,posted} = setup()
+    fireEvent.click(button(await showList(),'Review A3'))
+    const view = await screen.findByRole('region',{name:'Architecture decisions for A3'})
+    fireEvent.change(await within(view).findByLabelText('Comment'),{target:{value:'My decision note'}})
+    plan.revision++
+    if (plan.waitingFor?.kind === 'approval') plan.waitingFor.approvalRevision = plan.revision
+    await act(()=>vi.advanceTimersByTimeAsync(PlanRefreshMs))
+    expect(view.textContent).toContain('The architecture decisions have changed')
+    expect(view.textContent).toContain('My decision note')
+    expect(within(view).queryByText('Approve A3')).toBeNull()
+    expect(posted).toHaveLength(0)
+  })
+  test('ADR5 S7 ends without starting S8',async()=>{
+    setup(false,true)
+    const list = await showList()
+    expect(list.textContent).toContain('Architecture decisions approved')
+    expect(list.querySelector('[aria-current=step]')).toBeNull()
   })
 })

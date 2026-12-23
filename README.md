@@ -36,6 +36,11 @@ Codex sessions, and the points where they wait for you. It runs on your own Mac 
   to get another draft. **Approve A2** finishes S6. New projects keep their PRD with the plan. Existing
   repositories also have a copy at `docs/PRD.md` on a dedicated documentation branch. Deleting the plan
   permanently removes its review copies.
+- **Review architecture decisions** after A2. Update the planning skills and ask the planner to
+  continue S7 for an older plan. Open **Review A3** to expand decisions, comment or request changes.
+  For new projects, **Approve A3** keeps the files with the plan. For an existing repository, review
+  and merge the documentation PR when ready. Ask the planner to continue to verify the merge.
+  Both paths stop at S7.
 - **Connect a plan to its planner:** on the Plan tab, choose "Connect its planner", select the running Claude Code
   or Codex terminal, then confirm. Saved answers are announced to that terminal; Archive and Delete use the same
   selection. Plans created before private planner records were introduced need connecting once. When no planner is

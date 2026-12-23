@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import type { PlanEntry, PlanReplyItem, SendResult } from './api'
 
 export const complete = 'Technology approved. The next step is drafting the PRD.'
-export const prdComplete = 'PRD approved. S6 is complete.'
+export const prdComplete = 'PRD approved. Continue with the planner to draft architecture decisions.'
+export const decisionsComplete = 'Architecture decisions approved. S7 is complete.'
 export type Receipt = {
   revision: number
   result: Exclude<SendResult, {error: string}>
@@ -32,6 +33,7 @@ function elapsed(at?: string) {
 }
 
 export function decisionTitle(kind: Receipt['kind'], approval: string) {
+  if (kind === 'approve' && approval === 'A3') return 'You approved the architecture decisions'
   if (kind === 'approve' && approval === 'A2') return 'You approved the PRD'
   return kind === 'approve' ? 'You approved the tech stack' : 'You asked for changes'
 }
@@ -51,7 +53,7 @@ export function Delivery({ receipt, remaining = false, ended = false }: { receip
         : result.notice === 'waiting' ? <span>Saved. The planner is told once it finishes what it is doing.</span>
           : remaining ? null : <>
             <Activity label={decision ? 'Sent. The planner is reading your decision.' : 'Planner working'} />
-            {decision && <span>{targets[0] === 'A2' ? (kind === 'approve' ? 'Waiting for the planner to record PRD approval.' : 'The planner revises the PRD for your next review.') : kind === 'approve' ? complete : 'Next: the planner revises the stack review. You will review it again.'}</span>}
+            {decision && <span>{targets[0] === 'A3' ? (kind === 'approve' ? 'Waiting for the planner to record A3.' : 'The planner will revise the decisions.') : targets[0] === 'A2' ? (kind === 'approve' ? 'Waiting for the planner to record PRD approval.' : 'The planner revises the PRD for your next review.') : kind === 'approve' ? complete : 'Next: the planner revises the stack review. You will review it again.'}</span>}
             {!decision && <span>{kind === 'followUpsDone' ? 'The stack review comes next.'
               : kind === 'moreFollowUps' ? 'The next question will appear here.'
               : 'The card will change when there are follow-up questions or the next step starts.'} Nothing to do now.</span>}

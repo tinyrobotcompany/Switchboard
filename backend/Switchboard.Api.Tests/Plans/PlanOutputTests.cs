@@ -349,4 +349,79 @@ public sealed class PlanOutputTests : IDisposable
 
     private static async Task<string?> ErrorOf(HttpResponseMessage response) =>
         JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("error").GetString();
+
+    [Theory]
+    [InlineData("recorded")]
+    [InlineData("changed")]
+    [InlineData("malformed")]
+    [InlineData("missing record")]
+    [InlineData("bad index")]
+    [InlineData("bad entry")]
+    [InlineData("missing file")]
+    [InlineData("bad title")]
+    [InlineData("bad markdown")]
+    [InlineData("zero PR")]
+    [InlineData("leading zero")]
+    [InlineData("valid PR")]
+    public async Task Only_recorded_decisions_are_served(string variant) // ADR2
+    {
+        var other = state.AddFixture("good/plant-care-a2", "plant-care-adr");
+        var plan = state.ReadPlan(other);
+        plan["id"] = other;
+        plan["steps"]![5]!["status"] = "done";
+        plan["steps"]![6]!["status"] = "waitingForSimon";
+        plan["waitingFor"] = JsonNode.Parse("""{"kind":"approval","step":"S7","approval":"A3","outputs":["adrs"]}""");
+        plan["outputs"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"adrs","kind":"files","title":"Decisions","file":"adrs.json","step":"S7","pullRequest":null,"parts":[{"id":"ADR-0001","label":"Storage"}]}
+            """));
+        var file = Path.Combine(state.Plans, other, "adrs.json");
+        var content = variant == "malformed" ? "{}" : """
+            {"index":"[Storage](0001-storage.md)","decisions":[{"file":"0001-storage.md","title":"Storage","layer":"data-storage","markdown":"# Storage\npassword=never-show-me123456789"}]}
+            """;
+        if (variant is "zero PR" or "leading zero" or "valid PR")
+        {
+            plan["repository"]!["isNew"] = false;
+            plan["repository"]!["path"] = "/plants";
+            var number = variant == "zero PR" ? "0" : variant == "leading zero" ? "02" : "42";
+            plan["outputs"]![1]!["pullRequest"] = "https://github.com/example/plant-care/pull/" + number;
+        }
+
+        content = variant switch
+        {
+            "bad index" => """{"index":1,"decisions":[{}]}""",
+            "bad entry" => """{"index":"x","decisions":[false]}""",
+            "missing file" => """{"index":"x","decisions":[{}]}""",
+            "bad title" => """{"index":"[Storage](0001-storage.md)","decisions":[{"file":"0001-storage.md","title":1}]}""",
+            "bad markdown" => """{"index":"[Storage](0001-storage.md)","decisions":[{"file":"0001-storage.md","title":"Storage","markdown":{}}]}""",
+            _ => content,
+        };
+        File.WriteAllText(file, content);
+        if (variant != "missing record")
+        {
+            var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)));
+            plan["history"]!.AsArray().Add(new JsonObject
+            {
+                ["kind"] = "outputRecorded", ["target"] = "S7", ["text"] = $"adrs sha256 {hash}",
+                ["by"] = "planner", ["source"] = "planner", ["at"] = plan["updatedAt"]!.DeepClone(),
+            });
+        }
+
+        state.WritePlan(other, plan);
+        await AssertServedAsync(other);
+        if (variant == "changed")
+        {
+            File.AppendAllText(file, " ");
+        }
+
+        using var response = await GetAsync($"/api/plans/{other}/outputs/adrs");
+        Assert.Equal(variant is "recorded" or "valid PR" ? HttpStatusCode.OK : HttpStatusCode.Conflict, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("stack review", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("never-show", body, StringComparison.Ordinal);
+        if (variant == "recorded")
+        {
+            Assert.Contains("[hidden]", body, StringComparison.Ordinal);
+            Assert.Contains("0001-storage.md", body, StringComparison.Ordinal);
+        }
+    }
 }
