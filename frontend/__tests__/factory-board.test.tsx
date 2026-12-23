@@ -140,6 +140,8 @@ describe('the Factory tab', () => {
     expect(within(first).getByText('Ready for an agent')).toBeTruthy()
     expect(within(first).getByText('Part of #165 Plan: from idea')).toBeTruthy()
     const link = within(first).getByRole('link', { name: 'Open #12 on GitHub' })
+    expect(link.textContent).toBe('Open #12 on GitHub') // FB5: the words shown are its name (WCAG 2.5.3)
+    expect(link.getAttribute('aria-label')).toBeNull()
     expect(link.getAttribute('href')).toBe('https://github.com/tinyrobotcompany/Switchboard/issues/12')
     expect(link.getAttribute('target')).toBe('_blank')
     expect(link.getAttribute('rel')).toBe('noopener noreferrer')

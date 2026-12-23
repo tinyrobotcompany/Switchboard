@@ -316,9 +316,9 @@ function IssueCard({ item, repository }: { item: Item; repository: string }) {
           </p>
         )}
       </div>
-      <a href={`https://github.com/${repository}/issues/${item.number}`} target="_blank" rel="noopener noreferrer" aria-label={`Open #${item.number} on GitHub`}
+      <a href={`https://github.com/${repository}/issues/${item.number}`} target="_blank" rel="noopener noreferrer"
         className="whitespace-nowrap text-[13px] text-accent underline">
-        Open on GitHub
+        {`Open #${item.number} on GitHub`}
       </a>
     </article>
   )
