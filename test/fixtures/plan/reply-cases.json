@@ -1,6 +1,9 @@
 {
   "about": "Reply rules (contract 'Replies', replyProblems): read by .github/scripts/plan-contracts.test.mjs and the backend's Domain tests, so both apply the same rules. Each case: a good plan fixture, an optional patch to it, a reply (fields not given come from the plan) and the one problem expected, or null.",
   "cases": [
+    {"name":"ADR4 existing project A3 approve","plan":"switchboard-build","patch":{"waitingFor":{"kind":"approval","step":"S7","approval":"A3","outputs":["adrs"]}},"reply":{"kind":"approve","target":"A3","text":null},"problem":"Merge the documentation PR to approve A3."},
+    {"name":"ADR4 existing project A3 requestChanges","plan":"switchboard-build","patch":{"waitingFor":{"kind":"approval","step":"S7","approval":"A3","outputs":["adrs"]}},"reply":{"kind":"requestChanges","target":"A3","text":"Why?"},"problem":null},
+    {"name":"ADR4 existing project A3 comment","plan":"switchboard-build","patch":{"waitingFor":{"kind":"approval","step":"S7","approval":"A3","outputs":["adrs"]}},"reply":{"kind":"comment","target":"A3","text":"Why?"},"problem":null},
     {"name":"AR2 approve at 28","plan":"plant-care-a1","patch":{"waitingFor":{"kind":"approval","step":"S5","approval":"A1","outputs":["stack-review"],"approvalRevision":29}},"reply":{"kind":"approve","target":"A1","revision":28,"text":"Note"},"problem":"the plan has moved on: reload it"},
     {"name":"AR2 approve at 29","plan":"plant-care-a1","patch":{"waitingFor":{"kind":"approval","step":"S5","approval":"A1","outputs":["stack-review"],"approvalRevision":29}},"reply":{"kind":"approve","target":"A1","revision":29,"text":"Note"},"problem":null},
     {"name":"AR2 approve at 30","plan":"plant-care-a1","patch":{"waitingFor":{"kind":"approval","step":"S5","approval":"A1","outputs":["stack-review"],"approvalRevision":29}},"reply":{"kind":"approve","target":"A1","revision":30,"text":"Note"},"problem":null},

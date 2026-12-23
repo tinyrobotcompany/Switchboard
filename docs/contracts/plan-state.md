@@ -19,7 +19,7 @@ Files are 0600. `<state>` is `~/.switchboard` unless `Switchboard__StateDirector
 |---|---|---|
 | `plan.json` | [`plan-state.schema.json`](plan-state.schema.json) | 1 MiB |
 | A workflow version | `plan/workflow.schema.json` in `custom-skills` | 256 KiB |
-| An output file | Markdown for `document`; for `stackReview`, [`stack-review.schema.json`](stack-review.schema.json), see [stack-review.md](stack-review.md); `backlog` and `files` formats come with PL3 | 1 MiB |
+| An output file | Markdown for `document`; for `stackReview`, [`stack-review.schema.json`](stack-review.schema.json), see [stack-review.md](stack-review.md); S7 `files` use the decisions format below | 1 MiB |
 | A reply | [`plan-reply.schema.json`](plan-reply.schema.json) | 16 KiB |
 | `board.json` | [`board-copy.schema.json`](board-copy.schema.json), see [board-copy.md](board-copy.md) | 4 MiB |
 
@@ -61,11 +61,19 @@ ADR-0004 rule 4 requires only of state-changing requests; no CORS headers are se
 |---|---|
 | `GET /api/plans` | `{ "plans": [ entry ] }` |
 | `GET /api/plans/{id}` | one `entry`, or `404` for an invalid or unknown id |
-| `GET /api/plans/{id}/outputs/{output}` | `{ "output": { id, title, kind, parts }, "revision", "review" }` for a stack review or the S6 PRD |
+| `GET /api/plans/{id}/outputs/{output}` | `{ "output": { id, title, kind, parts }, "revision", "review" }` for a stack review, the S6 PRD or S7 decisions |
 
 An `entry` is `{ "plan": <plan.json, masked>, "workflow": { name, version, steps: [{id, name}], approvals: [{id, step,
 what}] } | null, "unreadable"?: true }`; `workflow` is `null` when the copy cannot be read. Changes reach the event
 stream as `plan` and `planRemoved` events (session-model.md).
+
+**S7 decisions.** Output `adrs` (kind `files`) names one private JSON snapshot. Its `index` is
+Markdown and `decisions` lists the reviewed files in part order. Each entry has a numbered
+`file` such as 0007-local-storage.md, a stack `layer` ID or null, a `title` and `markdown`.
+Part ADR-0007 names that decision. The endpoint checks the latest S7 recording and returns
+the masked snapshot in `review` and the masked output metadata including `pullRequest`.
+A3 accepts comments and change requests. New projects have no PR and accept direct tab
+approval. For existing repositories only the planner verifies the merged PR and records A3.
 
 **S6 PRD.** For output id `prd`, step S6, kind `document`, the same endpoint returns the masked UTF-8
 Markdown string in `review`. The output names its requirement parts. The same file and revision checks

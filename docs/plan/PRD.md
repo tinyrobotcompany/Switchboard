@@ -103,7 +103,7 @@ no repository yet, so the review copy is the S6 deliverable and is retained for 
 the Plan tab. Comment or request a revision there. For new projects the private snapshot and explicit
 A3 approval in the tab replace the repository and merge requirements in SPEC-03 and SPEC-05.
 For existing projects the planner verifies Simon merged the reviewed documentation PR with the
-approved PRD, index and decisions. Switchboard never queries GitHub. Stop after A3.
+approved PRD, index and decisions. Switchboard makes no GitHub calls for A3. Stop after A3.
 
 ### 5.2 Base questions
 
