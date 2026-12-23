@@ -63,6 +63,12 @@ public static partial class FactoryEndpoints
                 return unavailable!;
             }
 
+            if (board.Truncated) // FB17: an issue past the first 200, or a pull request closing it, would go unseen.
+            {
+                return Refuse(StatusCodes.Status409Conflict,
+                    $"{repository} has more than 200 open issues or pull requests, so Switchboard cannot tell whether #{issue} is ready.");
+            }
+
             var item = board.Items.FirstOrDefault(candidate => candidate.Number == issue);
             if (item is null)
             {

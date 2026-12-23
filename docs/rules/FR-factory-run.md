@@ -23,7 +23,9 @@ is going. A third start while two runs are going is refused in words.
   Neither ever reaches a command line except as `--repo owner/name` and the number, each one argument (FB20).
 - FR3 The issue must be **Ready now**: the server reads the board again with the FB20 commands and starts nothing
   unless the issue is open and Ready there. Otherwise it gets 409: "#N is not ready: <its reason>." (FB11 to FB15), or
-  "#N is not an open issue of owner/name." The page's own view is never trusted. A failed read gets the FB21 message
+  "#N is not an open issue of owner/name." The page's own view is never trusted. When that board is cut short
+  (FB17), nothing starts: 409 "owner/name has more than 200 open issues or pull requests, so Switchboard cannot tell
+  whether #N is ready." (Simon, 2026-12-23). A failed read gets the FB21 message
   with 503, and nothing starts.
 - FR4 The run's folder is the main checkout (the repository folder FB26 reads the remote from, never a worktree) of a
   folder Switchboard knows for that repository (FB2), compared without letter case. With several, the first in ordinal

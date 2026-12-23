@@ -394,6 +394,24 @@ public sealed class FactoryRunStartTests : IDisposable
         AssertNothingStarted();
     }
 
+    [Theory]
+    [InlineData("issues")]
+    [InlineData("pullRequests")]
+    public async Task A_board_cut_short_starts_nothing(string full) // FR3 FB17
+    {
+        KnownSwitchboard();
+        var many = full == "issues"
+            ? "[" + string.Join(",", Enumerable.Range(1, 200).Select(n => $$"""{"number":{{n}},"title":"Issue {{n}}","labels":[],"body":"## Acceptance criteria\n- [ ] ok\n","url":"https://github.com/tinyrobotcompany/Switchboard/issues/{{n}}"}""")) + "]"
+            : "[" + string.Join(",", Enumerable.Range(1000, 200).Select(n => $$"""{"number":{{n}},"isDraft":false,"closingIssuesReferences":[],"url":"https://github.com/tinyrobotcompany/Switchboard/pull/{{n}}"}""")) + "]";
+        File.WriteAllText(Path.Combine(bin, full == "issues" ? "issues.json" : "prs.json"), many);
+
+        var (status, body) = await StartAsync();
+
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Equal("tinyrobotcompany/Switchboard has more than 200 open issues or pull requests, so Switchboard cannot tell whether #12 is ready.", (string)body!["message"]!);
+        AssertNothingStarted();
+    }
+
     [Fact]
     public async Task A_failed_read_of_GitHub_starts_nothing() // FR3
     {
