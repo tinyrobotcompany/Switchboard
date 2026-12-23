@@ -76,7 +76,12 @@ public static partial class PlanEndpoints
                 return Error(StatusCodes.Status404NotFound, "This output type cannot be shown here.");
             case OutputRead.Unreadable unreadable:
                 logs.CreateLogger("Switchboard.Plans").LogWarning("An output of plan {Plan} could not be read: {Reason}.", id, unreadable.Reason);
-                return Error(StatusCodes.Status409Conflict, output == "prd" ? "This PRD could not be read." : "This stack review could not be read.");
+                return Error(StatusCodes.Status409Conflict, output switch
+                {
+                    "adrs" => "These architecture decisions could not be read.",
+                    "prd" => "This PRD could not be read.",
+                    _ => "This stack review could not be read.",
+                });
             case OutputRead.Changed:
                 return Error(StatusCodes.Status409Conflict, "The plan changed while it was read. Try again.");
             case OutputRead.Refused refused:

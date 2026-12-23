@@ -355,6 +355,14 @@ public sealed class PlanOutputTests : IDisposable
     [InlineData("changed")]
     [InlineData("malformed")]
     [InlineData("missing record")]
+    [InlineData("bad index")]
+    [InlineData("bad entry")]
+    [InlineData("missing file")]
+    [InlineData("bad title")]
+    [InlineData("bad markdown")]
+    [InlineData("zero PR")]
+    [InlineData("leading zero")]
+    [InlineData("valid PR")]
     public async Task Only_recorded_decisions_are_served(string variant) // ADR2
     {
         var other = state.AddFixture("good/plant-care-a2", "plant-care-adr");
@@ -370,6 +378,23 @@ public sealed class PlanOutputTests : IDisposable
         var content = variant == "malformed" ? "{}" : """
             {"index":"[Storage](0001-storage.md)","decisions":[{"file":"0001-storage.md","title":"Storage","layer":"data-storage","markdown":"# Storage\npassword=never-show-me123456789"}]}
             """;
+        if (variant is "zero PR" or "leading zero" or "valid PR")
+        {
+            plan["repository"]!["isNew"] = false;
+            plan["repository"]!["path"] = "/plants";
+            var number = variant == "zero PR" ? "0" : variant == "leading zero" ? "02" : "42";
+            plan["outputs"]![1]!["pullRequest"] = "https://github.com/example/plant-care/pull/" + number;
+        }
+
+        content = variant switch
+        {
+            "bad index" => """{"index":1,"decisions":[{}]}""",
+            "bad entry" => """{"index":"x","decisions":[false]}""",
+            "missing file" => """{"index":"x","decisions":[{}]}""",
+            "bad title" => """{"index":"[Storage](0001-storage.md)","decisions":[{"file":"0001-storage.md","title":1}]}""",
+            "bad markdown" => """{"index":"[Storage](0001-storage.md)","decisions":[{"file":"0001-storage.md","title":"Storage","markdown":{}}]}""",
+            _ => content,
+        };
         File.WriteAllText(file, content);
         if (variant != "missing record")
         {
@@ -389,8 +414,9 @@ public sealed class PlanOutputTests : IDisposable
         }
 
         using var response = await GetAsync($"/api/plans/{other}/outputs/adrs");
-        Assert.Equal(variant == "recorded" ? HttpStatusCode.OK : HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(variant is "recorded" or "valid PR" ? HttpStatusCode.OK : HttpStatusCode.Conflict, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("stack review", body, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("never-show", body, StringComparison.Ordinal);
         if (variant == "recorded")
         {

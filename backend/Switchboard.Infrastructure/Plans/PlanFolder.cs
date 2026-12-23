@@ -309,6 +309,10 @@ public sealed class PlanFolder(string stateDirectory)
 
     private static OutputRead ReadDecisions(JsonElement plan, JsonElement output, byte[] bytes, JsonElement review, long revision)
     {
+        static string? Field(JsonElement item, string key) =>
+            item.ValueKind == JsonValueKind.Object && item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String
+                ? value.GetString() : null;
+
         var recorded = plan.GetProperty("history").EnumerateArray()
             .Where(item => item.GetProperty("kind").GetString() == "outputRecorded" && item.GetProperty("target").GetString() == "S7")
             .Select(item => item.GetProperty("text").GetString())
@@ -322,10 +326,11 @@ public sealed class PlanFolder(string stateDirectory)
         var link = output.GetProperty("pullRequest").GetString();
         var name = repository.GetProperty("name").GetString();
         var parts = output.GetProperty("parts");
+        var index = Field(review, "index");
         if ((link is null) != repository.GetProperty("isNew").GetBoolean()
+            || (link != null && !System.Text.RegularExpressions.Regex.IsMatch(link, @"^https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]*\z", System.Text.RegularExpressions.RegexOptions.NonBacktracking))
             || (link != null && name != null && !link.StartsWith($"https://github.com/{name}/pull/", StringComparison.OrdinalIgnoreCase))
-            || review.ValueKind != JsonValueKind.Object || !review.TryGetProperty("index", out var index)
-            || string.IsNullOrWhiteSpace(index.GetString()) || !review.TryGetProperty("decisions", out var decisions)
+            || string.IsNullOrWhiteSpace(index) || !review.TryGetProperty("decisions", out var decisions)
             || decisions.ValueKind != JsonValueKind.Array || decisions.GetArrayLength() != parts.GetArrayLength())
         {
             return new OutputRead.Refused("The decision index or pull request is invalid.");
@@ -335,12 +340,12 @@ public sealed class PlanFolder(string stateDirectory)
         foreach (var decision in decisions.EnumerateArray())
         {
             var part = parts[position++];
-            var file = decision.GetProperty("file").GetString();
+            var file = Field(decision, "file");
             if (file is null || !System.Text.RegularExpressions.Regex.IsMatch(file, @"^[0-9]{4}-[a-z0-9]+(-[a-z0-9]+)*[.]md\z", System.Text.RegularExpressions.RegexOptions.NonBacktracking)
                 || part.GetProperty("id").GetString() != "ADR-" + file[..4]
-                || part.GetProperty("label").GetString() != decision.GetProperty("title").GetString()
-                || !index.GetString()!.Contains($"({file})", StringComparison.Ordinal)
-                || string.IsNullOrWhiteSpace(decision.GetProperty("markdown").GetString()))
+                || part.GetProperty("label").GetString() != Field(decision, "title")
+                || !index.Contains($"({file})", StringComparison.Ordinal)
+                || string.IsNullOrWhiteSpace(Field(decision, "markdown")))
             {
                 return new OutputRead.Refused("A decision does not match the recorded index.");
             }
