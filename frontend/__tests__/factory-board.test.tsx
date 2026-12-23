@@ -373,6 +373,68 @@ describe('the Factory tab', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  test('signing in again starts afresh: the old board is not shown again, the remembered one is read anew', async () => { // FB33
+    let release: (value: ReturnType<typeof answer>) => void = () => {}
+    const slow = new Promise<ReturnType<typeof answer>>((resolve) => { release = resolve })
+    const fetchMock = serve({ boards: [answer(200, board()), slow] })
+    const { rerender } = render(<FactoryBoard signedIn shown />)
+    await choose('tinyrobotcompany/Switchboard')
+
+    rerender(<FactoryBoard signedIn={false} shown />)
+    rerender(<FactoryBoard signedIn shown />)
+
+    expect(await screen.findByText('Reading issues from GitHub…')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: /^Ready/ })).toBeNull()
+    expect(boardReads(fetchMock)).toEqual([{ repo: 'tinyrobotcompany/Switchboard' }, { repo: 'tinyrobotcompany/Switchboard' }])
+    await act(async () => release(answer(200, board())))
+  })
+
+  test('a read still running at sign-out changes nothing and is not remembered', async () => { // FB33
+    let release: (value: ReturnType<typeof answer>) => void = () => {}
+    const slow = new Promise<ReturnType<typeof answer>>((resolve) => { release = resolve })
+    const fetchMock = serve({ boards: [slow] })
+    const { rerender } = render(<FactoryBoard signedIn shown />)
+    fireEvent.click(await screen.findByRole('button', { name: /^simonholmes001\/voxa/ }))
+    expect(await screen.findByText('Reading issues from GitHub…')).toBeTruthy() // precondition: the read runs
+
+    rerender(<FactoryBoard signedIn={false} shown />)
+    await act(async () => release(answer(200, board())))
+    rerender(<FactoryBoard signedIn shown />)
+    await screen.findByRole('button', { name: /^simonholmes001\/voxa/ })
+
+    expect(localStorage.getItem('switchboard.factory.repository')).toBeNull()
+    expect(screen.getByText('Choose a repository to see its open issues')).toBeTruthy()
+    expect(boardReads(fetchMock)).toHaveLength(1)
+  })
+
+  // FB34: one case per way an answer can fail to be a board. Each is a failure line, never a broken page.
+  const unusable: { name: string; body: unknown }[] = [
+    { name: 'no items', body: { ...board(), items: undefined } },
+    { name: 'items that are not a list', body: { ...board(), items: 'none' } },
+    { name: 'no counts', body: { ...board(), counts: undefined } },
+    { name: 'a readAt that is not a time', body: { ...board(), readAt: 'never' } },
+    { name: 'an item without its title', body: { ...board(), items: [{ number: 1, status: 'ready', reason: 'Ready for an agent' }] } },
+    { name: 'an item that is not an object', body: { ...board(), items: [null] } },
+    { name: 'an item without its link', body: { ...board(), items: [{ ...board().items[1], url: undefined }] } },
+    { name: 'a parent without its number', body: { ...board(), items: [{ ...board().items[1], parent: { title: 'Plan' } }] } },
+  ]
+
+  test('a repository list entry the page cannot show is left out, and the rest are shown', async () => { // FB34
+    serve({ repositories: [{ uses: 'plan x' }, null, { repository: 'simonholmes001/voxa', uses: 'plan voxa' }] as never })
+    showBoard()
+
+    expect(await screen.findByRole('button', { name: /^simonholmes001\/voxa/ })).toBeTruthy()
+    expect(screen.getAllByRole('button')).toHaveLength(2) // voxa and Other repository…
+  })
+  test.each(unusable)('an answer with $name is a failure, not a broken page', async ({ body }) => { // FB34
+    serve({ boards: [answer(200, body)] })
+    showBoard()
+    fireEvent.click(await screen.findByRole('button', { name: /^tinyrobotcompany\/Switchboard/ }))
+
+    expect(await screen.findByText("GitHub's answer could not be read. Try again.")).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+  })
+
   test('signing out hides the board and every control', async () => { // FB33
     serve()
     const { rerender } = render(<FactoryBoard signedIn shown />)

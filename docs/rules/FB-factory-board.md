@@ -34,7 +34,11 @@ GitHub. Refresh shows a change made on GitHub. "Other repository…" shows any o
   screen and reads no issues. It reads the list of repositories again (that starts no process, FB26); when that read
   fails, a list of one or more repositories already shown stays; with none shown, it is a failure (FB29).
 - FB33 Before sign-in, the tab says only "Sign in to Switchboard to see the factory board.": no list, field, board or
-  button, and no read can start. Signing out hides what was shown the same way.
+  button, and no read can start. Signing out forgets what was shown: after signing in again the tab starts as it does
+  the first time (FB2). A read still running at sign-out changes nothing when it ends, and is not remembered.
+- FB34 An answer the page cannot use as a board (no `items` list, no `counts`, a `readAt` that is not a time, an item
+  without its number, title, status, reason or link, a parent without its number) is a failure with "GitHub's answer could
+  not be read. Try again.", never a broken page. An entry of the repository list without its name or uses is left out.
 - FB26 A folder's GitHub repository is read from the `url` of `[remote "origin"]` in its Git config file (the main
   repository's `.git/config` for a worktree), by reading the file, never by running `git`. Recognised forms:
   `https://github.com/o/n`, `git@github.com:o/n` and `ssh://git@github.com/o/n`, each with or without `.git` or a final

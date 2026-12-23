@@ -59,11 +59,34 @@ function remember(repository: string) {
   }
 }
 
-/** The Factory tab's content. Nothing is read before sign-in or while the tab is hidden (FB2). */
 /** A failed read of the list: a list of repositories already shown stays (FB2); with none, it says so (FB29). */
 const keepShown = (shown: Known[] | 'failed' | null): Known[] | 'failed' => (Array.isArray(shown) && shown.length > 0 ? shown : 'failed')
 
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
+
+/** FB34: only an answer the page can show is a board; anything else is the Unreadable failure. */
+function isBoard(body: unknown): body is Board {
+  return isObject(body) && typeof body.repository === 'string' && typeof body.readAt === 'string'
+    && !Number.isNaN(Date.parse(body.readAt)) && isObject(body.counts) && Array.isArray(body.items)
+    && body.items.every((item) => isObject(item) && typeof item.number === 'number' && typeof item.title === 'string'
+      && typeof item.status === 'string' && typeof item.reason === 'string' && typeof item.url === 'string'
+      && (item.parent === null || item.parent === undefined || (isObject(item.parent) && typeof item.parent.number === 'number')))
+}
+
+/** FB34: an entry of the repository list the page cannot show is left out. */
+const isKnown = (entry: unknown): entry is Known =>
+  isObject(entry) && typeof entry.repository === 'string' && typeof entry.uses === 'string'
+
+/**
+ * The Factory tab's content. Nothing is read before sign-in or while the tab is hidden (FB2). Signed out, the board
+ * is unmounted, so what it showed is forgotten and signing in again starts afresh (FB33).
+ */
 export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: boolean }) {
+  if (!signedIn) return <p className="mx-auto max-w-5xl px-6 py-6 text-muted">Sign in to Switchboard to see the factory board.</p>
+  return <SignedInBoard shown={shown} />
+}
+
+function SignedInBoard({ shown }: { shown: boolean }) {
   const [known, setKnown] = useState<Known[] | 'failed' | null>(null)
   const [listAsked, setListAsked] = useState(0)
   const [chosen, setChosen] = useState<string | null>(null)
@@ -71,6 +94,11 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
   const [otherOpen, setOtherOpen] = useState(false)
   const [other, setOther] = useState('')
   const reading = useRef(false)
+  const mounted = useRef(true) // FB33: a read that ends after sign-out changes nothing
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const started = useRef(false) // the remembered repository is read once, on the first show
   // A name refused from the field leaves the screen as it was (FB29): what was shown before each read.
   const [fieldError, setFieldError] = useState<string | null>(null)
@@ -94,11 +122,12 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
         body: JSON.stringify({ repo: repository }),
       })
       const body = await response.json().catch(() => null)
+      if (!mounted.current) return
       const message = typeof body?.message === 'string' ? body.message : Unreadable
-      if (response.ok && body) {
+      if (response.ok && isBoard(body)) {
         remember(repository)
         setFieldError(null)
-        setRead({ kind: 'board', board: body as Board })
+        setRead({ kind: 'board', board: body })
       } else if (fromField && response.status === 400) {
         setChosen(before.chosen)
         setRead(before.read)
@@ -108,6 +137,7 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
         setRead({ kind: 'failed', message })
       }
     } catch {
+      if (!mounted.current) return
       setFieldError(null)
       setRead({ kind: 'failed', message: Unreadable })
     } finally {
@@ -118,7 +148,7 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
   // Each time the tab opens: the known repositories. The first time only: the one shown last, read again (FB2);
   // later, what is on screen stays.
   useEffect(() => {
-    if (!signedIn || !shown) return
+    if (!shown) return
     let current = true
     void (async () => {
       try {
@@ -129,8 +159,9 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
           setKnown(keepShown) // FB29: never "No repository yet"; FB2: a list on screen stays
           return
         }
-        setKnown(body.repositories)
-        if (body.repositories.length === 0) setOtherOpen(true) // FB28
+        const repositories: Known[] = body.repositories.filter(isKnown)
+        setKnown(repositories)
+        if (repositories.length === 0) setOtherOpen(true) // FB28
       } catch {
         if (current) setKnown(keepShown)
       }
@@ -144,7 +175,7 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
       }
     })()
     return () => { current = false }
-  }, [signedIn, shown, show, listAsked])
+  }, [shown, show, listAsked])
 
   const busy = read.kind === 'reading'
   const openOther = () => setOtherOpen(true)
@@ -157,9 +188,6 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
     }
   }
   const refused = fieldError !== null
-
-  // FB33: signed out, nothing is shown that could start a read, and nothing read before stays on screen.
-  if (!signedIn) return <p className="mx-auto max-w-5xl px-6 py-6 text-muted">Sign in to Switchboard to see the factory board.</p>
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6 px-6 py-6">
