@@ -57,7 +57,8 @@ There is one user: Simon. Plan follows the working model in the [Switchboard PRD
 - It does not replace GitHub Projects. The board stays on GitHub. Switchboard shows a copy and links to it.
 - No automatic agent starts. An agent starts on a task only when Simon starts it.
 - No automatic approval of plans, plan changes, launches or merges (same rule as ATT-03).
-- Switchboard never contacts GitHub itself. Agents do all GitHub reading and writing (ADR-0010).
+- Switchboard reads GitHub only through the fixed, read-only `gh` commands ADR-0016 allows, and stores no GitHub
+  token. It writes nothing to GitHub and runs no `git` command unless a later ADR allows it; agents do all writing.
 - No Git operations from the dashboard (Switchboard non-goal). Agents create their own branches and
   worktrees, as they do today.
 - No hosting, accounts or remote access (Switchboard non-goals apply).
@@ -314,8 +315,8 @@ GitHub. The Plan tab links to the PR and shows when it is merged.
 
 | ID | Requirement |
 |---|---|
-| PSEC-01 | All Switchboard security rules (SEC-01 to SEC-05, ADR-0004) apply, unchanged. |
-| PSEC-02 | Switchboard never contacts GitHub and stores no GitHub token. All GitHub reading and writing is done by agents, through their own tools and Simon's `gh` login, with Simon's approvals (ADR-0010). |
+| PSEC-01 | All Switchboard security rules (SEC-01 to SEC-05, ADR-0004) apply, with ADR-0004 rule 8 as amended by ADR-0016 (fixed, read-only `gh` reads). |
+| PSEC-02 | Switchboard contacts GitHub only through the fixed, read-only `gh` commands ADR-0016 allows, with Simon's `gh` login, and stores no GitHub token. All GitHub writing is done by agents, through their own tools, with Simon's approvals; any Switchboard write or `git` command needs a later ADR. (Before 2026-12-22, ADR-0010: no GitHub contact at all.) |
 | PSEC-03 | Session transcript content is never written to GitHub by Switchboard. |
 | PSEC-04 | Briefs never contain secrets. The secret masking used for session text is also applied to everything shown from plan files. |
 | PSEC-05 | Plan files are written by agents and treated as untrusted: they are checked against their schema and size limit before use, shown through the existing safe Markdown view (raw HTML shown as text, unsafe links inert), and never run. |
@@ -358,7 +359,7 @@ Simon decided on 2026-12-14:
 | D-01 | Where tasks live | GitHub issues are the only source of truth for tasks; the repository holds the PRD and ADRs |
 | D-02 | Codex as planner | Claude Code first; the Codex planner comes in PL5 |
 | D-03 | Brief sections | Keep the current long issue template, add **Read first**, and move the delivery rules into the project's `AGENTS.md` (BRF-01, BRF-04) |
-| D-04 | GitHub access from Switchboard | Switchboard never contacts GitHub. Agents read the board and write a local board copy; agents do all writing (ADR-0010) |
+| D-04 | GitHub access from Switchboard | Switchboard reads GitHub only through the fixed, read-only `gh` commands of ADR-0016; agents do all writing, and the plan's board copy still comes from agents (ADR-0010). Decided 2026-12-22; before that, Switchboard never contacted GitHub |
 | D-05 | Feature name | Plan |
 | D-06 | Gate labels | `phase:pl0`…`phase:pl5` for Plan inside Switchboard; other projects use `phase:gN` |
 | D-07 | Where this PRD lives | `docs/plan/PRD.md` |
