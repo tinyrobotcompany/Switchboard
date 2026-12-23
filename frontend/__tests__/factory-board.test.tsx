@@ -422,6 +422,8 @@ describe('the Factory tab', () => {
     { name: 'a truncated flag that is not true or false', body: { ...board(), truncated: { yes: 1 } } },
     { name: 'a count that is not a number', body: { ...board(), counts: { ...board().counts, ready: {} } } },
     { name: 'a status the page does not know', body: { ...board(), items: [{ ...board().items[1], status: 'Ready' }] } },
+    { name: 'a parent number that is not a whole number above 0', body: { ...board(), items: [{ ...board().items[1], parent: { number: -3, title: null } }] } },
+    { name: 'a message of its own', body: { ...board(), items: 'x', message: 'Some text' } },
     { name: 'a count missing', body: { ...board(), counts: { ready: 2, inProgress: 1, needsDecision: 1, blocked: 1 } } },
     { name: 'a repository that is not owner/name', body: { ...board(), repository: 'javascript:alert(1)//x' } },
   ]

@@ -70,11 +70,13 @@ const isTextOrNone = (value: unknown) => value === null || value === undefined |
 const Statuses = new Set<unknown>(['ready', 'inProgress', 'needsDecision', 'blocked', 'notReady'])
 const RepositoryName = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9_.][A-Za-z0-9_.-]{0,99}$/ // FB19, as the server checks it
 
+const isIssueNumber = (value: unknown) => Number.isInteger(value) && (value as number) > 0
+
 function isItem(item: unknown): item is Item {
-  return isObject(item) && Number.isInteger(item.number) && (item.number as number) > 0 && isText(item.title)
+  return isObject(item) && isIssueNumber(item.number) && isText(item.title)
     && isTextOrNone(item.priority) && Statuses.has(item.status) && isText(item.reason)
     && (item.parent === null || item.parent === undefined
-      || (isObject(item.parent) && typeof item.parent.number === 'number' && isTextOrNone(item.parent.title)))
+      || (isObject(item.parent) && isIssueNumber(item.parent.number) && isTextOrNone(item.parent.title)))
 }
 
 function isBoard(body: unknown): body is Board {
@@ -134,7 +136,8 @@ function SignedInBoard({ shown }: { shown: boolean }) {
       })
       const body = await response.json().catch(() => null)
       if (!mounted.current) return
-      const message = typeof body?.message === 'string' ? body.message : Unreadable
+      // FB34: a 200 that is not a board is Unreadable, whatever text it carries; only a refusal brings its own message.
+      const message = !response.ok && typeof body?.message === 'string' ? body.message : Unreadable
       if (response.ok && isBoard(body)) {
         remember(repository)
         setFieldError(null)
