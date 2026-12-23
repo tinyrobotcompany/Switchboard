@@ -137,6 +137,9 @@ public sealed class FakeTerminalHost : ITerminalHost, ITerminalTyping
     /// <summary>When set, listing fails with it, as a tmux that cannot answer.</summary>
     public Exception? ListFailure { get; set; }
 
+    /// <summary>When true, a listing answers with the terminals there when it was asked, as tmux does, even if held.</summary>
+    public bool ListAsAsked { get; set; }
+
     public async Task<IReadOnlyList<OwnedTerminal>> ListAsync(CancellationToken cancellationToken)
     {
         ListRequests++;
@@ -145,13 +148,14 @@ public sealed class FakeTerminalHost : ITerminalHost, ITerminalTyping
             throw ListFailure;
         }
 
+        IReadOnlyList<OwnedTerminal>? asked = ListAsAsked ? [.. Listed] : null;
         if (ListHold is { } hold)
         {
             ListWaiting.TrySetResult();
             await hold.Task;
         }
 
-        return [.. Listed];
+        return asked ?? [.. Listed];
     }
 
     /// <summary>When set, keeping a session for a terminal fails with it; listing still answers.</summary>

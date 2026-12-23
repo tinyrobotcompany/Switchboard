@@ -178,26 +178,19 @@ public static partial class FactoryEndpoints
     /// </summary>
     private static async Task<int[]> GoingRunsAsync(string repository, ITerminalHost terminals, string stateDirectory, CancellationToken cancellationToken)
     {
-        IReadOnlySet<string> listed;
-        try
-        {
-            listed = await ListedAsync(terminals, cancellationToken);
-        }
-        catch (Exception error) when (error is TerminalHostException or InvalidOperationException)
-        {
-            return [];
-        }
-
+        // The lock first, then the listing: a start that finished before the listing is in it, so its record is never
+        // taken for an ended run.
         var mayRemove = await RunStarting.WaitAsync(0, CancellationToken.None);
         try
         {
+            var listed = await ListedAsync(terminals, cancellationToken);
             return [.. RunRecords.Going(RunsFolder(stateDirectory), listed, removeEnded: mayRemove)
                 .Where(run => run.Issue is not null && string.Equals(run.Repository, repository, StringComparison.OrdinalIgnoreCase))
                 .Select(run => run.Issue!.Value)
                 .Distinct()
                 .Order()];
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or TerminalHostException or InvalidOperationException)
         {
             return []; // FR11: the board is still shown.
         }
@@ -341,8 +334,11 @@ public static partial class FactoryEndpoints
         [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
         public static void Write(string folder, string repository, int issue, string terminal)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(folder)!, OwnerOnlyFolder);
-            Directory.CreateDirectory(folder, OwnerOnlyFolder);
+            foreach (var made in new[] { Path.GetDirectoryName(folder)!, folder })
+            {
+                Directory.CreateDirectory(made, OwnerOnlyFolder);
+                File.SetUnixFileMode(made, OwnerOnlyFolder); // Also when it was already there (FR8).
+            }
             var body = new
             {
                 schemaVersion = 1,

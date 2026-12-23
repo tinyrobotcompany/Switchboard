@@ -662,6 +662,40 @@ public sealed class FactoryRunStartTests : IDisposable
         Assert.Equal(2, RunFiles().Length);
     }
 
+    [Fact]
+    public async Task A_board_read_never_removes_the_record_of_a_start_that_finished_while_it_listed() // FR9 FR6
+    {
+        KnownSwitchboard();
+        var slowListing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        terminals.ListAsAsked = true;
+        terminals.ListHold = slowListing;
+        var board = BoardAsync();
+        await terminals.ListWaiting.Task.WaitAsync(TimeSpan.FromSeconds(5)); // The board read is listing, slowly.
+        terminals.ListHold = null; // Only that listing is slow.
+        var start = StartAsync();
+        await Task.Delay(300); // A start that does not wait for the board read finishes now.
+        slowListing.SetResult();
+
+        Assert.Equal(HttpStatusCode.OK, (await board).Status);
+        Assert.Equal(HttpStatusCode.Created, (await start).Status);
+        Assert.Equal([terminals.Starts[0].Id + ".json"], RunFiles());
+    }
+
+    [Fact]
+    public async Task An_existing_runs_folder_is_made_private() // FR8
+    {
+        KnownSwitchboard();
+        Directory.CreateDirectory(Runs);
+        File.SetUnixFileMode(Path.GetDirectoryName(Runs)!, (UnixFileMode)0b111_101_101);
+        File.SetUnixFileMode(Runs, (UnixFileMode)0b111_101_101);
+
+        Assert.Equal(HttpStatusCode.Created, (await StartAsync()).Status);
+
+        var ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        Assert.Equal(ownerOnly, File.GetUnixFileMode(Path.GetDirectoryName(Runs)!));
+        Assert.Equal(ownerOnly, File.GetUnixFileMode(Runs));
+    }
+
     private static async Task Eventually(Func<bool> condition)
     {
         for (var tries = 0; tries < 150 && !condition(); tries++)
