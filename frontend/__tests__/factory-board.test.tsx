@@ -415,14 +415,32 @@ describe('the Factory tab', () => {
     { name: 'a readAt that is not a time', body: { ...board(), readAt: 'never' } },
     { name: 'an item without its title', body: { ...board(), items: [{ number: 1, status: 'ready', reason: 'Ready for an agent' }] } },
     { name: 'an item that is not an object', body: { ...board(), items: [null] } },
-    { name: 'an item without its link', body: { ...board(), items: [{ ...board().items[1], url: undefined }] } },
     { name: 'a parent without its number', body: { ...board(), items: [{ ...board().items[1], parent: { title: 'Plan' } }] } },
     // Every field the page shows is checked, not only the ones it needs (a wrong type in any of them breaks rendering).
     { name: 'a priority that is not text', body: { ...board(), items: [{ ...board().items[1], priority: { name: 'P1' } }] } },
     { name: 'a parent title that is not text', body: { ...board(), items: [{ ...board().items[1], parent: { number: 3, title: {} } }] } },
     { name: 'a truncated flag that is not true or false', body: { ...board(), truncated: { yes: 1 } } },
     { name: 'a count that is not a number', body: { ...board(), counts: { ...board().counts, ready: {} } } },
+    { name: 'a status the page does not know', body: { ...board(), items: [{ ...board().items[1], status: 'Ready' }] } },
+    { name: 'a count missing', body: { ...board(), counts: { ready: 2, inProgress: 1, needsDecision: 1, blocked: 1 } } },
+    { name: 'a repository that is not owner/name', body: { ...board(), repository: 'javascript:alert(1)//x' } },
   ]
+
+  // FB5: the link is built from the repository and the number, whatever url the answer carries.
+  const links: { name: string; url: unknown }[] = [
+    { name: 'a javascript: url', url: 'javascript:alert(1)' },
+    { name: 'another site', url: 'https://example.com/tinyrobotcompany/Switchboard/issues/14' },
+    { name: 'another issue', url: 'https://github.com/tinyrobotcompany/Switchboard/issues/999' },
+    { name: 'no url', url: undefined },
+  ]
+  test.each(links)('an item carrying $name still links to its own issue on GitHub', async ({ url }) => { // FB5
+    serve({ boards: [answer(200, { ...board(), items: [{ ...board().items[1], url }] })] })
+    showBoard()
+    fireEvent.click(await screen.findByRole('button', { name: /^tinyrobotcompany\/Switchboard/ }))
+
+    const link = await screen.findByRole('link', { name: 'Open #14 on GitHub' })
+    expect(link.getAttribute('href')).toBe('https://github.com/tinyrobotcompany/Switchboard/issues/14')
+  })
 
   test('a repository list entry the page cannot show is left out, and the rest are shown', async () => { // FB34
     serve({ repositories: [{ uses: 'plan x' }, null, { repository: 'simonholmes001/voxa', uses: 'plan voxa' }] as never })

@@ -13,7 +13,6 @@ interface Item {
   priority: string | null
   status: Status
   reason: string
-  url: string
   parent: { number: number; title: string | null } | null
 }
 
@@ -68,17 +67,20 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 const isText = (value: unknown): value is string => typeof value === 'string'
 const isTextOrNone = (value: unknown) => value === null || value === undefined || isText(value)
 
+const Statuses = new Set<unknown>(['ready', 'inProgress', 'needsDecision', 'blocked', 'notReady'])
+const RepositoryName = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9_.][A-Za-z0-9_.-]{0,99}$/ // FB19, as the server checks it
+
 function isItem(item: unknown): item is Item {
-  return isObject(item) && typeof item.number === 'number' && isText(item.title) && isTextOrNone(item.priority)
-    && isText(item.status) && isText(item.reason) && isText(item.url)
+  return isObject(item) && Number.isInteger(item.number) && (item.number as number) > 0 && isText(item.title)
+    && isTextOrNone(item.priority) && Statuses.has(item.status) && isText(item.reason)
     && (item.parent === null || item.parent === undefined
       || (isObject(item.parent) && typeof item.parent.number === 'number' && isTextOrNone(item.parent.title)))
 }
 
 function isBoard(body: unknown): body is Board {
-  return isObject(body) && isText(body.repository) && isText(body.readAt) && !Number.isNaN(Date.parse(body.readAt))
+  return isObject(body) && isText(body.repository) && RepositoryName.test(body.repository) && isText(body.readAt) && !Number.isNaN(Date.parse(body.readAt))
     && (body.truncated === undefined || typeof body.truncated === 'boolean')
-    && isObject(body.counts) && Object.values(body.counts).every((count) => typeof count === 'number')
+    && isObject(body.counts) && Groups.every((group) => Number.isFinite((body.counts as Record<string, unknown>)[group.status]))
     && Array.isArray(body.items) && body.items.every(isItem)
 }
 
@@ -286,7 +288,7 @@ function BoardPart({ read, chosen, busy, onRefresh }: { read: Read; chosen: stri
         return (
           <section key={group.status} aria-labelledby={id} className="flex flex-col gap-2">
             <h3 id={id} className="m-0 text-[15px] font-semibold">{`${group.heading} (${items.length})`}</h3>
-            {items.map((item) => <IssueCard key={item.number} item={item} />)}
+            {items.map((item) => <IssueCard key={item.number} item={item} repository={board.repository} />)}
           </section>
         )
       })}
@@ -294,7 +296,8 @@ function BoardPart({ read, chosen, busy, onRefresh }: { read: Read; chosen: stri
   )
 }
 
-function IssueCard({ item }: { item: Item }) {
+/** FB5: the link is built from the repository and the number, never taken from the answer. */
+function IssueCard({ item, repository }: { item: Item; repository: string }) {
   return (
     <article className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
       <div className="min-w-0">
@@ -310,7 +313,7 @@ function IssueCard({ item }: { item: Item }) {
           </p>
         )}
       </div>
-      <a href={item.url} target="_blank" rel="noopener noreferrer" aria-label={`Open #${item.number} on GitHub`}
+      <a href={`https://github.com/${repository}/issues/${item.number}`} target="_blank" rel="noopener noreferrer" aria-label={`Open #${item.number} on GitHub`}
         className="whitespace-nowrap text-[13px] text-accent underline">
         Open on GitHub
       </a>
