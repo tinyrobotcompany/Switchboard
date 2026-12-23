@@ -70,6 +70,13 @@ public static partial class PlanReplyEndpoint
                 return Error(StatusCodes.Status409Conflict, problem);
             }
 
+            if (send.Replies.Any(reply => reply.Target == "A3")
+                && (new PlanFolder(options.Value.StateDirectory).ReadOutput(id, "adrs") is not OutputRead.Good draft
+                    || draft.Revision != good.Plan.GetProperty("revision").GetInt64()))
+            {
+                return Error(StatusCodes.Status409Conflict, "Reload the recorded architecture decisions before replying.");
+            }
+
             var planFolder = PlanLocks.FolderIn(Path.Combine(options.Value.StateDirectory, "plans"), id);
             if (!Directory.Exists(planFolder) || new DirectoryInfo(planFolder).LinkTarget is not null)
             {

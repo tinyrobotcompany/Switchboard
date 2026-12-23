@@ -231,7 +231,10 @@ public sealed class PlanFolder(string stateDirectory)
         var prd = outputId == "prd" && output.GetProperty("step").GetString() == "S6"
             && output.GetProperty("kind").GetString() == "document"
             && output.GetProperty("file").GetString()!.EndsWith(".md", StringComparison.Ordinal);
-        if (!prd && output.GetProperty("kind").GetString() != "stackReview")
+        var adrs = outputId == "adrs" && output.GetProperty("step").GetString() == "S7"
+            && output.GetProperty("kind").GetString() == "files"
+            && output.GetProperty("file").GetString()!.EndsWith(".json", StringComparison.Ordinal);
+        if (!prd && !adrs && output.GetProperty("kind").GetString() != "stackReview")
         {
             return new OutputRead.OtherKind();
         }
@@ -276,6 +279,11 @@ public sealed class PlanFolder(string stateDirectory)
             using var document = JsonDocument.Parse(bytes, Strict);
             ValidateStrings(document.RootElement);
             var review = document.RootElement;
+            if (adrs)
+            {
+                return ReadDecisions(good.Plan, output, bytes, review, revision);
+            }
+
             if (StackReviewSchema.Problems(review).FirstOrDefault() is { } shape)
             {
                 return new OutputRead.Refused(SecretMask.Hide(shape) ?? ""); // A message can quote a name from the file (APB4).
@@ -297,6 +305,53 @@ public sealed class PlanFolder(string stateDirectory)
             // Whatever a hostile file makes the checks throw, the review is refused, as plan reads are (Read).
             return new OutputRead.Unreadable("could not be checked");
         }
+    }
+
+    private static OutputRead ReadDecisions(JsonElement plan, JsonElement output, byte[] bytes, JsonElement review, long revision)
+    {
+        static string? Field(JsonElement item, string key) =>
+            item.ValueKind == JsonValueKind.Object && item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String
+                ? value.GetString() : null;
+
+        var recorded = plan.GetProperty("history").EnumerateArray()
+            .Where(item => item.GetProperty("kind").GetString() == "outputRecorded" && item.GetProperty("target").GetString() == "S7")
+            .Select(item => item.GetProperty("text").GetString())
+            .LastOrDefault(text => text?.StartsWith("adrs sha256 ", StringComparison.Ordinal) == true);
+        if (recorded != "adrs sha256 " + Convert.ToHexStringLower(SHA256.HashData(bytes)))
+        {
+            return new OutputRead.Refused("Restore the recorded architecture decisions before reviewing.");
+        }
+
+        var repository = plan.GetProperty("repository");
+        var link = output.GetProperty("pullRequest").GetString();
+        var name = repository.GetProperty("name").GetString();
+        var parts = output.GetProperty("parts");
+        var index = Field(review, "index");
+        if ((link is null) != repository.GetProperty("isNew").GetBoolean()
+            || (link != null && !System.Text.RegularExpressions.Regex.IsMatch(link, @"^https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]*\z", System.Text.RegularExpressions.RegexOptions.NonBacktracking))
+            || (link != null && name != null && !link.StartsWith($"https://github.com/{name}/pull/", StringComparison.OrdinalIgnoreCase))
+            || string.IsNullOrWhiteSpace(index) || !review.TryGetProperty("decisions", out var decisions)
+            || decisions.ValueKind != JsonValueKind.Array || decisions.GetArrayLength() != parts.GetArrayLength())
+        {
+            return new OutputRead.Refused("The decision index or pull request is invalid.");
+        }
+
+        var position = 0;
+        foreach (var decision in decisions.EnumerateArray())
+        {
+            var part = parts[position++];
+            var file = Field(decision, "file");
+            if (file is null || !System.Text.RegularExpressions.Regex.IsMatch(file, @"^[0-9]{4}-[a-z0-9]+(-[a-z0-9]+)*[.]md\z", System.Text.RegularExpressions.RegexOptions.NonBacktracking)
+                || part.GetProperty("id").GetString() != "ADR-" + file[..4]
+                || part.GetProperty("label").GetString() != Field(decision, "title")
+                || !index.Contains($"({file})", StringComparison.Ordinal)
+                || string.IsNullOrWhiteSpace(Field(decision, "markdown")))
+            {
+                return new OutputRead.Refused("A decision does not match the recorded index.");
+            }
+        }
+
+        return new OutputRead.Good(PlanText.Masked(output), PlanText.Masked(review), revision);
     }
 
     // PRD2. Compare the original bytes with the latest recording before decoding and masking.
