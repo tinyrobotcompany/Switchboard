@@ -38,7 +38,9 @@ GitHub. Refresh shows a change made on GitHub. "Other repository…" shows any o
   the first time (FB2). A read still running at sign-out changes nothing when it ends, and is not remembered.
 - FB34 An answer the page cannot use as a board (no `items` list, no `counts`, a `readAt` that is not a time, an item
   without its number, title, status, reason or link, a parent without its number) is a failure with "GitHub's answer could
-  not be read. Try again.", never a broken page. An entry of the repository list without its name or uses is left out.
+  not be read. Try again.", never a broken page. Every field the page shows is checked for the type it is shown as
+  (priority and parent title text or none, truncated true or false, each count a number), not only the ones it needs.
+  An entry of the repository list without its name or uses is left out.
 - FB26 A folder's GitHub repository is read from the `url` of `[remote "origin"]` in its Git config file (the main
   repository's `.git/config` for a worktree), by reading the file, never by running `git`. Recognised forms:
   `https://github.com/o/n`, `git@github.com:o/n` and `ssh://git@github.com/o/n`, each with or without `.git` or a final

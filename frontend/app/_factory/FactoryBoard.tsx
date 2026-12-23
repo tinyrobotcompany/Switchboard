@@ -64,13 +64,22 @@ const keepShown = (shown: Known[] | 'failed' | null): Known[] | 'failed' => (Arr
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 
-/** FB34: only an answer the page can show is a board; anything else is the Unreadable failure. */
+/** FB34: an answer is a board only when every field the page shows has the type it is shown as (see Board, Item). */
+const isText = (value: unknown): value is string => typeof value === 'string'
+const isTextOrNone = (value: unknown) => value === null || value === undefined || isText(value)
+
+function isItem(item: unknown): item is Item {
+  return isObject(item) && typeof item.number === 'number' && isText(item.title) && isTextOrNone(item.priority)
+    && isText(item.status) && isText(item.reason) && isText(item.url)
+    && (item.parent === null || item.parent === undefined
+      || (isObject(item.parent) && typeof item.parent.number === 'number' && isTextOrNone(item.parent.title)))
+}
+
 function isBoard(body: unknown): body is Board {
-  return isObject(body) && typeof body.repository === 'string' && typeof body.readAt === 'string'
-    && !Number.isNaN(Date.parse(body.readAt)) && isObject(body.counts) && Array.isArray(body.items)
-    && body.items.every((item) => isObject(item) && typeof item.number === 'number' && typeof item.title === 'string'
-      && typeof item.status === 'string' && typeof item.reason === 'string' && typeof item.url === 'string'
-      && (item.parent === null || item.parent === undefined || (isObject(item.parent) && typeof item.parent.number === 'number')))
+  return isObject(body) && isText(body.repository) && isText(body.readAt) && !Number.isNaN(Date.parse(body.readAt))
+    && (body.truncated === undefined || typeof body.truncated === 'boolean')
+    && isObject(body.counts) && Object.values(body.counts).every((count) => typeof count === 'number')
+    && Array.isArray(body.items) && body.items.every(isItem)
 }
 
 /** FB34: an entry of the repository list the page cannot show is left out. */

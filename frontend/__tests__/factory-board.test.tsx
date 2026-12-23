@@ -417,6 +417,11 @@ describe('the Factory tab', () => {
     { name: 'an item that is not an object', body: { ...board(), items: [null] } },
     { name: 'an item without its link', body: { ...board(), items: [{ ...board().items[1], url: undefined }] } },
     { name: 'a parent without its number', body: { ...board(), items: [{ ...board().items[1], parent: { title: 'Plan' } }] } },
+    // Every field the page shows is checked, not only the ones it needs (a wrong type in any of them breaks rendering).
+    { name: 'a priority that is not text', body: { ...board(), items: [{ ...board().items[1], priority: { name: 'P1' } }] } },
+    { name: 'a parent title that is not text', body: { ...board(), items: [{ ...board().items[1], parent: { number: 3, title: {} } }] } },
+    { name: 'a truncated flag that is not true or false', body: { ...board(), truncated: { yes: 1 } } },
+    { name: 'a count that is not a number', body: { ...board(), counts: { ...board().counts, ready: {} } } },
   ]
 
   test('a repository list entry the page cannot show is left out, and the rest are shown', async () => { // FB34
