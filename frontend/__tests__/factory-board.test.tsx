@@ -297,6 +297,31 @@ describe('the Factory tab', () => {
     expect(field.getAttribute('aria-describedby')).toBe(message.id)
   })
 
+  // FB29: the message beside the field belongs to the last read only. One case per way a later read can end.
+  const laterReads: { name: string; reply: () => Reply }[] = [
+    { name: 'a board', reply: () => answer(200, board()) },
+    { name: 'a failure answer', reply: () => answer(503, { message: 'GitHub did not answer.' }) },
+    { name: 'no answer at all', reply: () => {
+      const refused = Promise.reject(new TypeError('network'))
+      refused.catch(() => {}) // read only later, by the page
+      return refused
+    } },
+  ]
+  test.each(laterReads)('a later read that ends in $name clears the refused name beside the field', async ({ reply }) => { // FB29
+    serve({ boards: [answer(400, { message: 'Name the repository as owner/name.' }), reply()] })
+    showBoard()
+    fireEvent.click(await screen.findByRole('button', { name: 'Other repository…' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Repository' }), { target: { value: 'nonsense' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Show issues' }))
+    await screen.findByText('Name the repository as owner/name.') // precondition: the field shows it
+
+    fireEvent.click(screen.getByRole('button', { name: /^simonholmes001\/voxa/ }))
+    await waitFor(() => expect(screen.queryByText('Reading issues from GitHub…')).toBeNull())
+
+    expect(screen.queryByText('Name the repository as owner/name.')).toBeNull()
+    expect(screen.getByRole('textbox', { name: 'Repository' }).getAttribute('aria-invalid')).toBeNull()
+  })
+
   test('no repository known: it says what to do and the field is open', async () => { // FB28
     serve({ repositories: [] })
     showBoard()
@@ -352,6 +377,27 @@ describe('the Factory tab', () => {
 
     expect(boardReads(fetchMock)).toHaveLength(2)
     expect(screen.getByText('GitHub found no repository o/b that you can read.')).toBeTruthy()
+  })
+
+  test('showing the tab again reads the list again, and keeps the list shown when that read fails', async () => { // FB2
+    let lists = 0
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/factory/repositories') return lists++ === 0 ? answer(200, { repositories: known }) : answer(500, {})
+      if (url === '/api/factory/board' && init?.method === 'POST') return answer(200, board())
+      return answer(404, {})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const { rerender } = render(<FactoryBoard signedIn shown />)
+    await choose('tinyrobotcompany/Switchboard')
+
+    rerender(<FactoryBoard signedIn shown={false} />)
+    rerender(<FactoryBoard signedIn shown />)
+    await waitFor(() => expect(lists).toBe(2)) // precondition: the list was read again, and that read failed
+    await act(async () => {})
+
+    expect(screen.queryByText('Switchboard could not read its repositories.')).toBeNull()
+    expect(screen.getByRole('button', { name: /^simonholmes001\/voxa/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^tinyrobotcompany\/Switchboard/ }).getAttribute('aria-pressed')).toBe('true')
   })
 
   test('a name refused from the field leaves the screen as it was', async () => { // FB27 FB19

@@ -60,6 +60,9 @@ function remember(repository: string) {
 }
 
 /** The Factory tab's content. Nothing is read before sign-in or while the tab is hidden (FB2). */
+/** A failed read of the list: the list already shown stays (FB2); with none, it says so (FB29). */
+const keepShown = (shown: Known[] | 'failed' | null): Known[] | 'failed' => (Array.isArray(shown) ? shown : 'failed')
+
 export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: boolean }) {
   const [known, setKnown] = useState<Known[] | 'failed' | null>(null)
   const [listAsked, setListAsked] = useState(0)
@@ -105,6 +108,7 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
         setRead({ kind: 'failed', message })
       }
     } catch {
+      setFieldError(null)
       setRead({ kind: 'failed', message: Unreadable })
     } finally {
       reading.current = false
@@ -122,13 +126,13 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
         const body = response.ok ? await response.json() : null
         if (!current) return
         if (!Array.isArray(body?.repositories)) {
-          setKnown('failed') // FB29: never "No repository yet"
+          setKnown(keepShown) // FB29: never "No repository yet"; FB2: a list on screen stays
           return
         }
         setKnown(body.repositories)
         if (body.repositories.length === 0) setOtherOpen(true) // FB28
       } catch {
-        if (current) setKnown('failed')
+        if (current) setKnown(keepShown)
       }
     })()
     void (async () => {
