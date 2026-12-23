@@ -298,7 +298,7 @@ GitHub. The Plan tab links to the PR and shows when it is merged.
 
 | ID | Requirement |
 |---|---|
-| DSP-01 | From a ready issue, Simon starts a Claude Code or Codex agent in the issue's repository, in a Switchboard-owned tmux session (CTL-01). The agent creates its own branch and worktree as its first step, following `branch-discipline`. |
+| DSP-01 | From a ready issue, Simon starts a Claude Code agent (the Agent in Chief; Claude Code only, Simon, 2026-12-23, #227) in the issue's repository, in a Switchboard-owned tmux session (CTL-01). The agent creates its own branch and worktree as its first step, following `branch-discipline`. |
 | DSP-02 | The agent starts with a fixed first instruction that names the issue and tells it to read the issue's brief and the project's `AGENTS.md`. Switchboard does not paste the brief's text. |
 | DSP-03 | The session is linked to the issue, so PUI-07 can show it. A session started outside Switchboard is linked when its branch name contains the issue ID, ignoring letter case (`swb-171` matches `SWB-171`). |
 | DSP-04 | Starting an agent is never automatic and never bypasses any approval in the agent's own terminal (ATT-03). |

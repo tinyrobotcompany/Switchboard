@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Switchboard.Api.Security;
 using Switchboard.Application.Plans;
 using Switchboard.Application.Sessions;
+using Switchboard.Application.Terminals;
 using Switchboard.Domain.Factory;
 using Switchboard.Infrastructure.Factory;
 using Switchboard.Infrastructure.Git;
@@ -13,7 +14,7 @@ namespace Switchboard.Api.Factory;
 /// The factory board (docs/rules/FB-factory-board.md): the repositories Switchboard knows, read from Git's files
 /// (FB2, FB26), and one repository's open issues as work, read through <c>gh</c> from a checked POST only (FB18).
 /// </summary>
-public static class FactoryEndpoints
+public static partial class FactoryEndpoints
 {
     private const string BadName = "Name the repository as owner/name.";
     private const int Limit = 200;
@@ -31,34 +32,60 @@ public static class FactoryEndpoints
     {
         app.MapGet("/api/factory/repositories", ListRepositories);
         app.MapPost("/api/factory/board", ReadBoardAsync);
+        app.MapPost("/api/factory/runs", StartRunAsync);
     }
 
-    private static IResult ListRepositories(PlanCatalog plans, SessionCatalog sessions, GitHubRepositoryOf repositories)
+    /// <summary>The folders Switchboard knows (FB2): each plan's folder, with its id, and each agent session's folder.</summary>
+    private static IEnumerable<(string Folder, string? Plan)> KnownFolders(PlanCatalog plans, SessionCatalog sessions)
     {
-        var uses = new List<RepositoryUse>();
         foreach (var entry in plans.All())
         {
             if (entry.Plan.ValueKind == JsonValueKind.Object
                 && entry.Plan.TryGetProperty("repository", out var repository) && repository.ValueKind == JsonValueKind.Object
-                && repository.TryGetProperty("path", out var path) && path.ValueKind == JsonValueKind.String
-                && repositories.Find(path.GetString()!) is { } name)
+                && repository.TryGetProperty("path", out var path) && path.ValueKind == JsonValueKind.String)
             {
-                uses.Add(new RepositoryUse(name, Agent: false, Plan: entry.Id));
+                yield return (path.GetString()!, entry.Id);
             }
         }
 
         foreach (var session in sessions.Snapshot())
         {
-            if ((session.WorktreePath ?? session.ProjectDirectory) is { } folder && repositories.Find(folder) is { } name)
+            if ((session.WorktreePath ?? session.ProjectDirectory) is { } folder)
             {
-                uses.Add(new RepositoryUse(name, Agent: true, Plan: null));
+                yield return (folder, null);
+            }
+        }
+    }
+
+    /// <summary>
+    /// FR4: the main checkout of a folder Switchboard knows for <paramref name="repository"/>, compared without letter
+    /// case; the first in ordinal order, or null for none.
+    /// </summary>
+    private static string? RunFolder(string repository, PlanCatalog plans, SessionCatalog sessions, GitHubRepositoryOf repositories) =>
+        KnownFolders(plans, sessions)
+            .Where(known => string.Equals(repositories.Find(known.Folder), repository, StringComparison.OrdinalIgnoreCase))
+            .Select(known => repositories.MainCheckout(known.Folder))
+            .OfType<string>()
+            .Order(StringComparer.Ordinal)
+            .FirstOrDefault();
+
+    private static IResult ListRepositories(PlanCatalog plans, SessionCatalog sessions, GitHubRepositoryOf repositories)
+    {
+        var uses = new List<RepositoryUse>();
+        foreach (var (folder, plan) in KnownFolders(plans, sessions))
+        {
+            if (repositories.Find(folder) is { } name)
+            {
+                uses.Add(new RepositoryUse(name, Agent: plan is null, Plan: plan));
             }
         }
 
         return Results.Json(new { repositories = KnownRepositories.List(uses).Select(known => new { repository = known.Repository, uses = known.Uses }) }, SessionContract.JsonOptions);
     }
 
-    private static async Task<IResult> ReadBoardAsync(HttpRequest request, GhCli gh, IOptions<GhOptions> options, CancellationToken cancellationToken)
+    private static async Task<IResult> ReadBoardAsync(
+        HttpRequest request, GhCli gh, IOptions<GhOptions> options, ITerminalHost terminals, PlanCatalog plans, SessionCatalog sessions,
+        GitHubRepositoryOf repositories, IOptions<LocalServerOptions> local, CancellationToken cancellationToken)
     {
         var repository = await RepositoryAsync(request, cancellationToken);
         if (!RepositoryName.IsValid(repository))
@@ -66,29 +93,20 @@ public static class FactoryEndpoints
             return Results.Json(new { message = BadName }, statusCode: StatusCodes.Status400BadRequest);
         }
 
-        if (!options.Value.Enabled)
+        var (board, refusal) = await BoardAsync(repository!, gh, options.Value, cancellationToken);
+        if (board is null)
         {
-            return Unavailable("Reading GitHub is turned off in Switchboard's settings.");
+            return refusal!;
         }
 
-        var read = await gh.ReadBoardAsync(repository!, cancellationToken);
-        if (read.Failure is { } failure)
-        {
-            return Unavailable(Message(failure, repository!));
-        }
-
-        if (Issues(read.IssuesJson) is not { } issues || PullRequests(read.PullRequestsJson, repository!) is not { } pullRequests)
-        {
-            return Unavailable(Message(GhFailure.Unreadable, repository!));
-        }
-
-        var truncated = issues.Count >= Limit || pullRequests.Count >= Limit; // FB17: either list may be cut short
-        var board = FactoryBoard.Build(repository!, issues, pullRequests, truncated);
+        var runs = await GoingRunsAsync(repository!, terminals, local.Value.StateDirectory, cancellationToken); // FR11
         return Results.Json(new
         {
             repository = board.Repository,
             readAt = DateTimeOffset.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
-            truncated,
+            truncated = board.Truncated,
+            runs,
+            canStart = RunFolder(repository!, plans, sessions, repositories) is not null,
             counts = new { ready = board.Counts.Ready, inProgress = board.Counts.InProgress, needsDecision = board.Counts.NeedsDecision, blocked = board.Counts.Blocked, notReady = board.Counts.NotReady },
             items = board.Items.Select(item => new
             {
@@ -101,6 +119,29 @@ public static class FactoryEndpoints
                 parent = item.Parent is null ? null : new { number = item.Parent.Number, title = item.Parent.Title },
             }),
         }, SessionContract.JsonOptions);
+    }
+
+    /// <summary>The board of <paramref name="repository"/>, read with the two FB20 commands; or the FB21 or FB22 refusal.</summary>
+    private static async Task<(BoardView? Board, IResult? Refusal)> BoardAsync(string repository, GhCli gh, GhOptions options, CancellationToken cancellationToken)
+    {
+        if (!options.Enabled)
+        {
+            return (null, Unavailable("Reading GitHub is turned off in Switchboard's settings."));
+        }
+
+        var read = await gh.ReadBoardAsync(repository, cancellationToken);
+        if (read.Failure is { } failure)
+        {
+            return (null, Unavailable(Message(failure, repository)));
+        }
+
+        if (Issues(read.IssuesJson) is not { } issues || PullRequests(read.PullRequestsJson, repository) is not { } pullRequests)
+        {
+            return (null, Unavailable(Message(GhFailure.Unreadable, repository)));
+        }
+
+        var truncated = issues.Count >= Limit || pullRequests.Count >= Limit; // FB17: either list may be cut short
+        return (FactoryBoard.Build(repository, issues, pullRequests, truncated), null);
     }
 
     private static IResult Unavailable(string message) => Results.Json(new { message }, statusCode: StatusCodes.Status503ServiceUnavailable);

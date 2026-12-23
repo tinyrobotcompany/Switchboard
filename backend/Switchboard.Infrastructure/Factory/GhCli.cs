@@ -187,6 +187,9 @@ public sealed class GitHubRepositoryOf(GitLocator locator)
 {
     private const long MaxConfigBytes = 64 * 1024;
 
+    /// <summary>The main checkout of the repository <paramref name="folder"/> is in, never a worktree (FR4); null outside Git.</summary>
+    public string? MainCheckout(string folder) => locator.Locate(folder)?.Repository is { } main && Directory.Exists(main) ? main : null;
+
     public string? Find(string folder)
     {
         var location = locator.Locate(folder);
