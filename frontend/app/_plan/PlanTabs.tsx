@@ -8,6 +8,7 @@ import { withReceipts } from './Activity'
 import { PlanList, StartGraceMs, useReceipts } from './PlanList'
 import { countNeedingYou, needsYouText } from './progress'
 import { onMac } from '../_terminal/appearance'
+import { FactoryBoard } from '../_factory/FactoryBoard'
 import { modifiersHeld, shortcutKeys, tabShortcut, type TabKey } from './shortcuts'
 
 // Plans are read again every few seconds while the page is open, so the count on the tab stays current from Sessions
@@ -32,7 +33,7 @@ export interface SessionsView {
 }
 
 /**
- * Switchboard's two top-level tabs (PUI-01): Sessions, the default, and Plan. Sessions stays mounted while Plan is
+ * Switchboard's top-level tabs (PUI-01, FB1): Sessions, the default, Plan and Factory. Sessions stays mounted while Plan is
  * shown, so its terminals stay connected; each tab shows how many items there need Simon (PUI-02).
  */
 export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => ReactNode }) {
@@ -91,6 +92,7 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
       <div role="tablist" aria-label="Switchboard" className="flex shrink-0 gap-1 border-b border-line bg-surface px-6 pt-1.5">
         <TabButton id="sessions" current={tab} onChoose={choose} count={summary.needsYou} mac={mac} armed={armed}>Sessions</TabButton>
         <TabButton id="plan" current={tab} onChoose={choose} count={waiting} mac={mac} armed={armed}>Plan</TabButton>
+        <TabButton id="factory" current={tab} onChoose={choose} count={0} mac={mac} armed={armed}>Factory</TabButton>
       </div>
 
       {/* The overview sizes itself to the window; here it fills what the tab row leaves. */}
@@ -102,6 +104,10 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
         <PlanList plans={plans} folderExample={folderExample} receiptState={receiptState} starting={tab === 'plan' ? starting : []} archived={archived} failure={failure} recentProjects={summary.recentProjects} onChanged={refresh}
           liveTerminals={summary.terminals ?? null} liveReadAt={summary.terminalsReadAt ?? null} endedPlanners={ended}
           plannerNote={note} onOpenPlanner={openPlanner} />
+      </div>
+      {/* The factory board (FB1): kept mounted, so a board read stays while Sessions or Plan is shown. */}
+      <div role="tabpanel" id="tabpanel-factory" aria-labelledby="tab-factory" hidden={tab !== 'factory'} className="min-h-0 flex-1 overflow-y-auto">
+        <FactoryBoard signedIn={signIn === 'signed-in'} shown={tab === 'factory'} />
       </div>
     </div>
   )
