@@ -624,6 +624,44 @@ public sealed class FactoryRunStartTests : IDisposable
         AssertNothingStarted();
     }
 
+    [Fact]
+    public async Task An_unreadable_runs_folder_still_shows_the_board_and_a_start_fails_in_words() // FR11 FR8
+    {
+        KnownSwitchboard();
+        Record("11111111-1111-4111-8111-111111111111", Repo, 12, listed: true);
+        File.SetUnixFileMode(Runs, UnixFileMode.None);
+        try
+        {
+            var (boardStatus, board) = await BoardAsync();
+            var (startStatus, start) = await StartAsync(14);
+
+            Assert.Equal(HttpStatusCode.OK, boardStatus);
+            Assert.Equal("[]", board!["runs"]!.ToJsonString());
+            Assert.Equal(HttpStatusCode.InternalServerError, startStatus);
+            Assert.StartsWith("The Agent in Chief could not be started: ", (string)start!["message"]!, StringComparison.Ordinal);
+            Assert.Empty(terminals.Starts);
+        }
+        finally
+        {
+            File.SetUnixFileMode(Runs, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
+    public async Task Removing_many_ended_records_never_hides_a_going_one() // FR9 FR5
+    {
+        KnownSwitchboard();
+        for (var n = 0; n < 200; n++) Record(Guid.NewGuid().ToString("D"), Repo, 15, listed: false);
+        Record("ffffffff-ffff-4fff-8fff-fffffffffffe", Repo, 13, listed: true);
+        Record("ffffffff-ffff-4fff-8fff-ffffffffffff", "o/other", 3, listed: true);
+
+        var (status, body) = await StartAsync();
+
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Equal("Two Agent in Chief runs are going. Start this one when one of them ends.", (string)body!["message"]!);
+        Assert.Equal(2, RunFiles().Length);
+    }
+
     private static async Task Eventually(Func<bool> condition)
     {
         for (var tries = 0; tries < 150 && !condition(); tries++)

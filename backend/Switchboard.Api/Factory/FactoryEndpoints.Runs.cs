@@ -84,7 +84,16 @@ public static partial class FactoryEndpoints
                 return Refuse(StatusCodes.Status500InternalServerError, $"The Agent in Chief could not be started: {error.Message}");
             }
 
-            var going = RunRecords.Going(runsFolder, listed, removeEnded: true); // FR9
+            List<RunRecords.Run> going;
+            try
+            {
+                going = RunRecords.Going(runsFolder, listed, removeEnded: true); // FR9
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                return Refuse(StatusCodes.Status500InternalServerError, $"The Agent in Chief could not be started: {error.Message}");
+            }
+
             if (going.Any(run => run.Issue == issue && string.Equals(run.Repository, repository, StringComparison.OrdinalIgnoreCase)))
             {
                 return Refuse(StatusCodes.Status409Conflict, $"#{issue} already has an Agent in Chief. Look in Sessions.");
@@ -188,6 +197,10 @@ public static partial class FactoryEndpoints
                 .Distinct()
                 .Order()];
         }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return []; // FR11: the board is still shown.
+        }
         finally
         {
             if (mayRemove) RunStarting.Release();
@@ -267,6 +280,8 @@ public static partial class FactoryEndpoints
         /// <summary>A going run; <see cref="Repository"/> and <see cref="Issue"/> are null for a record that cannot be read.</summary>
         public sealed record Run(string Terminal, string? Repository, int? Issue);
 
+        /// <exception cref="IOException">The folder cannot be read.</exception>
+        /// <exception cref="UnauthorizedAccessException">The folder cannot be read.</exception>
         public static List<Run> Going(string folder, IReadOnlySet<string> listed, bool removeEnded)
         {
             var going = new List<Run>();
@@ -275,7 +290,8 @@ public static partial class FactoryEndpoints
                 return going;
             }
 
-            foreach (var file in Directory.EnumerateFiles(folder, "*.json"))
+            // A snapshot first: removing entries while the folder is still being read could skip a going record.
+            foreach (var file in Directory.GetFiles(folder, "*.json"))
             {
                 var terminal = Path.GetFileNameWithoutExtension(file);
                 if (!Guid.TryParseExact(terminal, "D", out _) || !string.Equals(terminal, terminal.ToLowerInvariant(), StringComparison.Ordinal))
