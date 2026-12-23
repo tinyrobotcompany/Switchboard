@@ -362,6 +362,30 @@ describe('the Factory tab', () => {
     await waitFor(() => expect(boardReads(fetchMock)).toEqual([{ repo: 'o/n' }]))
   })
 
+  test('before sign-in the tab offers nothing that could start a read', async () => { // FB33
+    const fetchMock = serve()
+    render(<FactoryBoard signedIn={false} shown />)
+    await act(async () => {})
+
+    expect(screen.getByText('Sign in to Switchboard to see the factory board.')).toBeTruthy()
+    expect(screen.queryAllByRole('button')).toHaveLength(0)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  test('signing out hides the board and every control', async () => { // FB33
+    serve()
+    const { rerender } = render(<FactoryBoard signedIn shown />)
+    await choose('tinyrobotcompany/Switchboard')
+    expect(screen.getByRole('heading', { name: /^Ready/ })).toBeTruthy() // precondition: a board is shown
+
+    rerender(<FactoryBoard signedIn={false} shown />)
+
+    expect(screen.getByText('Sign in to Switchboard to see the factory board.')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: /^Ready/ })).toBeNull()
+    expect(screen.queryAllByRole('button')).toHaveLength(0)
+  })
+
   test('showing the tab again keeps what is on screen and reads nothing new', async () => { // FB2
     const fetchMock = serve({ boards: [answer(200, board()), answer(503, { message: 'GitHub found no repository o/b that you can read.' })] })
     const { rerender } = render(<FactoryBoard signedIn shown />)
@@ -377,6 +401,24 @@ describe('the Factory tab', () => {
 
     expect(boardReads(fetchMock)).toHaveLength(2)
     expect(screen.getByText('GitHub found no repository o/b that you can read.')).toBeTruthy()
+  })
+
+  test('a failed re-read after an empty list is a failure, never "No repository yet"', async () => { // FB2 FB29
+    let lists = 0
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/factory/repositories') return lists++ === 0 ? answer(200, { repositories: [] }) : answer(500, {})
+      return answer(404, {})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const { rerender } = render(<FactoryBoard signedIn shown />)
+    expect(await screen.findByText(/^No repository yet/)).toBeTruthy() // precondition: the empty list was shown
+
+    rerender(<FactoryBoard signedIn shown={false} />)
+    rerender(<FactoryBoard signedIn shown />)
+
+    expect(await screen.findByText('Switchboard could not read its repositories.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Read them again' })).toBeTruthy()
+    expect(screen.queryByText(/^No repository yet/)).toBeNull()
   })
 
   test('showing the tab again reads the list again, and keeps the list shown when that read fails', async () => { // FB2

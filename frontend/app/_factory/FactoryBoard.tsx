@@ -60,8 +60,8 @@ function remember(repository: string) {
 }
 
 /** The Factory tab's content. Nothing is read before sign-in or while the tab is hidden (FB2). */
-/** A failed read of the list: the list already shown stays (FB2); with none, it says so (FB29). */
-const keepShown = (shown: Known[] | 'failed' | null): Known[] | 'failed' => (Array.isArray(shown) ? shown : 'failed')
+/** A failed read of the list: a list of repositories already shown stays (FB2); with none, it says so (FB29). */
+const keepShown = (shown: Known[] | 'failed' | null): Known[] | 'failed' => (Array.isArray(shown) && shown.length > 0 ? shown : 'failed')
 
 export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: boolean }) {
   const [known, setKnown] = useState<Known[] | 'failed' | null>(null)
@@ -157,6 +157,9 @@ export function FactoryBoard({ signedIn, shown }: { signedIn: boolean; shown: bo
     }
   }
   const refused = fieldError !== null
+
+  // FB33: signed out, nothing is shown that could start a read, and nothing read before stays on screen.
+  if (!signedIn) return <p className="mx-auto max-w-5xl px-6 py-6 text-muted">Sign in to Switchboard to see the factory board.</p>
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6 px-6 py-6">

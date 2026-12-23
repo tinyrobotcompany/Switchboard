@@ -32,7 +32,9 @@ GitHub. Refresh shows a change made on GitHub. "Other repository…" shows any o
   running come first, then the rest; alphabetical within each. Clicking one shows its issues. The one shown last is
   remembered in this browser and shown again when the tab first opens; opening the tab again later keeps the board on
   screen and reads no issues. It reads the list of repositories again (that starts no process, FB26); when that read
-  fails, the list already shown stays.
+  fails, a list of one or more repositories already shown stays; with none shown, it is a failure (FB29).
+- FB33 Before sign-in, the tab says only "Sign in to Switchboard to see the factory board.": no list, field, board or
+  button, and no read can start. Signing out hides what was shown the same way.
 - FB26 A folder's GitHub repository is read from the `url` of `[remote "origin"]` in its Git config file (the main
   repository's `.git/config` for a worktree), by reading the file, never by running `git`. Recognised forms:
   `https://github.com/o/n`, `git@github.com:o/n` and `ssh://git@github.com/o/n`, each with or without `.git` or a final
