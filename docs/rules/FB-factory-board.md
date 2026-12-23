@@ -69,7 +69,7 @@ GitHub. Refresh shows a change made on GitHub. "Other repository…" shows any o
   (`- [ ]` or `- [x]`). Reason: "No acceptance criteria".
 - FB15 **Ready**: none of the above. Reason: "Ready for an agent".
 - FB16 The first rule that applies wins, in the order FB11, FB12, FB13, FB14, FB15. Section headings match whatever
-  their letter case and level (`##` to `####`); a section ends at the next heading, and a `#` line inside a fenced code block (three backticks or `~~~`) is not a heading. A dependency is open when it is in the board's open-issue or open-PR list.
+  their letter case and level (`##` to `####`); a section ends at the next heading, and a `#` line inside a fenced code block (three backticks or `~~~`) is never a heading, neither the start nor the end of a section. A dependency is open when it is in the board's open-issue or open-PR list.
 - FB17 When either list is full (200 open issues or 200 open pull requests), the board says "Showing the first 200
   open issues and pull requests". When either list is full, a dependency in neither list counts as unknown, never as
   closed: the issue is Blocked with "Depends on #9, which is not in the first 200 open issues or pull requests; check it on GitHub". An issue never blocks itself.
@@ -98,15 +98,18 @@ GitHub. Refresh shows a change made on GitHub. "Other repository…" shows any o
 - FB23 Before anything is sent to the page, titles go through the same secret mask as every other page
   (`Sessions.SecretMask`: tokens, keys, passwords and the rest it knows), which shows "[hidden]" instead.
 - FB24 The two commands run at the same time; one failing fails the read (FB21), and both are ended at the timeout.
+  Error output past 64 KiB is read and dropped, so a failure with a lot of it is still that failure, never a timeout.
   Two reads at once (two tabs) each run their own commands; neither waits for the other.
 - FB25 The code lives in `*.Factory` namespaces only. `PlanIsolationTests` stays unchanged; a factory guard test shows
   that only the two FB20 commands can be started, and only from the board endpoint.
 - FB30 The `gh` login can write, so every command is a `list` of `issue` or `pr` that names its repository once with
   `--repo`; none is `gh api` or takes a method, input, field, host or web flag. A guard test checks every command.
-- FB31 `gh` runs with no host, token or repository from the shell (`GH_HOST`, `GH_TOKEN`, `GITHUB_TOKEN`,
-  `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN` and `GH_REPO` removed), so it uses Simon's own `gh` login.
-  `GIT_DIR` points to a folder that does not exist and `GIT_CEILING_DIRECTORIES` stops at the state folder's parent,
-  so `git` finds no repository even when the state folder sits inside one.
+- FB31 `gh` gets an allow-list of Switchboard's environment (`PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `LANG`,
+  `LC_ALL`, and for the Linux keyring and config `XDG_CONFIG_HOME`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`) plus
+  the fixed values; nothing else from the shell reaches it: no host, token, repository, config
+  folder, proxy or debug setting. So it uses Simon's own `gh` login on github.com. `GIT_DIR` points to a folder
+  that does not exist and `GIT_CEILING_DIRECTORIES` stops at the state folder's parent, so `git` finds no repository
+  even when the state folder sits inside one.
 
 ## Out of scope
 

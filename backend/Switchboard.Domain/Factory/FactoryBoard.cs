@@ -83,29 +83,40 @@ public static partial class IssueStatuses
     internal static string? Section(string body, string name)
     {
         var lines = body.Replace("\r", "", StringComparison.Ordinal).Split('\n');
+        var heading = Headings(lines);
         for (var at = 0; at < lines.Length; at++)
         {
-            var heading = Heading().Match(lines[at]);
-            if (!heading.Success || !string.Equals(heading.Groups[1].Value.Trim(), name, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
+            if (heading[at] is not { } title || !string.Equals(title, name, StringComparison.OrdinalIgnoreCase)) continue;
 
-            // A # line inside a fenced code block is not a heading.
             var end = at + 1;
-            string? fence = null;
-            for (; end < lines.Length; end++)
-            {
-                var trimmed = lines[end].TrimStart();
-                if (fence is null && (trimmed.StartsWith("```", StringComparison.Ordinal) || trimmed.StartsWith("~~~", StringComparison.Ordinal))) fence = trimmed[..3];
-                else if (fence is not null && trimmed.StartsWith(fence, StringComparison.Ordinal)) fence = null;
-                else if (fence is null && AnyHeading().IsMatch(lines[end])) break;
-            }
-
+            while (end < lines.Length && heading[end] is null) end++; // a section ends at the next heading of any level
             return string.Join('\n', lines[(at + 1)..end]);
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// For each line, its <c>##</c>-<c>####</c> heading title, an empty title for any other heading level, or null. A line inside a fenced code block
+    /// (three backticks or <c>~~~</c>, closed by the same marker) is never a heading (FB16), wherever it is.
+    /// </summary>
+    private static string?[] Headings(string[] lines)
+    {
+        var titles = new string?[lines.Length];
+        string? fence = null;
+        for (var at = 0; at < lines.Length; at++)
+        {
+            var trimmed = lines[at].TrimStart();
+            if (fence is null && (trimmed.StartsWith("```", StringComparison.Ordinal) || trimmed.StartsWith("~~~", StringComparison.Ordinal))) fence = trimmed[..3];
+            else if (fence is not null && trimmed.StartsWith(fence, StringComparison.Ordinal)) fence = null;
+            else if (fence is null)
+            {
+                var match = Heading().Match(lines[at]);
+                titles[at] = match.Success ? match.Groups[1].Value.Trim() : AnyHeading().IsMatch(lines[at]) ? "" : null;
+            }
+        }
+
+        return titles;
     }
 
     /// <summary>
