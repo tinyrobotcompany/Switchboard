@@ -94,8 +94,7 @@ const isRun = (run: unknown): run is Run => isObject(run) && isIssueNumber(run.i
 
 function isBoard(body: unknown): body is Board {
   return isObject(body)
-    && (body.runs === undefined || (Array.isArray(body.runs) && body.runs.every(isRun)))
-    && (body.canStart === undefined || typeof body.canStart === 'boolean')
+    && Array.isArray(body.runs) && body.runs.every(isRun) && typeof body.canStart === 'boolean' // FR11: they decide what is offered
     && isText(body.repository) && RepositoryName.test(body.repository) && isText(body.readAt) && !Number.isNaN(Date.parse(body.readAt))
     && (body.truncated === undefined || typeof body.truncated === 'boolean')
     && isObject(body.counts) && Groups.every((group) => Number.isFinite((body.counts as Record<string, unknown>)[group.status]))
@@ -167,7 +166,7 @@ function SignedInBoard({ shown, onOpenRun }: { shown: boolean; onOpenRun: (termi
         remember(repository)
         setFieldError(null)
         readEnds() // FR15: a board read clears the messages; the runs come from the server again
-        setRead({ kind: 'board', board: { ...body, runs: body.runs ?? [], canStart: body.canStart ?? false } })
+        setRead({ kind: 'board', board: body })
       } else if (fromField && response.status === 400) {
         setChosen(before.chosen)
         setRead(before.read)
@@ -317,7 +316,7 @@ function BoardPart({ read, chosen, busy, onRefresh, starts, mounted, onOpenRun }
         </div>
       )}
       {board?.truncated && <p className="m-0 text-[13px] text-muted">Showing the first 200 open issues and pull requests</p>}
-      {board && !board.canStart && board.items.length > 0 && (
+      {board && !board.canStart && (
         <p className="m-0 text-[13px] text-muted">{`Switchboard knows no folder of ${board.repository}, so it cannot start an Agent in Chief here.`}</p>
       )}
       {board && board.items.length === 0 && <p className="m-0 text-muted">{board.repository} has no open issues</p>}

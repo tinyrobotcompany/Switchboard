@@ -100,6 +100,15 @@ describe('starting an Agent in Chief from the board', () => {
     expect(screen.getAllByText('Switchboard knows no folder of tinyrobotcompany/Switchboard, so it cannot start an Agent in Chief here.')).toHaveLength(1)
   })
 
+  test('a board with no open issues and no folder still says why it cannot start one', async () => { // FR12
+    serve({ boards: [answer(200, board({ canStart: false, items: [], counts: { ready: 0, inProgress: 0, needsDecision: 0, blocked: 0, notReady: 0 } }))] })
+    render(<FactoryBoard signedIn shown onOpenRun={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: /^tinyrobotcompany\/Switchboard/ }))
+
+    expect(await screen.findByText('tinyrobotcompany/Switchboard has no open issues')).toBeTruthy()
+    expect(screen.getAllByText('Switchboard knows no folder of tinyrobotcompany/Switchboard, so it cannot start an Agent in Chief here.')).toHaveLength(1)
+  })
+
   test('an issue with a going run shows it running, on any card, instead of Start', async () => { // FR12 FR15
     serve({ boards: [answer(200, board({ runs: [{ issue: 12, terminal: Running }, { issue: 13, terminal: Started }] }))] })
     await showBoard()
@@ -397,6 +406,9 @@ describe('starting an Agent in Chief from the board', () => {
     { name: 'a run without its terminal', over: { runs: [{ issue: 12 }] } },
     { name: 'a run whose issue is not a number', over: { runs: [{ issue: '12', terminal: Running }] } },
     { name: 'a canStart that is not true or false', over: { canStart: 'yes' } },
+    // Both now decide whether a start is offered, so an answer without them is never filled in (Codex, #241).
+    { name: 'no runs', over: { runs: undefined } },
+    { name: 'no canStart', over: { canStart: undefined } },
   ]
   test.each(unusable)('an answer with $name is a failure, not a broken page', async ({ over }) => { // FR11 FB34
     serve({ boards: [answer(200, board(over))] })
