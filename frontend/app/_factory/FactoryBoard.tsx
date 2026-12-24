@@ -40,6 +40,7 @@ const Unreadable = "GitHub's answer could not be read. Try again."
 const NotStarted = 'Switchboard could not start the Agent in Chief. Try again.'
 const Ended = 'Its Agent in Chief has ended. Refresh to start another.'
 const Unchecked = 'Could not check its Agent in Chief. Try again.'
+const NoTerminal = 'Started, but Switchboard could not read its terminal. Refresh to open it in Sessions.'
 
 // FB4: the groups, in their order, with their headings; FB3: the same order for the counts.
 const Groups: { status: Status; heading: string; counted: string }[] = [
@@ -142,12 +143,12 @@ function SignedInBoard({ shown, onOpenRun }: { shown: boolean; onOpenRun: (termi
   const messageId = useId()
 
   const starts = useStarts(mounted)
-  const { clear: clearStarts, isRunning } = starts
+  const { readBegins, readEnds, isRunning } = starts
 
   const show = useCallback(async (repository: string, fromField = false) => {
     if (reading.current || isRunning()) return // FB7: one read at a time; FR14: none while a start runs
     reading.current = true
-    clearStarts() // FR15: a board read clears the messages; the runs come from the server again
+    readBegins()
     started.current = true
     const before = { chosen: shownBefore.current.chosen, read: shownBefore.current.read }
     setChosen(repository)
@@ -165,23 +166,26 @@ function SignedInBoard({ shown, onOpenRun }: { shown: boolean; onOpenRun: (termi
       if (response.ok && isBoard(body)) {
         remember(repository)
         setFieldError(null)
+        readEnds() // FR15: a board read clears the messages; the runs come from the server again
         setRead({ kind: 'board', board: { ...body, runs: body.runs ?? [], canStart: body.canStart ?? false } })
       } else if (fromField && response.status === 400) {
         setChosen(before.chosen)
         setRead(before.read)
         setFieldError(message)
       } else {
+        readEnds()
         setFieldError(null)
         setRead({ kind: 'failed', message })
       }
     } catch {
       if (!mounted.current) return
+      readEnds()
       setFieldError(null)
       setRead({ kind: 'failed', message: Unreadable })
     } finally {
       reading.current = false
     }
-  }, [clearStarts, isRunning])
+  }, [readBegins, readEnds, isRunning])
 
   // Each time the tab opens: the known repositories. The first time only: the one shown last, read again (FB2);
   // later, what is on screen stays.
@@ -285,6 +289,8 @@ function BoardPart({ read, chosen, busy, onRefresh, starts, mounted, onOpenRun }
   starts: Starts; mounted: { current: boolean }; onOpenRun: (terminal: string) => void
 }) {
   const refresh = useRef<HTMLButtonElement>(null) // FB32: Try again hands focus here before it goes away
+  const { focus } = starts
+  useEffect(() => { if (focus?.target === 'refresh') refresh.current?.focus() }, [focus]) // FR15: a start with no terminal
   if (chosen === null) return <p className="m-0 text-muted">Choose a repository to see its open issues</p>
   const board = read.kind === 'board' ? read.board : null
   return (
@@ -341,8 +347,8 @@ function IssueCard({ item, board, starts, mounted, onOpenRun }: {
   const { focus } = starts
   useEffect(() => {
     if (focus?.issue !== number) return
-    const target = { start: startButton, confirm, open }[focus.target].current
-    target?.focus()
+    const target = { start: startButton, confirm, open, refresh: null }[focus.target]
+    target?.current?.focus()
   }, [focus, number])
 
   const started = starts.started.get(number)
@@ -355,8 +361,9 @@ function IssueCard({ item, board, starts, mounted, onOpenRun }: {
 
   const openRun = async (terminal: string) => {
     starts.setNote(number, null)
+    const read = starts.readCount()
     const list = await readTerminals()
-    if (!mounted.current) return
+    if (!mounted.current || starts.readCount() !== read) return // a board read began since: this card is not that board's
     if (!Array.isArray(list)) starts.setNote(number, Unchecked)
     else if (!list.some((listed) => listed?.id === terminal)) starts.setNote(number, Ended)
     else onOpenRun(terminal)
@@ -416,7 +423,8 @@ function IssueCard({ item, board, starts, mounted, onOpenRun }: {
           {!starting && <button type="button" onClick={cancel} className="rounded-lg border border-line px-3 py-1.5 text-[13px] text-text">Cancel</button>}
         </div>
       )}
-      {note && <p role="status" className="m-0 text-[13px] text-attn">{note}</p>}
+      {/* Always there, so a screen reader announces the message when it appears. */}
+      <p aria-live="polite" className={note ? 'm-0 text-[13px] text-attn' : 'sr-only'}>{note ?? ''}</p>
     </article>
   )
 }
@@ -434,12 +442,19 @@ interface Starts {
   /** What each card says about its last start or Open in Sessions (FR15). */
   notes: ReadonlyMap<number, string>
   /** Where focus goes next (FR13, FR15). */
-  focus: { issue: number; target: 'start' | 'confirm' | 'open'; seq: number } | null
+  focus: { issue: number; target: FocusTarget; seq: number } | null
   setAsking: (issue: number | null) => void
   setNote: (issue: number, note: string | null) => void
-  setFocus: (focus: { issue: number; target: 'start' | 'confirm' | 'open' }) => void
-  clear: () => void
+  setFocus: (focus: { issue: number; target: FocusTarget }) => void
+  /** A board read begins: the question closes and no old focus request is kept (FR14). */
+  readBegins: () => void
+  /** A board read ended with a board or a failure: the messages and the runs started here go (FR15). */
+  readEnds: () => void
+  /** How many board reads have begun, so an answer that comes after one can be dropped. */
+  readCount: () => number
 }
+
+type FocusTarget = 'start' | 'confirm' | 'open' | 'refresh'
 
 function useStarts(mounted: { current: boolean }): Starts {
   const [asking, setAsking] = useState<number | null>(null)
@@ -456,7 +471,7 @@ function useStarts(mounted: { current: boolean }): Starts {
     else next.set(issue, note)
     return next
   }), [])
-  const setFocus = useCallback((next: { issue: number; target: 'start' | 'confirm' | 'open' }) =>
+  const setFocus = useCallback((next: { issue: number; target: FocusTarget }) =>
     setFocusState((current) => ({ ...next, seq: (current?.seq ?? 0) + 1 })), [])
   const isRunning = useCallback(() => running.current, [])
   const start = useCallback(async (repository: string, issue: number) => {
@@ -485,15 +500,25 @@ function useStarts(mounted: { current: boolean }): Starts {
     if ('message' in outcome) {
       setNote(issue, outcome.message)
       setFocus({ issue, target: 'start' })
+    } else if (outcome.terminal === null) {
+      setStarted(issue, null)
+      setNote(issue, NoTerminal)
+      setFocus({ issue, target: 'refresh' })
     } else {
       setStarted(issue, outcome.terminal)
       setFocus({ issue, target: 'open' })
     }
   }, [mounted, setNote, setFocus, setStarted])
-  const clear = useCallback(() => {
+  const reads = useRef(0)
+  const readCount = useCallback(() => reads.current, [])
+  const readBegins = useCallback(() => {
+    reads.current += 1
     setAsking(null)
+    setFocusState(null)
+  }, [])
+  const readEnds = useCallback(() => {
     setStartedMap(new Map())
     setNotes(new Map())
   }, [])
-  return { asking, starting, isRunning, start, started, notes, focus, setAsking, setNote, setFocus, clear }
+  return { asking, starting, isRunning, start, started, notes, focus, setAsking, setNote, setFocus, readBegins, readEnds, readCount }
 }

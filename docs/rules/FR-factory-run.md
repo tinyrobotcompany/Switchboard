@@ -80,7 +80,11 @@ is going. A third start while two runs are going is refused in words.
   selected when it is listed; when it is not, the card says "Its Agent in Chief has ended. Refresh to start another.";
   when the list cannot be read, "Could not check its Agent in Chief. Try again.". A refusal or failure of a start is
   shown on the card, in the server's words (else "Switchboard could not start the Agent in Chief. Try again."), with
-  the question closed and focus on Start Agent in Chief. A board read clears these messages.
+  the question closed and focus on Start Agent in Chief. A start the server took whose answer names no terminal
+  shows the run with "Started, but Switchboard could not read its terminal. Refresh to open it in Sessions." and
+  focus on Refresh. A board read clears these messages, and keeps focus on the control that started it; a name
+  refused from the field (FB29) changes none of them. An Open in Sessions check that ends after a board read began
+  does nothing.
 
 ## Out of scope
 

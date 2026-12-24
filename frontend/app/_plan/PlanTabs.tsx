@@ -48,6 +48,12 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
   // "Open its planner in Sessions" (#197, B4f): checked against a fresh terminal list first. Sessions shows with that
   // planner's terminal selected only if it is listed; one not listed has ended, and nothing opens.
   // A planner not listed while still starting (B4g) is not marked ended: its terminal may be starting yet.
+  // Sessions, shown with this terminal selected: the one way both a planner's Open and the Factory's Open in Sessions
+  // (FR15) get there, each after checking the terminal is listed.
+  const showInSessions = useCallback((terminal: string) => {
+    setOpening((current) => ({ terminal, seq: (current?.seq ?? 0) + 1 }))
+    setTab('sessions')
+  }, [])
   const openPlanner = useCallback(async (terminal: string, startedAt?: string) => {
     const checkedAt = Date.now()
     const list = await readTerminals()
@@ -64,14 +70,8 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
       }
       return
     }
-    setOpening((current) => ({ terminal, seq: (current?.seq ?? 0) + 1 }))
-    setTab('sessions')
-  }, [])
-  // FR15: the Factory tab checked the run's terminal is listed; Sessions shows with it selected.
-  const openRun = useCallback((terminal: string) => {
-    setOpening((current) => ({ terminal, seq: (current?.seq ?? 0) + 1 }))
-    setTab('sessions')
-  }, [])
+    showInSessions(terminal)
+  }, [showInSessions])
   const failure: ReadFailure | null = signIn === 'failed' ? { kind: 'notSignedIn' } : readFailure
   const receiptState = useReceipts()
   const waiting = plans === null ? 0 : countNeedingYou(withReceipts(plans, receiptState[0]))
@@ -112,7 +112,7 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
       </div>
       {/* The factory board (FB1): kept mounted, so a board read stays while Sessions or Plan is shown. */}
       <div role="tabpanel" id="tabpanel-factory" aria-labelledby="tab-factory" hidden={tab !== 'factory'} className="min-h-0 flex-1 overflow-y-auto">
-        <FactoryBoard signedIn={signIn === 'signed-in'} shown={tab === 'factory'} onOpenRun={openRun} />
+        <FactoryBoard signedIn={signIn === 'signed-in'} shown={tab === 'factory'} onOpenRun={showInSessions} />
       </div>
     </div>
   )

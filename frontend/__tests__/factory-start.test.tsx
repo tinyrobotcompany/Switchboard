@@ -303,6 +303,79 @@ describe('starting an Agent in Chief from the board', () => {
     expect(startButton(14)).toBeTruthy()
   })
 
+  test('after a board read, focus stays on what read it, not on an old card', async () => { // FR15 FB32
+    serve({ boards: [answer(200, board()), answer(200, board())], starts: [answer(409, { message: '#12 is not ready: PR #230 is a draft.' })] })
+    await showBoard()
+    fireEvent.click(await ask(12))
+    await within(card(12)).findByText('#12 is not ready: PR #230 is a draft.')
+    await waitFor(() => expect(document.activeElement).toBe(startButton(12))) // precondition: the refusal moved focus there
+    const refresh = screen.getByRole('button', { name: 'Refresh' })
+    refresh.focus()
+
+    fireEvent.click(refresh)
+    await waitFor(() => expect(screen.queryByText('Reading issues from GitHub…')).toBeNull())
+
+    expect(startButton(12)).toBeTruthy()
+    expect(document.activeElement).toBe(refresh)
+  })
+
+  test('a name refused from the field keeps the run just started on its card', async () => { // FR15 FB29
+    serve({ boards: [answer(200, board()), answer(400, { message: 'Name the repository as owner/name.' })] })
+    await showBoard()
+    fireEvent.click(await ask(12))
+    await within(card(12)).findByText('Agent in Chief running')
+    fireEvent.click(await ask(14))
+    await within(card(14)).findByText('Agent in Chief running')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Other repository…' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Repository' }), { target: { value: 'bad name' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Show issues' }))
+    await screen.findByText('Name the repository as owner/name.')
+
+    for (const number of [12, 14]) {
+      expect(within(card(number)).getByText('Agent in Chief running')).toBeTruthy()
+      expect(within(card(number)).queryByRole('button', { name: 'Start Agent in Chief' })).toBeNull()
+    }
+  })
+
+  test('a start whose answer names no terminal says how to open it, with focus on Refresh', async () => { // FR15 FB34
+    serve({ starts: [answer(201, {})] })
+    await showBoard()
+
+    fireEvent.click(await ask(12))
+
+    expect(await within(card(12)).findByText('Started, but Switchboard could not read its terminal. Refresh to open it in Sessions.')).toBeTruthy()
+    expect(within(card(12)).getByText('Agent in Chief running')).toBeTruthy()
+    expect(within(card(12)).queryByRole('button', { name: 'Start Agent in Chief' })).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Refresh' })))
+  })
+
+  test('an Open in Sessions check that ends after a board read began changes nothing', async () => { // FR15
+    const slow = pending()
+    serve({ boards: [answer(200, board({ runs: [{ issue: 12, terminal: Running }] }))], terminals: [slow.reply] })
+    const onOpenRun = await showBoard()
+    fireEvent.click(within(card(12)).getByRole('button', { name: 'Open in Sessions' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(screen.queryByText('Reading issues from GitHub…')).toBeNull())
+    await slow.release(listed([]))
+
+    expect(onOpenRun).not.toHaveBeenCalled()
+    expect(within(card(12)).queryByText('Its Agent in Chief has ended. Refresh to start another.')).toBeNull()
+  })
+
+  test('each card has its status line before it says anything, so the message is announced', async () => { // FR15
+    serve({ starts: [answer(409, { message: '#12 is not ready: PR #230 is a draft.' })] })
+    await showBoard()
+    const status = card(12).querySelector('[aria-live="polite"]') as HTMLElement
+    expect(status.textContent).toBe('') // there, and silent
+
+    fireEvent.click(await ask(12))
+
+    await waitFor(() => expect(status.textContent).toBe('#12 is not ready: PR #230 is a draft.'))
+    expect(card(12).querySelector('[aria-live="polite"]')).toBe(status)
+  })
+
   const unusable: { name: string; over: Record<string, unknown> }[] = [
     { name: 'runs that are not a list', over: { runs: 'none' } },
     { name: 'a run without its terminal', over: { runs: [{ issue: 12 }] } },

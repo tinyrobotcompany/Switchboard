@@ -178,13 +178,14 @@ public static partial class FactoryEndpoints
         }
     }
 
-    /// <summary>
-    /// FR11: the issues of <paramref name="repository"/> with a going run. Ended runs are removed only when no start is
-    /// under way, since a start's record is written before its terminal is listed. A failed listing names none.
-    /// </summary>
     /// <summary>FR11: a going run of the repository, as the board names it.</summary>
     private sealed record BoardRun(int Issue, string Terminal);
 
+    /// <summary>
+    /// FR11: the issues of <paramref name="repository"/> with a going run, each with its terminal. Ended runs are removed
+    /// only when no start is under way, since a start's record is written before its terminal is listed. A failed
+    /// listing names none.
+    /// </summary>
     private static async Task<BoardRun[]> GoingRunsAsync(string repository, ITerminalHost terminals, string stateDirectory, CancellationToken cancellationToken)
     {
         // The lock first, then the listing: a start that finished before the listing is in it, so its record is never
