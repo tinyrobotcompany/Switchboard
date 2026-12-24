@@ -67,6 +67,11 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
     setOpening((current) => ({ terminal, seq: (current?.seq ?? 0) + 1 }))
     setTab('sessions')
   }, [])
+  // FR15: the Factory tab checked the run's terminal is listed; Sessions shows with it selected.
+  const openRun = useCallback((terminal: string) => {
+    setOpening((current) => ({ terminal, seq: (current?.seq ?? 0) + 1 }))
+    setTab('sessions')
+  }, [])
   const failure: ReadFailure | null = signIn === 'failed' ? { kind: 'notSignedIn' } : readFailure
   const receiptState = useReceipts()
   const waiting = plans === null ? 0 : countNeedingYou(withReceipts(plans, receiptState[0]))
@@ -107,7 +112,7 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
       </div>
       {/* The factory board (FB1): kept mounted, so a board read stays while Sessions or Plan is shown. */}
       <div role="tabpanel" id="tabpanel-factory" aria-labelledby="tab-factory" hidden={tab !== 'factory'} className="min-h-0 flex-1 overflow-y-auto">
-        <FactoryBoard signedIn={signIn === 'signed-in'} shown={tab === 'factory'} />
+        <FactoryBoard signedIn={signIn === 'signed-in'} shown={tab === 'factory'} onOpenRun={openRun} />
       </div>
     </div>
   )

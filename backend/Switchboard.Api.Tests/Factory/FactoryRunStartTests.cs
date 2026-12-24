@@ -591,18 +591,22 @@ public sealed class FactoryRunStartTests : IDisposable
     public async Task The_board_names_the_issues_with_a_going_run_and_whether_it_can_start_one() // FR11
     {
         KnownSwitchboard();
+        Record("33333333-3333-4333-8333-333333333333", Repo, 13, listed: true);
         Record("11111111-1111-4111-8111-111111111111", "TinyRobotCompany/Switchboard", 12, listed: true);
         Record("22222222-2222-4222-8222-222222222222", "o/other", 14, listed: true);
         Record("44444444-4444-4444-8444-444444444444", Repo, 15, listed: false);
+        Record("0aaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", Repo, 13, listed: true); // A second run for #13: the first terminal, ordinal
 
         var (status, body) = await BoardAsync();
 
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Equal("[12]", body!["runs"]!.ToJsonString());
+        Assert.Equal("""[{"issue":12,"terminal":"11111111-1111-4111-8111-111111111111"},{"issue":13,"terminal":"0aaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}]""",
+            body!["runs"]!.ToJsonString());
         Assert.True((bool)body["canStart"]!);
         Assert.Equal(2, Calls().Length); // Only the two FB20 reads.
         Assert.Empty(terminals.Starts);
-        Assert.Equal(["11111111-1111-4111-8111-111111111111.json", "22222222-2222-4222-8222-222222222222.json"], RunFiles()); // FR9
+        Assert.Equal(["0aaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.json", "11111111-1111-4111-8111-111111111111.json", "22222222-2222-4222-8222-222222222222.json",
+            "33333333-3333-4333-8333-333333333333.json"], RunFiles()); // FR9
     }
 
     [Fact]
