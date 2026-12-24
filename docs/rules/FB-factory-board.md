@@ -116,7 +116,7 @@ GitHub. Refresh shows a change made on GitHub. "Other repository…" shows any o
   Error output past 64 KiB is read and dropped, so a failure with a lot of it is still that failure, never a timeout.
   Two reads at once (two tabs) each run their own commands; neither waits for the other.
 - FB25 The code lives in `*.Factory` namespaces only. `PlanIsolationTests` stays unchanged; a factory guard test shows
-  that only the two FB20 commands can be started, and only from the board endpoint.
+  that only the two FB20 commands can be started, and only from the board endpoint and the run start (FR3).
 - FB30 The `gh` login can write, so every command is a `list` of `issue` or `pr` that names its repository once with
   `--repo`; none is `gh api` or takes a method, input, field, host or web flag. A guard test checks every command.
 - FB31 `gh` gets an allow-list of Switchboard's environment (`PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `LANG`,

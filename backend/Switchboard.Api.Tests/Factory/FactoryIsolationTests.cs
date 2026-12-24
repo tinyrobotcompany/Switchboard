@@ -77,7 +77,22 @@ public sealed class FactoryIsolationTests
 
         Assert.Equal([typeof(FactoryEndpoints)], callers);
         Assert.Contains(readBoard, Reached([Handler("ReadBoardAsync")]));
+        Assert.Contains(readBoard, Reached([Handler("StartRunAsync")])); // FR3: the issue is read again before a start
         Assert.DoesNotContain(readBoard, Reached([Handler("ListRepositories")]));
+    }
+
+    [Fact]
+    public void Only_the_run_handler_starts_a_terminal() // FR10 FR1
+    {
+        var start = typeof(Switchboard.Application.Terminals.ITerminalHost).GetMethod(nameof(Switchboard.Application.Terminals.ITerminalHost.StartAsync))!;
+        var starters = FactoryTypes()
+            .Where(type => IlScan.MethodsOf(type).Any(method => IlScan.MembersUsedBy(method).Contains(start)))
+            .Select(Outermost).Distinct().ToList();
+
+        Assert.Equal([typeof(FactoryEndpoints)], starters);
+        Assert.Contains(start, Reached([Handler("StartRunAsync")]));
+        Assert.DoesNotContain(start, Reached([Handler("ReadBoardAsync")]));
+        Assert.DoesNotContain(start, Reached([Handler("ListRepositories")]));
     }
 
     [Fact]
