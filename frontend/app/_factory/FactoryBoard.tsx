@@ -219,6 +219,7 @@ function SignedInBoard({ shown, onOpenRun }: { shown: boolean; onOpenRun: (termi
     return () => { current = false }
   }, [shown, show, listAsked])
 
+  // Controls that read are unavailable while a read or a start runs (FB7, FR14); only a read says it is reading.
   const busy = read.kind === 'reading' || starts.starting !== null
   const openOther = () => setOtherOpen(true)
   useEffect(() => { if (otherOpen) field.current?.focus() }, [otherOpen]) // the field takes focus when it opens
@@ -305,7 +306,7 @@ function BoardPart({ read, chosen, busy, onRefresh, starts, mounted, onOpenRun }
         </button>
       </div>
       <p role="status" aria-live="polite" className="m-0 text-[13px] text-muted">
-        {busy ? 'Reading issues from GitHub…'
+        {read.kind === 'reading' ? 'Reading issues from GitHub…'
           : board ? `${Groups.map((group) => `${board.counts[group.status] ?? 0} ${group.counted}`).join(' · ')}. Read at ${readTime.format(Date.parse(board.readAt))}`
           : ''}
       </p>

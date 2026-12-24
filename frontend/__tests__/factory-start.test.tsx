@@ -207,6 +207,22 @@ describe('starting an Agent in Chief from the board', () => {
     expect(within(card(12)).getByText('Agent in Chief running')).toBeTruthy()
   })
 
+  test('while a start runs, the board still says what it shows, never that it is reading', async () => { // FR14 FB3
+    const slow = pending()
+    serve({ starts: [slow.reply] })
+    await showBoard()
+    const status = screen.getByRole('status')
+    const counts = status.textContent
+    expect(counts).toContain('2 ready') // precondition: the counts are shown
+
+    fireEvent.click(await ask(12))
+    expect(await within(card(12)).findByText('Starting…')).toBeTruthy()
+
+    expect(status.textContent).toBe(counts)
+    expect(screen.queryByText('Reading issues from GitHub…')).toBeNull()
+    await slow.release(answer(201, { terminal: Started }))
+  })
+
   test('while a board read runs, no start can begin', async () => { // FR14
     const slow = pending()
     serve({ boards: [answer(200, board()), slow.reply] })
