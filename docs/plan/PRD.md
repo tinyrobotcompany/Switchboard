@@ -105,6 +105,12 @@ A3 approval in the tab replace the repository and merge requirements in SPEC-03 
 For existing projects the planner verifies Simon merged the reviewed documentation PR with the
 approved PRD, index and decisions. Switchboard makes no GitHub calls for A3. Stop after A3.
 
+**S8 clarification (Simon, 2026-12-24).** On continuing after A3, a brand-new empty repository
+may receive one initial main commit containing only the standard template and engineering
+controls. Protect main before delivering project content. Existing repositories have no such
+exception. Transfer new projects’ approved PRD and ADRs with the agent instructions through
+one chore/ PR. The Plan tab links to GitHub. Only Simon’s verified merge closes A4. Stop at S8.
+
 ### 5.2 Base questions
 
 Asked in S3 for every project, in this order. The tech stack group (Q-09 to Q-12) feeds the stack

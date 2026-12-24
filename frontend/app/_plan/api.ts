@@ -22,6 +22,7 @@ export interface PlanQuestion {
 
 /** An output a step produced (plan-state.md, `outputs[]`): the Plan tab reads which kind each one is. */
 export interface PlanOutput {
+  pullRequest?: string | null
   step?: string
   id: string
   kind: string

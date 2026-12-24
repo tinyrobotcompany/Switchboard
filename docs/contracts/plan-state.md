@@ -81,6 +81,12 @@ apply. Reject empty, invalid or unrecorded text or a mismatch with the latest S6
 The planner opens A2 with a new snapshot, its digest and opening revision in one state update.
 A comment can name a requirement. A change request requires a new draft. A2 approval ends S6.
 
+**S8 repository setup.** The planner stores a private JSON receipt as output `setup`, kind
+`files`, with the project PR URL in `pullRequest`. The receipt binds the PR, head and
+reviewed file digests. The Plan tab uses the existing plan metadata to link to that
+repository’s PR. No A4 replies are accepted. Resume the planner to verify the merge,
+record A4 approval and S8 completion and clear the wait. No S9 work starts.
+
 **A stack review (APB1 to APB6, APB20).** `GET /api/plans/{id}/outputs/{output}` serves the output named in the checked
 `plan.json`, read from that plan's folder by its own `file` name, never by anything in the request: opened once by the system's
 own `open`, never following a link and never waiting on a pipe, and read only through that handle, a plain file of at
