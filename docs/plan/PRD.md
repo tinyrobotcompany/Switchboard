@@ -55,8 +55,8 @@ There is one user: Simon. Plan follows the working model in the [Switchboard PRD
 
 - Not a general project-management tool. No Gantt charts, estimates, time tracking or team features.
 - It does not replace GitHub Projects. The board stays on GitHub. Switchboard shows a copy and links to it.
-- No automatic agent starts. An agent starts on a task only when Simon starts it, or when Simon approved that issue
-  at A6 and Switchboard starts it in his order as a slot frees (DSP-04, Simon, 2026-12-25).
+- No agent starts without Simon's approval. An agent starts on a task only when Simon starts it, or when Simon
+  approved that issue at A6 and Switchboard starts it in his order as a slot frees (DSP-04, Simon, 2026-12-25).
 - No automatic approval of plans, plan changes, launches or merges (same rule as ATT-03).
 - Switchboard reads GitHub only through the fixed, read-only `gh` commands ADR-0016 allows, and stores no GitHub
   token. It writes nothing to GitHub and runs no `git` command unless a later ADR allows it; agents do all writing.
