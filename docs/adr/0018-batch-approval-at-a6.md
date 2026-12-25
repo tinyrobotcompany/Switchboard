@@ -70,10 +70,11 @@ These replace 0017's Validation.
 
 - A third single start while 2 run is refused.
 - Switchboard starts each Agent in Chief at most once per start, whether Simon started it or approved it in a batch:
-  a single start through one reply file per target (ADR-0013), a batch start by the mechanism settled under point 4
-  above (#244).
+  a single start because each request starts at most one run, starts are taken one at a time, and an issue that
+  already has a run is refused (FR1, FR5, FR6); a batch start by the mechanism settled under point 4 above (#244).
 - No run starts without Simon's start or his A6 approval for that issue.
-- With a batch, the next approved issue starts only when one of the 2 running ones ends, never before.
+- A batch issue starts only while fewer than 2 runs are going. When both slots are busy, the next approved issue
+  waits until a run ends.
 - An issue Simon took out of the batch never starts from it.
 
 ## Review trigger
