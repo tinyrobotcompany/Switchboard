@@ -3,7 +3,8 @@
 ## Status
 
 Accepted (on merge of the pull request that adds this record). Decided by Simon on 2026-12-25 (#244). Amends
-points 1 and 4 of [0017](0017-factory-agent-in-chief.md). The rest of 0017 stands.
+points 1 and 4 and the Validation of [0017](0017-factory-agent-in-chief.md): its queue, where a queued issue waited
+for Simon to start it again, is replaced by the two ways below. The rest of 0017 stands.
 
 ## Context
 
@@ -55,14 +56,19 @@ batch code:
 ## Consequences
 
 - Positive: a plan's approved issues are built one after another without Simon returning for each start.
-- Negative: starts now happen while Simon may be away. Each one still stops at its Agent in Chief's first
-  question and at every launch prompt, so no work goes ahead without him.
+- Negative: starts now happen while Simon may be away. Before its first question to him, a batch start opens the
+  Agent in Chief's terminal, which creates its branch and worktree and reads the issue's brief and `AGENTS.md`
+  (DSP-01, DSP-02), and so uses plan usage. It then waits for his answer. No workflow launch, push, PR or merge
+  happens without him.
 - The plan workflow's S11 and A6 wording, in custom-skills, must change to match (ADR-0012). That is plan mode's
   work, and it comes with a new workflow version. Until then the Plan PRD's S11 row, which is that workflow word
   for word, still says Simon starts each agent.
 
 ## Validation
 
+These replace 0017's Validation.
+
+- A third single start while 2 run is refused.
 - No run starts without Simon's start or his A6 approval for that issue.
 - With a batch, the next approved issue starts only when one of the 2 running ones ends, never before.
 - An issue Simon took out of the batch never starts from it.

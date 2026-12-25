@@ -3,8 +3,9 @@
 ## Status
 
 Accepted (on merge of the pull request that adds this record). Decided by Simon on 2026-12-22.
-Points 1 and 4 amended on 2026-12-25 by [0018](0018-batch-approval-at-a6.md): an issue Simon approved in a batch at
-A6 also counts as his start.
+Points 1 and 4 and the Validation amended on 2026-12-25 by [0018](0018-batch-approval-at-a6.md): an issue Simon
+approved in a batch at A6 also counts as his start. Point 4's queue is replaced: a third single start while 2 run is
+refused, and only issues approved at A6 start on their own, in his order, as slots free.
 
 ## Context
 
