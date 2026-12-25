@@ -3,7 +3,8 @@
 Simon picks a ready issue on the Factory board and starts one Claude Code Agent in Chief for it, in a Switchboard-owned
 terminal in the repository's folder. The Agent in Chief clarifies the issue with him, shows its workflow plan and waits
 for his approval of every launch in Claude Code's own launch prompt (ADR-0017). Switchboard only starts it: it never
-approves anything, never starts a run by itself and never starts the sub-agents.
+approves anything, never starts a run by itself and never starts the sub-agents. Batch approval at A6 (ADR-0018,
+#244) comes later, with its own rules; these rules cover single starts.
 
 Decided by Simon on 2026-12-23 (#227): the factory's Agent in Chief is Claude Code only; a run ends when its terminal
 ends; this first slice has no queue.
@@ -52,8 +53,9 @@ is going. A third start while two runs are going is refused in words.
   terminal is gone, whether the agent finished, failed or Simon closed it, the run has ended (Simon, 2026-12-23): its
   record is removed at the next start or board read, and its slot is free. A record that cannot be read still counts
   as a going run while the terminal its file name names is listed (it is never a free slot), with no issue.
-- FR10 Nothing starts on its own: no queue, no retry, no start after a run ends (ADR-0017, DSP-04). The only way a run
-  starts is FR1.
+- FR10 Nothing starts on its own: no queue, no retry, no start after a run ends (ADR-0017). The only way a run
+  starts is FR1. This holds until batch approval at A6 is built (ADR-0018, #244), whose own rules then say how an
+  approved issue starts after a run ends; no run ever starts without Simon's start or his A6 approval (DSP-04).
 
 ## The board (backend)
 

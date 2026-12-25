@@ -3,7 +3,8 @@
 ## Status
 
 Accepted (on merge of the pull request that adds this record). Decided by Simon on 2026-12-22.
-Amended on 2026-12-25 (#244): point 4 now allows starts of issues Simon approved in a batch at A6.
+Points 1 and 4 amended on 2026-12-25 by [0018](0018-batch-approval-at-a6.md): an issue Simon approved in a batch at
+A6 also counts as his start.
 
 ## Context
 
@@ -22,12 +23,8 @@ Claude Code's launch prompt for every workflow launch (ADR-0005, ATT-03).
 3. **Simon approves every workflow launch in Claude Code's launch prompt**, as his central rules say.
    No rule is relaxed: there is no exception in this repository (Simon, 2026-12-22).
 4. **At most 2 Agent in Chief runs at once** (the agreed work-in-progress limit of 2 to 3; a higher limit
-   needs Simon's OK). Simon starts issues in one of two ways (Plan PRD DSP-04, Simon, 2026-12-25):
-   - **One at a time:** he starts an issue himself. A third start while 2 run is refused.
-   - **As a batch:** at A6, in the Plan tab, he approves several ready issues in his order. That approval is
-     his start for each of them. Switchboard starts them in that order, and starts the next one when a run
-     ends. He can take an issue out of the batch until it starts.
-   Nothing else starts a run: not a ready status, not a retry, and not an issue Simon did not approve.
+   needs Simon's OK). Further issues wait in a queue, and a queued issue starts only when Simon starts it
+   again once a run ends; nothing starts on its own (Plan PRD DSP-04).
 5. **Simon merges.** A run ends at a PR ready for his review.
 
 ## Alternatives considered
@@ -46,11 +43,9 @@ Claude Code's launch prompt for every workflow launch (ADR-0005, ATT-03).
 
 ## Validation
 
-- Switchboard starts no Agent in Chief without Simon's start or his A6 approval for that issue, and starts
-  it at most once per start or approval (one reply file per target, ADR-0013).
-- A third start while 2 run is refused. With a batch, the next approved issue starts when one of the two
-  running ones ends, never before.
-- An issue Simon took out of the batch never starts from it.
+- Switchboard starts no Agent in Chief without Simon's start for that issue, and starts it at most once
+  per start (one reply file per target, ADR-0013).
+- A third run waits until one of the two running ones ends.
 
 ## Review trigger
 

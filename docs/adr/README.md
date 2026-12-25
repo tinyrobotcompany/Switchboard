@@ -21,4 +21,5 @@ when Simon merges the pull request that adds it. Later changes supersede a recor
 | [0014](0014-one-workflow-copy-per-version.md) | One copy of each workflow version, beside the plans | Accepted |
 | [0015](0015-background-shells-and-individual-stop.md) | Background shells are tracked independently, with individual stop controls | Accepted |
 | [0016](0016-switchboard-uses-git-and-github.md) | Switchboard may read GitHub through fixed `gh` commands | Accepted |
-| [0017](0017-factory-agent-in-chief.md) | The factory starts an Agent in Chief when Simon approves an issue, alone or in a batch at A6; Simon still approves every launch | Accepted (amended 2026-12-25) |
+| [0017](0017-factory-agent-in-chief.md) | The factory starts an Agent in Chief when Simon approves an issue; Simon still approves every launch | Accepted; points 1 and 4 amended by 0018 |
+| [0018](0018-batch-approval-at-a6.md) | Simon may approve a batch of ready issues at A6, which the factory starts in his order as slots free | Accepted |
