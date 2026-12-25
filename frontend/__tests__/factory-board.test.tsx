@@ -22,6 +22,8 @@ const board = (over: Partial<Record<string, unknown>> = {}) => ({
     { number: 21, title: 'Waits', priority: 'P2', status: 'blocked', reason: 'Blocked by #168, #170', url: 'https://github.com/tinyrobotcompany/Switchboard/issues/21', parent: null },
     { number: 22, title: 'Vague', priority: null, status: 'notReady', reason: 'No acceptance criteria', url: 'https://github.com/tinyrobotcompany/Switchboard/issues/22', parent: null },
   ],
+  runs: [], // FR11
+  canStart: true,
   ...over,
 })
 

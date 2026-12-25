@@ -57,15 +57,34 @@ is going. A third start while two runs are going is refused in words.
 
 ## The board (backend)
 
-- FR11 The board answer (FB) gains `runs`, the numbers of the issues with a going run in that repository, and
+- FR11 The board answer (FB) gains `runs`, one `{ "issue": N, "terminal": "<id>" }` for each issue with a going run in
+  that repository, in issue order (with several runs for one issue, the first terminal in ordinal order), and
   `canStart`: true when FR4 finds a folder for it. Reading them starts no process beyond the FB20 reads and the
   terminal host's own listing, the one Sessions already makes. When that listing fails, `runs` is empty and the board
   is still shown; a start then fails in words (FR8).
 
 ## The screen
 
-The screen's rules (the Start button, its question, Starting… and Agent in Chief running) come with the screen, in
-the next pull request.
+- FR12 A **Ready** issue on a board whose `canStart` is true shows **Start Agent in Chief**, unless it has a going run.
+  No other status shows it, and neither does a board with no folder (that board says once, above the groups:
+  "Switchboard knows no folder of owner/name, so it cannot start an Agent in Chief here.").
+- FR13 Pressing it asks first, on the card: "Start an Agent in Chief for #N? It will ask you about the issue before it
+  plans." with **Start** and **Cancel**. Focus moves to Start; Escape or Cancel closes the question and puts focus back
+  on Start Agent in Chief. Only one question is open at a time.
+- FR14 While a start runs, that card's Start is unavailable (`aria-disabled`, keeping focus, FB32) and says "Starting…";
+  every other card's Start Agent in Chief is unavailable too, so one start runs at a time (FR6). A board read does not
+  begin while a start runs, and a start does not begin while a board read runs.
+- FR15 A started run: the card says "Agent in Chief running" with **Open in Sessions**, and focus moves to Open in
+  Sessions. An issue in `runs` shows the same after a refresh, with the terminal `runs` names. Open in Sessions opens
+  that terminal the way a planner's Open does (#197): checked against a fresh terminal list, Sessions shows with it
+  selected when it is listed; when it is not, the card says "Its Agent in Chief has ended. Refresh to start another.";
+  when the list cannot be read, "Could not check its Agent in Chief. Try again.". A refusal or failure of a start is
+  shown on the card, in the server's words (else "Switchboard could not start the Agent in Chief. Try again."), with
+  the question closed and focus on Start Agent in Chief. A start the server took whose answer names no terminal
+  shows the run with "Started, but Switchboard could not read its terminal. Refresh to open it in Sessions." and
+  focus on Refresh. A board read clears these messages, and keeps focus on the control that started it; a name
+  refused from the field (FB29) changes none of them. An Open in Sessions check that ends after a board read began
+  does nothing.
 
 ## Out of scope
 
