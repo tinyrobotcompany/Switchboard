@@ -492,7 +492,7 @@ describe('deciding (APU7–APU10)', () => {
     const plan = a1()
     const loose = plan as unknown as { outputs: { id: string; kind: string }[]; waitingFor: { approval: string; outputs: string[] } }
     loose.outputs[0] = { ...loose.outputs[0], id: 'tech-review' }
-    loose.waitingFor = { ...loose.waitingFor, approval: 'A4', outputs: ['tech-review'] }
+    loose.waitingFor = { ...loose.waitingFor, approval: 'A5', outputs: ['tech-review'] }
     const posted: { url: string; body: unknown }[] = []
     const reads: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -505,15 +505,15 @@ describe('deciding (APU7–APU10)', () => {
       return answer(201, { sent: 1, notice: 'sent' })
     }))
     const list = await showList()
-    fireEvent.click(within(list).getByRole('button', { name: 'Review A4' }))
-    const view = await screen.findByRole('region', { name: 'Stack review for A4' })
+    fireEvent.click(within(list).getByRole('button', { name: 'Review A5' }))
+    const view = await screen.findByRole('region', { name: 'Stack review for A5' })
     await within(view).findByRole('table', { name: 'Stack review' })
 
     expect(reads).toEqual(['/api/plans/plant-care/outputs/tech-review'])
-    fireEvent.click(button(view, 'Approve A4'))
+    fireEvent.click(button(view, 'Approve A5'))
     fireEvent.click(button(dialog('Approve the stack review?'), 'Approve'))
     await waitFor(() => expect(posted).toHaveLength(1))
-    expect(posted[0]).toEqual({ url: RepliesUrl, body: { revision: 31, replies: [{ kind: 'approve', target: 'A4', text: null }] } })
+    expect(posted[0]).toEqual({ url: RepliesUrl, body: { revision: 31, replies: [{ kind: 'approve', target: 'A5', text: null }] } })
   })
 
   test('Request changes needs a comment of at most 4,000 characters, counted as the server counts them (APU8, APU14)', async () => {
@@ -1159,6 +1159,50 @@ describe('S7 architecture decisions', () => {
     setup(false,true)
     const list = await showList()
     expect(list.textContent).toContain('Architecture decisions approved')
+    expect(list.querySelector('[aria-current=step]')).toBeNull()
+  })
+})
+
+describe('S8 repository setup', () => {
+  const url = 'https://github.com/example/plant-care/pull/42'
+  function setup(pullRequest = url) {
+    const plan = structuredClone(waitingForA2) as unknown as PlanState
+    plan.steps[5].status = plan.steps[6].status = 'done'
+    plan.steps[7].status = 'waitingForSimon'
+    plan.waitingFor = {kind:'approval',step:'S8',approval:'A4',outputs:['setup']}
+    plan.repository.name = 'example/plant-care'
+    const output = {id:'setup',step:'S8',kind:'files',pullRequest}
+    plan.outputs = [output]
+    return plan
+  }
+  test('RSU1 RSU2 RSU3 RSU4 A4 points to the project PR and explains how to finish',async()=>{
+    const {posted}=serve(()=>[entry(setup())])
+    const list=await showList()
+    const link=within(list).getByRole('link',{name:/review setup PR/i})
+    expect(link.getAttribute('href')).toBe(url)
+    expect(link.getAttribute('rel')).toContain('noopener')
+    expect(within(list).queryByRole("textbox")).toBeNull()
+    expect(list.textContent).toMatch(/after merging.*planner/i)
+    expect(list.textContent).not.toMatch(/Approve A4|Review A4|Request changes|Send comment|Leave a comment/)
+    expect(posted).toEqual([])
+  })
+  test.each(['http://github.com/example/plant-care/pull/42',url+'?x',url.replace('example','other'),url.replace('42','0'),url+'/files','javascript:alert(1)','stackReview','unreadable','wrong step'])('RSU4 refuses %s',async bad=>{
+    const plan=setup(['stackReview','wrong step','unreadable'].includes(bad)?url:bad)
+    if(bad==='stackReview') plan.outputs![0].kind='stackReview'
+    if(bad==='wrong step') plan.outputs![0].step='S7'
+    serve(()=>[{...entry(plan),unreadable:bad==='unreadable'}])
+    const list=await showList()
+    expect(list.querySelector('a[href*="/pull/"]')).toBeNull()
+    expect(list.textContent).not.toMatch(/Approve A4|Review A4|Request changes|Send comment|Leave a comment|Review setup PR/)
+  })
+  test('RSU5 verified setup stops before S9',async()=>{
+    const plan=setup()
+    plan.waitingFor=null
+    plan.steps[7].status='done'
+    serve(()=>[entry(plan)])
+    const list=await showList()
+    expect(list.textContent).toContain('Repository setup complete')
+    expect(list.textContent).not.toMatch(/Next approval|Planner working/)
     expect(list.querySelector('[aria-current=step]')).toBeNull()
   })
 })

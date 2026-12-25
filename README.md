@@ -41,6 +41,11 @@ Codex sessions, and the points where they wait for you. It runs on your own Mac 
   For new projects, **Approve A3** keeps the files with the plan. For an existing repository, review
   and merge the documentation PR when ready. Ask the planner to continue to verify the merge.
   Both paths stop at S7.
+- **Set up a repository** after A3. Ask the updated planner to continue S8. Confirm the
+  destination and private GitHub name for a new project. Only the initial template and
+  engineering controls go directly to a new repository. Use **Review setup PR on GitHub**
+  to inspect the approved documents and project instructions. Request revisions on GitHub.
+  After merging, ask the planner to verify the merge. A4 completes S8 and stops before S9.
 - **Connect a plan to its planner:** on the Plan tab, choose "Connect its planner", select the running Claude Code
   or Codex terminal, then confirm. Saved answers are announced to that terminal; Archive and Delete use the same
   selection. Plans created before private planner records were introduced need connecting once. When no planner is

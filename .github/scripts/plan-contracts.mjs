@@ -102,6 +102,7 @@ function historyProblems(plan) {
 export function replyProblems(reply, plan) {
   if (reply.planId !== plan.id) return ['the reply is for another plan'];
   const waiting = plan.waitingFor;
+  if (reply.target === 'A4') return ['Review repository setup on GitHub. Only Simon’s merge completes A4.'];
   if (reply.target === 'A3' && reply.kind === 'approve' && !plan.repository.isNew) return ['Merge the documentation PR to approve A3.'];
   const sameApproval = waiting?.kind === 'approval' && waiting.approval === reply.target
     && ['approve', 'requestChanges', 'comment'].includes(reply.kind);

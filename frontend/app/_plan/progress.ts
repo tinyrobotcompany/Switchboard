@@ -16,10 +16,10 @@ export type Standing =
   // `where`: where Simon acts on it, until the Plan tab can (#173, #171): no status without an action (#197, B3).
   // `here`: Simon acts on it in the Plan tab (answers, the end of the follow-ups: #173, #171; an approval with a stack
   // review: APU1). `review`: the approval and the output the tab shows for it.
-  | { kind: 'waiting'; label: string; detail: string | null; where: string; here: boolean; review?: { approval: string; output: string } }
+  | { kind: 'waiting'; label: string; detail: string | null; where: string; here: boolean; setupPr?: string; review?: { approval: string; output: string } }
   | { kind: 'building' }
   | { kind: 'working' }
-  | { kind: 'paused'; approvedPrd: boolean; approvedDecisions?: boolean }
+  | { kind: 'paused'; approvedPrd: boolean; approvedDecisions?: boolean; setupComplete?: boolean }
   | { kind: 'done' }
   | { kind: 'unreadable' }
 
@@ -55,7 +55,9 @@ export function summarise({ plan, workflow, startedAt, unreadable = false, sent 
   const next = plan.waitingFor || !finished.has('S5') ? undefined : workflow?.approvals.find((a) => !finished.has(a.step))
   const names = new Map(workflow?.steps.map((step) => [step.id, step.name]))
   const approvedDecisions = finished.has('S7') && plan.steps.some(s => s.id === 'S8' && s.status === 'notStarted')
-  const stopped = !plan.waitingFor && (approvedDecisions || (finished.has('S6') && plan.steps.some(s => s.id === 'S7' && s.status === 'notStarted')))
+  const setupComplete = plan.steps.some(s => s.id === 'S8' && s.status === 'done')
+    && plan.steps.some(s => s.id === 'S9' && s.status === 'notStarted')
+  const stopped = !plan.waitingFor && (setupComplete || approvedDecisions || (finished.has('S6') && plan.steps.some(s => s.id === 'S7' && s.status === 'notStarted')))
   const currentId = stopped ? null : currentStepId(plan)
   const steps = plan.steps.map((step) => ({ id: step.id, name: names.get(step.id) ?? null, status: step.status, current: step.id === currentId }))
   const current = steps.find((step) => step.current) ?? null
@@ -77,7 +79,7 @@ export function summarise({ plan, workflow, startedAt, unreadable = false, sent 
     steps,
     current,
     // A plan whose file cannot be read takes no reply, so it does not wait for Simon whatever its last state said.
-    state: unreadable ? { kind: 'unreadable' } : stopped ? { kind: 'paused', approvedPrd: true, approvedDecisions } : stateOf({ plan, workflow, sent }, current),
+    state: unreadable ? { kind: 'unreadable' } : stopped ? { kind: 'paused', approvedPrd: true, approvedDecisions, setupComplete } : stateOf({ plan, workflow, sent }, current),
   }
 }
 
@@ -106,9 +108,25 @@ function currentStepId(plan: PlanEntry['plan']): string | null {
   return (active ?? plan.steps.find((step) => step.status === 'notStarted'))?.id ?? null
 }
 
+function setupLink(plan: PlanEntry['plan']): string | undefined {
+  const wait = plan.waitingFor
+  if (wait?.step !== 'S8' || wait.outputs.length !== 1 || wait.outputs[0] !== 'setup') return
+  const output = plan.outputs?.find(item => item.id === 'setup')
+  const link = output?.pullRequest
+  if (output?.kind !== 'files' || output.step !== 'S8' || typeof link !== 'string') return
+  const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/[1-9][0-9]*$/.exec(link)
+  if (!match || match[1].split('/').some(part => part === '.' || part === '..')) return
+  if (match[1].toLowerCase() === plan.repository.name?.toLowerCase()) return link
+}
+
 function stateOf({ plan, workflow, sent }: PlanEntry, current: StepMark | null): Standing {
   const waiting = plan.waitingFor
   if (waiting?.kind === 'approval') {
+    if (waiting.approval === 'A4') {
+      const setupPr = setupLink(plan)
+      return { kind: 'waiting', label: 'A4 · Repository setup', detail: null, here: false, setupPr,
+        where: setupPr ? 'After merging on GitHub, ask the planner to verify the merge.' : 'Ask the planner to verify the setup PR link.' }
+    }
     const what = workflow?.approvals.find((approval) => approval.id === waiting.approval)?.what ?? null
     const output = reviewOutputOf(plan)
     return output === null
@@ -157,6 +175,7 @@ export function needsYouText(count: number): string {
 export function reviewOutputOf(plan: PlanEntry['plan']): string | null {
   const waiting = plan.waitingFor
   if (waiting?.kind !== 'approval' || waiting.outputs.length !== 1) return null
+  if (waiting.approval === 'A4') return null
   const [only] = waiting.outputs
   if (waiting.approval === 'A3') {
     return waiting.step === 'S7' && only === 'adrs' && plan.outputs?.some(o => o.id === only && o.step === 'S7' && o.kind === 'files') ? only : null

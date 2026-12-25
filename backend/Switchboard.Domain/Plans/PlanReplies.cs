@@ -39,6 +39,11 @@ public static class PlanReplies
 
         var waiting = plan.GetProperty("waitingFor");
         var waitingKind = waiting.ValueKind == JsonValueKind.Object ? waiting.GetProperty("kind").GetString() : null;
+        if (reply.Target == "A4")
+        {
+            return ["Review repository setup on GitHub. Only Simon’s merge completes A4."];
+        }
+
         if (reply is { Target: "A3", Kind: "approve" } && !plan.GetProperty("repository").GetProperty("isNew").GetBoolean())
         {
             return ["Merge the documentation PR to approve A3."];
