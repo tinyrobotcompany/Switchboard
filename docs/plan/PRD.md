@@ -55,7 +55,8 @@ There is one user: Simon. Plan follows the working model in the [Switchboard PRD
 
 - Not a general project-management tool. No Gantt charts, estimates, time tracking or team features.
 - It does not replace GitHub Projects. The board stays on GitHub. Switchboard shows a copy and links to it.
-- No automatic agent starts. An agent starts on a task only when Simon starts it.
+- No automatic agent starts. An agent starts on a task only when Simon starts it, or when Simon approved that issue
+  at A6 and Switchboard starts it in his order as a slot frees (DSP-04, Simon, 2026-12-25).
 - No automatic approval of plans, plan changes, launches or merges (same rule as ATT-03).
 - Switchboard reads GitHub only through the fixed, read-only `gh` commands ADR-0016 allows, and stores no GitHub
   token. It writes nothing to GitHub and runs no `git` command unless a later ADR allows it; agents do all writing.
@@ -313,7 +314,7 @@ GitHub. The Plan tab links to the PR and shows when it is merged.
 | DSP-01 | From a ready issue, Simon starts a Claude Code agent (the Agent in Chief; Claude Code only, Simon, 2026-12-23, #227) in the issue's repository, in a Switchboard-owned tmux session (CTL-01). The agent creates its own branch and worktree as its first step, following `branch-discipline`. |
 | DSP-02 | The agent starts with a fixed first instruction that names the issue and tells it to read the issue's brief and the project's `AGENTS.md`. Switchboard does not paste the brief's text. |
 | DSP-03 | The session is linked to the issue, so PUI-07 can show it. A session started outside Switchboard is linked when its branch name contains the issue ID, ignoring letter case (`swb-171` matches `SWB-171`). |
-| DSP-04 | Starting an agent is never automatic and never bypasses any approval in the agent's own terminal (ATT-03). |
+| DSP-04 | An agent starts only on Simon's approval: either he starts it for one issue, or he approved that issue at A6, in the Plan tab, as part of a batch (Simon, 2026-12-25, #244). With a batch, Switchboard starts the approved issues in Simon's order, never more than 2 runs at once (ADR-0017), and starts the next one when a run ends. A ready status alone never starts anything. Simon can take an issue out of the batch until it starts. No start ever bypasses any approval in the agent's own terminal (ATT-03): every Agent in Chief still asks Simon about its issue first, every workflow launch still needs his approval, and he merges every PR. |
 
 ### Feedback (FBK)
 
