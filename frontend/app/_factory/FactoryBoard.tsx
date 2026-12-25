@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { isRepositoryName } from './names'
 import { readTerminals } from '../_overview/terminals'
 
 // The Factory tab (docs/rules/FB-factory-board.md): pick a repository Switchboard knows, see its open GitHub issues as
@@ -79,7 +80,6 @@ const isText = (value: unknown): value is string => typeof value === 'string'
 const isTextOrNone = (value: unknown) => value === null || value === undefined || isText(value)
 
 const Statuses = new Set<unknown>(['ready', 'inProgress', 'needsDecision', 'blocked', 'notReady'])
-const RepositoryName = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9_.][A-Za-z0-9_.-]{0,99}$/ // FB19, as the server checks it
 
 const isIssueNumber = (value: unknown) => Number.isInteger(value) && (value as number) > 0
 
@@ -95,7 +95,7 @@ const isRun = (run: unknown): run is Run => isObject(run) && isIssueNumber(run.i
 function isBoard(body: unknown): body is Board {
   return isObject(body)
     && Array.isArray(body.runs) && body.runs.every(isRun) && typeof body.canStart === 'boolean' // FR11: they decide what is offered
-    && isText(body.repository) && RepositoryName.test(body.repository) && isText(body.readAt) && !Number.isNaN(Date.parse(body.readAt))
+    && isText(body.repository) && isRepositoryName(body.repository) && isText(body.readAt) && !Number.isNaN(Date.parse(body.readAt))
     && (body.truncated === undefined || typeof body.truncated === 'boolean')
     && isObject(body.counts) && Groups.every((group) => Number.isFinite((body.counts as Record<string, unknown>)[group.status]))
     && Array.isArray(body.items) && body.items.every(isItem)
@@ -109,17 +109,26 @@ const isKnown = (entry: unknown): entry is Known =>
  * The Factory tab's content. Nothing is read before sign-in or while the tab is hidden (FB2). Signed out, the board
  * is unmounted, so what it showed is forgotten and signing in again starts afresh (FB33).
  */
-export function FactoryBoard({ signedIn, shown, onOpenRun = () => {} }: {
+/** OIF3: a repository a plan card asked to show; a new request each press, even for the same repository (OIF8). */
+export interface BoardRequest { repository: string; seq: number }
+
+export function FactoryBoard({ signedIn, shown, onOpenRun = () => {}, request = null, onBusy = () => {} }: {
   signedIn: boolean
   shown: boolean
   /** FR15: shows Sessions with this terminal selected; called only once a fresh list shows it running. */
   onOpenRun?: (terminal: string) => void
+  /** OIF3: Open in Factory asked for this repository. */
+  request?: BoardRequest | null
+  /** OIF6: whether a read or a start runs, so Open in Factory is unavailable meanwhile. */
+  onBusy?: (busy: boolean) => void
 }) {
   if (!signedIn) return <p className="mx-auto max-w-5xl px-6 py-6 text-muted">Sign in to Switchboard to see the factory board.</p>
-  return <SignedInBoard shown={shown} onOpenRun={onOpenRun} />
+  return <SignedInBoard shown={shown} onOpenRun={onOpenRun} request={request} onBusy={onBusy} />
 }
 
-function SignedInBoard({ shown, onOpenRun }: { shown: boolean; onOpenRun: (terminal: string) => void }) {
+function SignedInBoard({ shown, onOpenRun, request, onBusy }: {
+  shown: boolean; onOpenRun: (terminal: string) => void; request: BoardRequest | null; onBusy: (busy: boolean) => void
+}) {
   const [known, setKnown] = useState<Known[] | 'failed' | null>(null)
   const [listAsked, setListAsked] = useState(0)
   const [chosen, setChosen] = useState<string | null>(null)
@@ -218,8 +227,27 @@ function SignedInBoard({ shown, onOpenRun }: { shown: boolean; onOpenRun: (termi
     return () => { current = false }
   }, [shown, show, listAsked])
 
+  // OIF3, OIF7: a plan card's request is read once, and before the remembered repository could be.
+  const answered = useRef(0)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const focusHeading = useRef<string | null>(null)
+  useEffect(() => {
+    if (request === null || request.seq === answered.current) return
+    answered.current = request.seq
+    started.current = true
+    focusHeading.current = request.repository
+    void show(request.repository)
+  }, [request, show])
+  // OIF5: once the board's heading names the plan's repository, it takes focus, once.
+  useEffect(() => {
+    if (focusHeading.current === null || chosen !== focusHeading.current || !shown) return
+    focusHeading.current = null
+    heading.current?.focus()
+  })
+
   // Controls that read are unavailable while a read or a start runs (FB7, FR14); only a read says it is reading.
   const busy = read.kind === 'reading' || starts.starting !== null
+  useEffect(() => onBusy(busy), [busy, onBusy]) // OIF6
   const openOther = () => setOtherOpen(true)
   useEffect(() => { if (otherOpen) field.current?.focus() }, [otherOpen]) // the field takes focus when it opens
   const showOther = () => { if (other.trim() !== '') void show(other.trim(), true) }
@@ -279,13 +307,13 @@ function SignedInBoard({ shown, onOpenRun }: { shown: boolean; onOpenRun: (termi
         )}
       </section>
 
-      <BoardPart read={read} chosen={chosen} busy={busy} onRefresh={() => chosen && void show(chosen)} starts={starts} mounted={mounted} onOpenRun={onOpenRun} />
+      <BoardPart heading={heading} read={read} chosen={chosen} busy={busy} onRefresh={() => chosen && void show(chosen)} starts={starts} mounted={mounted} onOpenRun={onOpenRun} />
     </div>
   )
 }
 
-function BoardPart({ read, chosen, busy, onRefresh, starts, mounted, onOpenRun }: {
-  read: Read; chosen: string | null; busy: boolean; onRefresh: () => void
+function BoardPart({ heading, read, chosen, busy, onRefresh, starts, mounted, onOpenRun }: {
+  heading: RefObject<HTMLHeadingElement | null>; read: Read; chosen: string | null; busy: boolean; onRefresh: () => void
   starts: Starts; mounted: { current: boolean }; onOpenRun: (terminal: string) => void
 }) {
   const refresh = useRef<HTMLButtonElement>(null) // FB32: Try again hands focus here before it goes away
@@ -296,7 +324,7 @@ function BoardPart({ read, chosen, busy, onRefresh, starts, mounted, onOpenRun }
   return (
     <section aria-labelledby="factory-board" className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="factory-board" className="m-0 text-lg font-semibold">
+        <h2 id="factory-board" ref={heading} tabIndex={-1} className="m-0 text-lg font-semibold">
           Issues in <span className="font-mono">{board?.repository ?? chosen}</span>
         </h2>
         <button ref={refresh} type="button" aria-disabled={busy} onClick={onRefresh}

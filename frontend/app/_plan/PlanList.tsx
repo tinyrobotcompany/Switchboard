@@ -2,7 +2,7 @@
 
 import { planDate } from './planDate'
 import { refusalText } from '../_overview/refusal'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { readTerminals, type OwnedTerminal } from '../_overview/terminals'
 import { changePlan, connectPlanner, type ArchivedPlan, type PlanEntry, type ReadFailure, type StartingPlan } from './api'
 import { withReceipts, pending, Activity, Delivery, complete, prdComplete, decisionsComplete, decisionTitle, type Receipt } from './Activity'
@@ -17,8 +17,11 @@ import { StartPlan } from './StartPlan'
  * The Plan tab's list of plans (PUI-01, WF-07, mockup screen 1) and the start form (PIX-01).
  * `plans` is null until the first answer; `failure` says why the latest read did not work.
  */
-export function PlanList({ plans, folderExample, receiptState, starting: startingPlans = [], archived = [], failure, recentProjects = [], onChanged, liveTerminals = null, liveReadAt = null, endedPlanners = new Map<string, number>(), plannerNote = null, onOpenPlanner = () => {} }: {
+export function PlanList({ plans, folderExample, receiptState, starting: startingPlans = [], archived = [], failure, recentProjects = [], onChanged, liveTerminals = null, liveReadAt = null, endedPlanners = new Map<string, number>(), plannerNote = null, onOpenPlanner = () => {}, onOpenFactory = () => {}, factoryBusy = false }: {
   plans: PlanEntry[] | null
+  /** OIF3: shows the Factory tab with this repository's board; unavailable while the board is busy (OIF6). */
+  onOpenFactory?: (repository: string) => void
+  factoryBusy?: boolean
   receiptState?: ReturnType<typeof useReceipts>
   /** Plans started whose planner has not written plan.json yet (#197), shown at once as starting. */
   starting?: StartingPlan[]
@@ -111,7 +114,7 @@ export function PlanList({ plans, folderExample, receiptState, starting: startin
   const listedIds = new Set((plans ?? []).map((entry) => entry.plan?.id))
   const fresh = startingPlans.filter((plan) => !listedIds.has(plan.id))
   const any = (plans !== null && plans.length > 0) || fresh.length > 0
-  const planner: PlannerLinks = { live: liveTerminals, readAt: liveReadAt, ended: endedPlanners, note: plannerNote, open: onOpenPlanner, answer: setAnswering, review: setReviewing, changed: onChanged, connected, setConnected }
+  const planner: PlannerLinks = { live: liveTerminals, readAt: liveReadAt, ended: endedPlanners, note: plannerNote, open: onOpenPlanner, answer: setAnswering, review: setReviewing, changed: onChanged, connected, setConnected, factory: { open: onOpenFactory, busy: factoryBusy } }
   // Folders of the plans already listed, so the start form can offer them. Read outside the cards' boundary, so read
   // with care: nothing here may stop New plan or the form from showing.
   const folders = [...new Set([...(plans ?? []).flatMap((entry) => (entry.plan?.repository?.path ? [entry.plan.repository.path] : [])), ...recentProjects])]
@@ -201,6 +204,8 @@ interface PlannerLinks {
   /** The plan whose planner was just connected, to which terminal, and how to set or clear it (CP15). */
   connected: { planId: string; terminal: string } | null
   setConnected: (connected: { planId: string; terminal: string } | null) => void
+  /** Open in Factory (OIF): opens a repository's board, and whether the board is busy (OIF6). */
+  factory: { open: (repository: string) => void; busy: boolean }
 }
 
 function PlanCards({ plans, starting, planner, receipts, dates }: {
@@ -419,8 +424,27 @@ function PlanCard({ plan, planner, receipt }: { plan: PlanSummary; planner: Plan
       </div>
       <PlanBadge receipt={receipt} plan={plan} planner={planner} />
       {offerConnect && <ConnectPlanner plan={plan} planner={planner} />}
+      {plan.inFactory && plan.repository.name !== null && <OpenInFactory repository={plan.repository.name} factory={planner.factory} />}
       <KeepActions planId={plan.id} archived={false} onChanged={planner.changed} plannerKnown={plan.planner !== null} />
     </article>
+  )
+}
+
+/**
+ * Open in Factory (OIF2 to OIF10): the plan's issues are on GitHub, so its board is one press away. It reads the board
+ * and nothing else; while the board reads or starts, it is unavailable and says why (OIF6).
+ */
+function OpenInFactory({ repository, factory }: { repository: string; factory: PlannerLinks['factory'] }) {
+  const why = useId()
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <button type="button" aria-disabled={factory.busy || undefined} aria-describedby={factory.busy ? why : undefined}
+        onClick={() => { if (!factory.busy) factory.open(repository) }}
+        className="rounded-lg border border-line px-3 py-1.5 text-[13px] text-text aria-disabled:opacity-60">
+        Open in Factory
+      </button>
+      {factory.busy && <p id={why} className="m-0 text-xs text-muted">The factory board is busy. Try again when it finishes.</p>}
+    </div>
   )
 }
 
