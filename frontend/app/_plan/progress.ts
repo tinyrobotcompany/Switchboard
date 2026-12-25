@@ -1,5 +1,6 @@
 import { questionsToAnswer } from './answers'
 import type { PlanEntry, StepStatus } from './api'
+import { isRepositoryName } from '../_factory/names'
 
 // Where a plan stands, as the plan list shows it (PUI-01, PUI-02, WF-07).
 
@@ -28,7 +29,10 @@ export interface PlanSummary {
   startedAt?: string
   id: string
   idea: string
-  repository: { label: string; path: string | null; isNew: boolean }
+  /** `name`: the plan's repository as `owner/name`, from `plan.repository.name` alone, or null (OIF1). */
+  repository: { label: string; path: string | null; isNew: boolean; name: string | null }
+  /** OIF2: its card offers Open in Factory: readable, named, and S10 done. */
+  inFactory: boolean
   steps: StepMark[]
   current: StepMark | null
   state: Standing
@@ -70,7 +74,9 @@ export function summarise({ plan, workflow, startedAt, unreadable = false, sent 
       label: plan.repository.name ?? plan.repository.path ?? 'Repository not named yet',
       path: plan.repository.name === null ? null : plan.repository.path,
       isNew: plan.repository.isNew,
+      name: isRepositoryName(plan.repository.name) ? plan.repository.name : null,
     },
+    inFactory: !unreadable && isRepositoryName(plan.repository.name) && plan.steps.some((s) => s.id === 'S10' && s.status === 'done'),
     unreadable,
     nextApproval: next ? { id: next.id, what: instruction(next.what) } : null,
     planner: plannerTerminal,

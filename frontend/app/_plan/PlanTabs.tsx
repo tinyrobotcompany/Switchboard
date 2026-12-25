@@ -8,7 +8,7 @@ import { withReceipts } from './Activity'
 import { PlanList, StartGraceMs, useReceipts } from './PlanList'
 import { countNeedingYou, needsYouText } from './progress'
 import { onMac } from '../_terminal/appearance'
-import { FactoryBoard } from '../_factory/FactoryBoard'
+import { FactoryBoard, type BoardRequest } from '../_factory/FactoryBoard'
 import { modifiersHeld, shortcutKeys, tabShortcut, type TabKey } from './shortcuts'
 
 // Plans are read again every few seconds while the page is open, so the count on the tab stays current from Sessions
@@ -72,6 +72,23 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
     }
     showInSessions(terminal)
   }, [showInSessions])
+  // Open in Factory (OIF3): the Factory tab, asked to read a plan's repository; a new request each press (OIF8).
+  const [factoryRequest, setFactoryRequest] = useState<BoardRequest | null>(null)
+  const [factoryBusy, setFactoryBusy] = useState(false)
+  const presses = useRef(0)
+  const openFactory = useCallback((repository: string) => {
+    if (factoryBusy || signIn !== 'signed-in') return // OIF6; OIF12: no board to read it
+    presses.current += 1
+    setFactoryRequest({ repository, seq: presses.current })
+    setTab('factory')
+  }, [factoryBusy, signIn])
+  // OIF11: once the board took a press, it is gone, so a board that starts afresh never reads it.
+  const factoryTaken = useCallback((seq: number) => setFactoryRequest((current) => (current?.seq === seq ? null : current)), [])
+  // OIF12: a press waiting for a board that went with the sign-in is dropped.
+  const signedIn = useCallback((result: 'signed-in' | 'failed') => {
+    setSignIn(result)
+    if (result !== 'signed-in') setFactoryRequest(null)
+  }, [])
   const failure: ReadFailure | null = signIn === 'failed' ? { kind: 'notSignedIn' } : readFailure
   const receiptState = useReceipts()
   const waiting = plans === null ? 0 : countNeedingYou(withReceipts(plans, receiptState[0]))
@@ -86,10 +103,10 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
   const plannerKey = [...(plans ?? []).flatMap((entry) => entry.plannerTerminal ?? []), ...starting.map((plan) => plan.terminal)].sort().join('\n')
   const view = useMemo<SessionsView>(
     () => ({
-      hidden, onSummary: setSummary, onShow: () => setTab('sessions'), onSignedIn: setSignIn,
+      hidden, onSummary: setSummary, onShow: () => setTab('sessions'), onSignedIn: signedIn,
       planners: new Set(plannerKey === '' ? [] : plannerKey.split('\n')), opening,
     }),
-    [hidden, plannerKey, opening],
+    [hidden, plannerKey, opening, signedIn],
   )
 
   return (
@@ -108,11 +125,12 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
       <div role="tabpanel" id="tabpanel-plan" aria-labelledby="tab-plan" hidden={tab !== 'plan'} className="relative min-h-0 flex-1 overflow-y-auto">
         <PlanList plans={plans} folderExample={folderExample} receiptState={receiptState} starting={tab === 'plan' ? starting : []} archived={archived} failure={failure} recentProjects={summary.recentProjects} onChanged={refresh}
           liveTerminals={summary.terminals ?? null} liveReadAt={summary.terminalsReadAt ?? null} endedPlanners={ended}
-          plannerNote={note} onOpenPlanner={openPlanner} />
+          plannerNote={note} onOpenPlanner={openPlanner} onOpenFactory={openFactory} factoryBusy={factoryBusy} />
       </div>
       {/* The factory board (FB1): kept mounted, so a board read stays while Sessions or Plan is shown. */}
       <div role="tabpanel" id="tabpanel-factory" aria-labelledby="tab-factory" hidden={tab !== 'factory'} className="min-h-0 flex-1 overflow-y-auto">
-        <FactoryBoard signedIn={signIn === 'signed-in'} shown={tab === 'factory'} onOpenRun={showInSessions} />
+        <FactoryBoard signedIn={signIn === 'signed-in'} shown={tab === 'factory'} onOpenRun={showInSessions}
+          request={factoryRequest} onBusy={setFactoryBusy} onTaken={factoryTaken} />
       </div>
     </div>
   )
