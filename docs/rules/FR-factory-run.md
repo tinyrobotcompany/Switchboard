@@ -55,7 +55,7 @@ is going. A third start while two runs are going is refused in words.
   as a going run while the terminal its file name names is listed (it is never a free slot), with no issue.
 - FR10 Nothing starts on its own: no queue, no retry, no start after a run ends (ADR-0017). The only way a run
   starts is FR1. This holds until batch approval at A6 is built (ADR-0018, #244), whose own rules then say how an
-  approved issue starts after a run ends; no run ever starts without Simon's start or his A6 approval (DSP-04).
+  approved issue starts whenever fewer than 2 runs are going; no run ever starts without Simon's start or his A6 approval (DSP-04).
 
 ## The board (backend)
 

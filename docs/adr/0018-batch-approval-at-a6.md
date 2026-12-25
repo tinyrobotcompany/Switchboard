@@ -19,8 +19,8 @@ is that approval.
 1. **Simon starts issues in one of two ways.**
    - **One at a time:** he starts an issue himself, as 0017 says. A third start while 2 run is refused.
    - **As a batch:** at A6, in the Plan tab, he approves several ready issues in his order. That approval is his
-     start for each of them. Switchboard starts them in that order, never more than 2 runs at once, and starts the
-     next one when a run ends. He can take an issue out of the batch until it starts.
+     start for each of them. Switchboard starts them in that order, each one as soon as fewer than 2 runs are going,
+     so with both slots busy the next one waits until a run ends. He can take an issue out of the batch until it starts.
 2. **Nothing else starts a run:** not a ready status, not a retry, and not an issue Simon did not approve.
 3. **No terminal approval is relaxed** (ATT-03, ADR-0005): every Agent in Chief still asks Simon about its issue
    first, every workflow launch still needs his approval in Claude Code's launch prompt, and he merges every PR.
