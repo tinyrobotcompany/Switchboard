@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useEffect } from 'react'
 import { PlanTabs, type SessionsView } from '../app/_plan/PlanTabs'
+import { FactoryBoard } from '../app/_factory/FactoryBoard'
 import { summarise } from '../app/_plan/progress'
 import type { PlanEntry, PlanState, StepStatus } from '../app/_plan/api'
 import building from '../../test/fixtures/plan/good/switchboard-build/plan.json'
@@ -70,6 +71,15 @@ function pending() {
 function Overview({ view }: { view: SessionsView }) {
   useEffect(() => view.onSignedIn('signed-in'), [view])
   return <p>Session overview</p>
+}
+
+/** An overview whose sign-in can be lost and won back (FB33). */
+function Flaky({ view }: { view: SessionsView }) {
+  useEffect(() => view.onSignedIn('signed-in'), [view])
+  return <>
+    <button type="button" onClick={() => view.onSignedIn('failed')}>Lose sign-in</button>
+    <button type="button" onClick={() => view.onSignedIn('signed-in')}>Sign in again</button>
+  </>
 }
 
 const tab = (name: RegExp) => screen.getByRole('tab', { name })
@@ -333,5 +343,52 @@ describe('pressing Open in Factory (OIF3 to OIF10)', () => {
     expect(button.hasAttribute('data-main-action')).toBe(false)
     expect(button.className).not.toMatch(/bg-accent/)
     expect(button.className).toContain('border-line')
+  })
+
+  test('OIF11: a board that starts afresh never reads an earlier press', async () => {
+    const fetchMock = serve()
+    render(<PlanTabs sessions={(view) => <Flaky view={view} />} />)
+    fireEvent.click(tab(/^Plan/))
+    fireEvent.click(openButton(within(await screen.findByRole('list', { name: 'Plans' })).getAllByRole('article')[0])!)
+    await screen.findByText('First issue')
+    expect(boardReads(fetchMock)).toEqual([Repo]) // Precondition: the press was read once.
+
+    fireEvent.click(tab(/^Sessions/))
+    localStorage.removeItem('switchboard.factory.repository')
+    fireEvent.click(screen.getByRole('button', { name: 'Lose sign-in' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(boardReads(fetchMock)).toEqual([Repo])
+    // FB2: the fresh board reads the repository remembered from last time on its first show, and only that one.
+    localStorage.setItem('switchboard.factory.repository', 'tinyrobotcompany/Switchboard')
+    fireEvent.click(tab(/^Factory/))
+    await waitFor(() => expect(boardReads(fetchMock)).toEqual([Repo, 'tinyrobotcompany/Switchboard']))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(boardReads(fetchMock)).toEqual([Repo, 'tinyrobotcompany/Switchboard'])
+  })
+
+  test('OIF6: a request that reaches a busy board is dropped whole: no read, and no focus move later', async () => {
+    const slow = pending()
+    const fetchMock = serve({ starts: [slow.reply] })
+    const { rerender } = render(<FactoryBoard signedIn shown request={null} />)
+    fireEvent.click(await screen.findByRole('button', { name: /^tinyrobotcompany\/Switchboard/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Start Agent in Chief' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
+    await screen.findByRole('button', { name: 'Starting…' })
+
+    const starting = screen.getByRole('button', { name: 'Starting…' })
+    expect(document.activeElement).toBe(starting) // Precondition: FR14 keeps focus on the start.
+    rerender(<FactoryBoard signedIn shown request={{ repository: 'tinyrobotcompany/Switchboard', seq: 1 }} />)
+    await act(async () => {})
+    expect(document.activeElement).toBe(starting) // Dropped: focus does not move to the heading.
+    await slow.release(answer(201, { terminal: '0d9e8f7a-6b5c-4d3e-8f2a-1b0c9d8e7f6a' }))
+    const open = await screen.findByRole('button', { name: 'Open in Sessions' })
+    expect(document.activeElement).toBe(open) // FR15 keeps its focus.
+    expect(boardReads(fetchMock)).toEqual(['tinyrobotcompany/Switchboard'])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(boardReads(fetchMock)).toEqual(['tinyrobotcompany/Switchboard', 'tinyrobotcompany/Switchboard']))
+    await screen.findByText('First issue')
+    expect(document.activeElement).not.toBe(screen.getByRole('heading', { name: 'Issues in tinyrobotcompany/Switchboard' }))
   })
 })

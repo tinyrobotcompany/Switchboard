@@ -112,7 +112,7 @@ const isKnown = (entry: unknown): entry is Known =>
 /** OIF3: a repository a plan card asked to show; a new request each press, even for the same repository (OIF8). */
 export interface BoardRequest { repository: string; seq: number }
 
-export function FactoryBoard({ signedIn, shown, onOpenRun = () => {}, request = null, onBusy = () => {} }: {
+export function FactoryBoard({ signedIn, shown, onOpenRun = () => {}, request = null, onBusy = () => {}, onTaken = () => {} }: {
   signedIn: boolean
   shown: boolean
   /** FR15: shows Sessions with this terminal selected; called only once a fresh list shows it running. */
@@ -121,13 +121,16 @@ export function FactoryBoard({ signedIn, shown, onOpenRun = () => {}, request = 
   request?: BoardRequest | null
   /** OIF6: whether a read or a start runs, so Open in Factory is unavailable meanwhile. */
   onBusy?: (busy: boolean) => void
+  /** OIF11: the board took this request (read or dropped it), so it is never read again. */
+  onTaken?: (seq: number) => void
 }) {
   if (!signedIn) return <p className="mx-auto max-w-5xl px-6 py-6 text-muted">Sign in to Switchboard to see the factory board.</p>
-  return <SignedInBoard shown={shown} onOpenRun={onOpenRun} request={request} onBusy={onBusy} />
+  return <SignedInBoard shown={shown} onOpenRun={onOpenRun} request={request} onBusy={onBusy} onTaken={onTaken} />
 }
 
-function SignedInBoard({ shown, onOpenRun, request, onBusy }: {
+function SignedInBoard({ shown, onOpenRun, request, onBusy, onTaken }: {
   shown: boolean; onOpenRun: (terminal: string) => void; request: BoardRequest | null; onBusy: (busy: boolean) => void
+  onTaken: (seq: number) => void
 }) {
   const [known, setKnown] = useState<Known[] | 'failed' | null>(null)
   const [listAsked, setListAsked] = useState(0)
@@ -234,10 +237,12 @@ function SignedInBoard({ shown, onOpenRun, request, onBusy }: {
   useEffect(() => {
     if (request === null || request.seq === answered.current) return
     answered.current = request.seq
+    onTaken(request.seq) // OIF11: taken once, whatever happens next
+    if (reading.current || isRunning()) return // OIF6: a busy board drops it whole
     started.current = true
     focusHeading.current = request.repository
     void show(request.repository)
-  }, [request, show])
+  }, [request, show, isRunning, onTaken])
   // OIF5: once the board's heading names the plan's repository, it takes focus, once.
   useEffect(() => {
     if (focusHeading.current === null || chosen !== focusHeading.current || !shown) return

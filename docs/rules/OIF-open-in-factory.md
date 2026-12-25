@@ -33,12 +33,15 @@ The words **board**, **read** and **start** mean what they mean in FB (`FB-facto
   `aria-disabled`, keeps focus when pressed, does nothing (no tab change, no read), and its description says "The
   factory board is busy. Try again when it finishes." It is available again once the read or start ends, so a start's
   outcome (FR15) is always shown on the board it was started from before another board can replace it.
+  A request that still reaches the board while it is busy is dropped whole: no read and no focus move, then or later.
 - OIF7 Open in Factory takes precedence over the repository remembered from last time (FB2): when it is pressed before
   the Factory tab was ever shown, only the plan's repository is read, never the remembered one first or after it.
 - OIF8 Pressing it again for the same repository reads the board again (a fresh read each press, as Refresh does),
   subject to OIF6.
 - OIF9 Open in Factory starts nothing and sends nothing but the board read: no plan reply, no plan state write, no
   Agent in Chief start, no approval. Ready issues still start only from their own Start Agent in Chief (FR12, FR13).
+- OIF11 Each press is read at most once. A board that starts afresh (FB33, after sign-in is lost and comes back)
+  never reads an earlier press, whether its tab is shown or hidden.
 - OIF10 The button is a native button named "Open in Factory", in the card's actions with the card's other buttons,
   reachable by keyboard and usable with Enter and Space. Its look follows the card's secondary buttons (Connect its
   planner); it is never styled as the card's main action.
