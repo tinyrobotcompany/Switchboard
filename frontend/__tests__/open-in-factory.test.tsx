@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { PlanTabs, type SessionsView } from '../app/_plan/PlanTabs'
 import { FactoryBoard } from '../app/_factory/FactoryBoard'
 import { summarise } from '../app/_plan/progress'
@@ -75,7 +75,12 @@ function Overview({ view }: { view: SessionsView }) {
 
 /** An overview whose sign-in can be lost and won back (FB33). */
 function Flaky({ view }: { view: SessionsView }) {
-  useEffect(() => view.onSignedIn('signed-in'), [view])
+  const signed = useRef(false) // Signs in once, on mount: a tab change never signs in again.
+  useEffect(() => {
+    if (signed.current) return
+    signed.current = true
+    view.onSignedIn('signed-in')
+  }, [view])
   return <>
     <button type="button" onClick={() => view.onSignedIn('failed')}>Lose sign-in</button>
     <button type="button" onClick={() => view.onSignedIn('signed-in')}>Sign in again</button>
@@ -390,5 +395,42 @@ describe('pressing Open in Factory (OIF3 to OIF10)', () => {
     await waitFor(() => expect(boardReads(fetchMock)).toEqual(['tinyrobotcompany/Switchboard', 'tinyrobotcompany/Switchboard']))
     await screen.findByText('First issue')
     expect(document.activeElement).not.toBe(screen.getByRole('heading', { name: 'Issues in tinyrobotcompany/Switchboard' }))
+  })
+
+  test('OIF12: losing sign-in during a read leaves Open in Factory available, without the busy note', async () => {
+    const slow = pending()
+    serve({ boards: [slow.reply] })
+    render(<PlanTabs sessions={(view) => <Flaky view={view} />} />)
+    fireEvent.click(tab(/^Plan/))
+    const card = within(await screen.findByRole('list', { name: 'Plans' })).getAllByRole('article')[0]
+    fireEvent.click(openButton(card)!)
+    fireEvent.click(tab(/^Plan/))
+    expect(openButton(card)!.getAttribute('aria-disabled')).toBe('true') // Precondition: the board is busy.
+
+    fireEvent.click(tab(/^Sessions/))
+    fireEvent.click(screen.getByRole('button', { name: 'Lose sign-in' }))
+    fireEvent.click(tab(/^Plan/))
+    expect(openButton(card)!.getAttribute('aria-disabled')).not.toBe('true')
+    expect(screen.queryByText('The factory board is busy. Try again when it finishes.')).toBeNull()
+    await slow.release(answer(200, board()))
+  })
+
+  test('OIF12: a press while not signed in reads nothing, then or once sign-in comes back', async () => {
+    const fetchMock = serve()
+    render(<PlanTabs sessions={(view) => <Flaky view={view} />} />)
+    fireEvent.click(tab(/^Plan/))
+    const card = within(await screen.findByRole('list', { name: 'Plans' })).getAllByRole('article')[0]
+    fireEvent.click(tab(/^Sessions/))
+    fireEvent.click(screen.getByRole('button', { name: 'Lose sign-in' }))
+    fireEvent.click(tab(/^Plan/))
+    fireEvent.click(openButton(card)!)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(boardReads(fetchMock)).toEqual([])
+
+    fireEvent.click(tab(/^Sessions/))
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
+    fireEvent.click(tab(/^Plan/))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(boardReads(fetchMock)).toEqual([])
   })
 })

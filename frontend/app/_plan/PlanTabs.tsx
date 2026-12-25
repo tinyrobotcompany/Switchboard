@@ -77,13 +77,18 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
   const [factoryBusy, setFactoryBusy] = useState(false)
   const presses = useRef(0)
   const openFactory = useCallback((repository: string) => {
-    if (factoryBusy) return // OIF6
+    if (factoryBusy || signIn !== 'signed-in') return // OIF6; OIF12: no board to read it
     presses.current += 1
     setFactoryRequest({ repository, seq: presses.current })
     setTab('factory')
-  }, [factoryBusy])
+  }, [factoryBusy, signIn])
   // OIF11: once the board took a press, it is gone, so a board that starts afresh never reads it.
   const factoryTaken = useCallback((seq: number) => setFactoryRequest((current) => (current?.seq === seq ? null : current)), [])
+  // OIF12: a press waiting for a board that went with the sign-in is dropped.
+  const signedIn = useCallback((result: 'signed-in' | 'failed') => {
+    setSignIn(result)
+    if (result !== 'signed-in') setFactoryRequest(null)
+  }, [])
   const failure: ReadFailure | null = signIn === 'failed' ? { kind: 'notSignedIn' } : readFailure
   const receiptState = useReceipts()
   const waiting = plans === null ? 0 : countNeedingYou(withReceipts(plans, receiptState[0]))
@@ -98,10 +103,10 @@ export function PlanTabs({ sessions }: { sessions: (view: SessionsView) => React
   const plannerKey = [...(plans ?? []).flatMap((entry) => entry.plannerTerminal ?? []), ...starting.map((plan) => plan.terminal)].sort().join('\n')
   const view = useMemo<SessionsView>(
     () => ({
-      hidden, onSummary: setSummary, onShow: () => setTab('sessions'), onSignedIn: setSignIn,
+      hidden, onSummary: setSummary, onShow: () => setTab('sessions'), onSignedIn: signedIn,
       planners: new Set(plannerKey === '' ? [] : plannerKey.split('\n')), opening,
     }),
-    [hidden, plannerKey, opening],
+    [hidden, plannerKey, opening, signedIn],
   )
 
   return (

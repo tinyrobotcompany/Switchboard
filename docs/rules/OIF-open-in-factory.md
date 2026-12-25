@@ -42,6 +42,9 @@ The words **board**, **read** and **start** mean what they mean in FB (`FB-facto
   Agent in Chief start, no approval. Ready issues still start only from their own Start Agent in Chief (FR12, FR13).
 - OIF11 Each press is read at most once. A board that starts afresh (FB33, after sign-in is lost and comes back)
   never reads an earlier press, whether its tab is shown or hidden.
+- OIF12 Nothing about Open in Factory outlives the board. When sign-in is lost, the board is no longer busy, so Open in
+  Factory is available again and never says the board is busy. A press made while the page is not signed in reads
+  nothing, then or once sign-in comes back.
 - OIF10 The button is a native button named "Open in Factory", in the card's actions with the card's other buttons,
   reachable by keyboard and usable with Enter and Space. Its look follows the card's secondary buttons (Connect its
   planner); it is never styled as the card's main action.

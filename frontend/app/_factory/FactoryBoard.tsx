@@ -253,6 +253,7 @@ function SignedInBoard({ shown, onOpenRun, request, onBusy, onTaken }: {
   // Controls that read are unavailable while a read or a start runs (FB7, FR14); only a read says it is reading.
   const busy = read.kind === 'reading' || starts.starting !== null
   useEffect(() => onBusy(busy), [busy, onBusy]) // OIF6
+  useEffect(() => () => onBusy(false), [onBusy]) // OIF12: a board that goes is busy no more
   const openOther = () => setOtherOpen(true)
   useEffect(() => { if (otherOpen) field.current?.focus() }, [otherOpen]) // the field takes focus when it opens
   const showOther = () => { if (other.trim() !== '') void show(other.trim(), true) }
