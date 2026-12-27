@@ -10,17 +10,22 @@ using Switchboard.Application.Terminals;
 namespace Switchboard.Api.Tests.Terminals;
 
 /// <summary>The Switchboard test host with the terminal host, and optionally the older sessions, replaced by fakes.</summary>
-internal sealed class TerminalsApp(SwitchboardFactory factory, ITerminalHost terminals, IOlderSessions? older = null) : IDisposable
+internal sealed class TerminalsApp(SwitchboardFactory factory, ITerminalHost terminals, IOlderSessions? older = null, Action<IServiceCollection>? more = null) : IDisposable
 {
     private readonly WebApplicationFactory<Program> app = factory.WithWebHostBuilder(
         builder => builder.ConfigureTestServices(services =>
         {
             services.AddSingleton(terminals);
+            more?.Invoke(services);
             if (older is not null)
             {
                 services.AddSingleton(older);
             }
         }));
+
+    /// <summary>A service of this host.</summary>
+    public T Get<T>()
+        where T : notnull => app.Services.GetRequiredService<T>();
 
     public TerminalInputGate Input => app.Services.GetRequiredService<TerminalInputGate>();
 

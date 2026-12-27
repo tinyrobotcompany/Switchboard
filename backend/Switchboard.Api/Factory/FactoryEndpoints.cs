@@ -26,6 +26,7 @@ public static partial class FactoryEndpoints
             provider.GetRequiredService<IOptions<GhOptions>>().Value,
             provider.GetRequiredService<IOptions<LocalServerOptions>>().Value.StateDirectory));
         services.AddSingleton(new GitHubRepositoryOf(new GitLocator()));
+        services.AddSingleton<RunStartLock>(); // FR6, BS7: single starts and board reads share it, as batch starts will.
     }
 
     public static void MapFactory(this WebApplication app)
@@ -61,7 +62,7 @@ public static partial class FactoryEndpoints
     /// FR4: the main checkout of a folder Switchboard knows for <paramref name="repository"/>, compared without letter
     /// case; the first in ordinal order, or null for none.
     /// </summary>
-    private static string? RunFolder(string repository, PlanCatalog plans, SessionCatalog sessions, GitHubRepositoryOf repositories) =>
+    internal static string? RunFolder(string repository, PlanCatalog plans, SessionCatalog sessions, GitHubRepositoryOf repositories) =>
         KnownFolders(plans, sessions)
             .Where(known => string.Equals(repositories.Find(known.Folder), repository, StringComparison.OrdinalIgnoreCase))
             .Select(known => repositories.MainCheckout(known.Folder))
@@ -85,7 +86,7 @@ public static partial class FactoryEndpoints
 
     private static async Task<IResult> ReadBoardAsync(
         HttpRequest request, GhCli gh, IOptions<GhOptions> options, ITerminalHost terminals, PlanCatalog plans, SessionCatalog sessions,
-        GitHubRepositoryOf repositories, IOptions<LocalServerOptions> local, CancellationToken cancellationToken)
+        GitHubRepositoryOf repositories, IOptions<LocalServerOptions> local, RunStartLock starting, CancellationToken cancellationToken)
     {
         var repository = await RepositoryAsync(request, cancellationToken);
         if (!RepositoryName.IsValid(repository))
@@ -99,7 +100,7 @@ public static partial class FactoryEndpoints
             return refusal!;
         }
 
-        var runs = await GoingRunsAsync(repository!, terminals, local.Value.StateDirectory, cancellationToken); // FR11
+        var runs = await GoingRunsAsync(repository!, terminals, local.Value.StateDirectory, starting, cancellationToken); // FR11
         return Results.Json(new
         {
             repository = board.Repository,
@@ -124,20 +125,27 @@ public static partial class FactoryEndpoints
     /// <summary>The board of <paramref name="repository"/>, read with the two FB20 commands; or the FB21 or FB22 refusal.</summary>
     private static async Task<(BoardView? Board, IResult? Refusal)> BoardAsync(string repository, GhCli gh, GhOptions options, CancellationToken cancellationToken)
     {
+        var (board, problem) = await BoardViewAsync(repository, gh, options, cancellationToken);
+        return board is null ? (null, Unavailable(problem!)) : (board, null);
+    }
+
+    /// <summary>The board of <paramref name="repository"/>, read with the two FB20 commands; or the FB21 or FB22 sentence.</summary>
+    internal static async Task<(BoardView? Board, string? Problem)> BoardViewAsync(string repository, GhCli gh, GhOptions options, CancellationToken cancellationToken)
+    {
         if (!options.Enabled)
         {
-            return (null, Unavailable("Reading GitHub is turned off in Switchboard's settings."));
+            return (null, "Reading GitHub is turned off in Switchboard's settings.");
         }
 
         var read = await gh.ReadBoardAsync(repository, cancellationToken);
         if (read.Failure is { } failure)
         {
-            return (null, Unavailable(Message(failure, repository)));
+            return (null, Message(failure, repository));
         }
 
         if (Issues(read.IssuesJson) is not { } issues || PullRequests(read.PullRequestsJson, repository) is not { } pullRequests)
         {
-            return (null, Unavailable(Message(GhFailure.Unreadable, repository)));
+            return (null, Message(GhFailure.Unreadable, repository));
         }
 
         var truncated = issues.Count >= Limit || pullRequests.Count >= Limit; // FB17: either list may be cut short

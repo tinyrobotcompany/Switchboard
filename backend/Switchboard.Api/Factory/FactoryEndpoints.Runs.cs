@@ -21,18 +21,15 @@ public static partial class FactoryEndpoints
 {
     private const int MaxRunBodyBytes = 4 * 1024; // FR1
     private const int MaxIssue = 999_999_999; // FR2
-    private const int MaxRuns = 2; // FR5, ADR-0017
+    internal const int MaxRuns = 2; // FR5, ADR-0017
     private const int RunColumns = 120;
     private const int RunRows = 40;
     private const string RunUnreadable = "Switchboard could not read the request. Reload the page and try again.";
     private const UnixFileMode OwnerOnlyFolder = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
-    // FR6: one start at a time, so two pages never make three runs or two runs for one issue.
-    private static readonly SemaphoreSlim RunStarting = new(1, 1);
-
     private static async Task<IResult> StartRunAsync(
         HttpRequest request, GhCli gh, IOptions<GhOptions> options, ITerminalHost terminals, PlanCatalog plans, SessionCatalog sessions,
-        GitHubRepositoryOf repositories, IOptions<LocalServerOptions> local, CancellationToken cancellationToken)
+        GitHubRepositoryOf repositories, IOptions<LocalServerOptions> local, RunStartLock starting, CancellationToken cancellationToken)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -53,7 +50,7 @@ public static partial class FactoryEndpoints
         var runsFolder = RunsFolder(local.Value.StateDirectory);
         // FR6: a request the page gave up on while it waited its turn does nothing. The board is read and the runs
         // counted only once it has its turn, so a start never acts on an older view.
-        await RunStarting.WaitAsync(cancellationToken);
+        await starting.Gate.WaitAsync(cancellationToken);
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -114,7 +111,7 @@ public static partial class FactoryEndpoints
         }
         finally
         {
-            RunStarting.Release();
+            starting.Gate.Release();
         }
     }
 
@@ -123,30 +120,45 @@ public static partial class FactoryEndpoints
     private static async Task<IResult> StartAgentInChiefAsync(ITerminalHost terminals, string runsFolder, string folder, string repository, int issue)
     {
         var terminal = Guid.NewGuid().ToString("D");
+        return await StartTerminalAsync(terminals, runsFolder, folder, repository, issue, terminal) is { } failure
+            ? Refuse(StatusCodes.Status500InternalServerError, failure)
+            : TypedResults.Json(new { terminal }, SessionContract.JsonOptions, statusCode: StatusCodes.Status201Created);
+    }
+
+    /// <summary>FR7: the fixed first message: only the checked repository name and issue number, never anything Simon or GitHub wrote (DSP-02).</summary>
+    internal static string FirstMessage(string repository, int issue) =>
+        $"You are the Agent in Chief for issue #{issue} in {repository}. Read it with `gh issue view {issue} --repo {repository}`, "
+        + "then this project's AGENTS.md and CLAUDE.md. Create your own branch and worktree first (branch-discipline). "
+        + "Clarify the issue with Simon before you plan, show him your workflow plan with every agent prompt, and wait for his approval of each launch. Never merge.";
+
+    /// <summary>
+    /// FR7, FR8 (and BS9, BS12): writes the run record for <paramref name="terminal"/>, then starts Claude Code with the
+    /// fixed first message. Null when it started; otherwise the sentence that says why not, with any terminal it may have
+    /// started stopped (FR8's undo).
+    /// </summary>
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    internal static async Task<string?> StartTerminalAsync(ITerminalHost terminals, string runsFolder, string folder, string repository, int issue, string terminal)
+    {
         try
         {
             RunRecords.Write(runsFolder, repository, issue, terminal);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return Refuse(StatusCodes.Status500InternalServerError, $"The Agent in Chief could not be started: {error.Message}");
+            return $"The Agent in Chief could not be started: {error.Message}";
         }
 
-        // Fixed text: only the checked repository name and issue number, never anything Simon or GitHub wrote (DSP-02).
-        var message = $"You are the Agent in Chief for issue #{issue} in {repository}. Read it with `gh issue view {issue} --repo {repository}`, "
-            + "then this project's AGENTS.md and CLAUDE.md. Create your own branch and worktree first (branch-discipline). "
-            + "Clarify the issue with Simon before you plan, show him your workflow plan with every agent prompt, and wait for his approval of each launch. Never merge.";
         try
         {
             // Once the record is written the start finishes or is undone, whatever the page does.
-            var started = await terminals.StartAsync(
-                new TerminalStart(AgentKind.ClaudeCode, folder, RunColumns, RunRows, Id: terminal, FirstMessage: message), CancellationToken.None);
-            return TypedResults.Json(new { terminal = started.Id }, SessionContract.JsonOptions, statusCode: StatusCodes.Status201Created);
+            await terminals.StartAsync(
+                new TerminalStart(AgentKind.ClaudeCode, folder, RunColumns, RunRows, Id: terminal, FirstMessage: FirstMessage(repository, issue)), CancellationToken.None);
+            return null;
         }
         catch (Exception error) when (error is TerminalHostException or InvalidOperationException or ArgumentException)
         {
             await UndoStartAsync(terminals, runsFolder, terminal);
-            return Refuse(StatusCodes.Status500InternalServerError, $"The Agent in Chief could not be started: {error.Message}");
+            return $"The Agent in Chief could not be started: {error.Message}";
         }
     }
 
@@ -154,7 +166,7 @@ public static partial class FactoryEndpoints
     /// FR8: tmux may have started the agent before it failed, so its terminal is stopped. The record goes only once the
     /// terminal is known to be gone; while it is listed, or the listing fails, it keeps its slot and FR9 removes it later.
     /// </summary>
-    private static async Task UndoStartAsync(ITerminalHost terminals, string runsFolder, string terminal)
+    internal static async Task UndoStartAsync(ITerminalHost terminals, string runsFolder, string terminal)
     {
         try
         {
@@ -186,11 +198,11 @@ public static partial class FactoryEndpoints
     /// only when no start is under way, since a start's record is written before its terminal is listed. A failed
     /// listing names none.
     /// </summary>
-    private static async Task<BoardRun[]> GoingRunsAsync(string repository, ITerminalHost terminals, string stateDirectory, CancellationToken cancellationToken)
+    private static async Task<BoardRun[]> GoingRunsAsync(string repository, ITerminalHost terminals, string stateDirectory, RunStartLock starting, CancellationToken cancellationToken)
     {
         // The lock first, then the listing: a start that finished before the listing is in it, so its record is never
         // taken for an ended run.
-        var mayRemove = await RunStarting.WaitAsync(0, CancellationToken.None);
+        var mayRemove = await starting.Gate.WaitAsync(0, CancellationToken.None);
         try
         {
             var listed = await ListedAsync(terminals, cancellationToken);
@@ -206,14 +218,14 @@ public static partial class FactoryEndpoints
         }
         finally
         {
-            if (mayRemove) RunStarting.Release();
+            if (mayRemove) starting.Gate.Release();
         }
     }
 
-    private static async Task<IReadOnlySet<string>> ListedAsync(ITerminalHost terminals, CancellationToken cancellationToken) =>
+    internal static async Task<IReadOnlySet<string>> ListedAsync(ITerminalHost terminals, CancellationToken cancellationToken) =>
         (await terminals.ListAsync(cancellationToken)).Select(listed => listed.Id).ToHashSet(StringComparer.Ordinal);
 
-    private static string RunsFolder(string stateDirectory) => Path.Combine(stateDirectory, "factory", "runs");
+    internal static string RunsFolder(string stateDirectory) => Path.Combine(stateDirectory, "factory", "runs");
 
     /// <summary>FR1, FR2: the repository and issue, checked; or the refusal to answer with.</summary>
     private static async Task<(string? Repository, int Issue, IResult? Refusal)> ReadRunRequestAsync(HttpRequest request, CancellationToken cancellationToken)
@@ -276,7 +288,7 @@ public static partial class FactoryEndpoints
     /// The run records (FR8, FR9): <c>&lt;state&gt;/factory/runs/&lt;terminal id&gt;.json</c>, private to Simon. Only files
     /// named by a terminal id are records; anything else in the folder is left alone.
     /// </summary>
-    private static class RunRecords
+    internal static class RunRecords
     {
         private const long MaxRecordBytes = 64 * 1024;
 
@@ -320,9 +332,9 @@ public static partial class FactoryEndpoints
             try
             {
                 var info = new FileInfo(file);
-                if (info.Length > MaxRecordBytes)
+                if (info.Length is 0 or > MaxRecordBytes)
                 {
-                    return new Run(terminal, null, null);
+                    return new Run(terminal, null, null); // Of no size (empty, a pipe) is never opened, so reading never blocks.
                 }
 
                 using var document = JsonDocument.Parse(File.ReadAllBytes(file));
