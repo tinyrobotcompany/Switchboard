@@ -3,7 +3,7 @@
 import { Markdown } from '../_overview/Markdown'
 import { planDate } from './planDate'
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { Delivery, complete, prdComplete, decisionsComplete, decisionTitle, pending, type Receipt } from './Activity'
+import { Delivery, complete, prdComplete, backlogComplete, decisionsComplete, decisionTitle, pending, type Receipt } from './Activity'
 import { instruction } from './progress'
 import { createPortal } from 'react-dom'
 import { readStackReview, sendDecision, type PlanEntry, type PlanReplyItem, type Decisions, type Prd, type StackReview } from './api'
@@ -43,9 +43,10 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
   const { planId } = opened
   const prd = approval === 'A2'
   const adrs = approval === 'A3'
-  const documentReview = prd || adrs
+  const backlog = approval === 'A5'
+  const documentReview = prd || adrs || backlog
   const existing = adrs ? opened.existing : undefined
-  const subject = adrs ? 'architecture decisions' : prd ? 'PRD' : 'stack review'
+  const subject = backlog ? 'backlog' : adrs ? 'architecture decisions' : prd ? 'PRD' : 'stack review'
   const [{readAt, questions}, setRead] = useState(() => ({readAt: opened.revision, questions: entry?.plan.questions ?? []}))
   const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' })
   // A re-read the server refused: the last review stays, with why and "Read again" (APU19).
@@ -99,7 +100,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
   const wait = entry?.plan.waitingFor
   const anotherDraft = documentReview && wait?.kind === 'approval' && wait.approval === approval
     && ((wait.approvalRevision ?? entry!.plan.revision) > opened.revision
-      || wait.step !== (adrs ? 'S7' : 'S6') || wait.outputs.length !== 1 || wait.outputs[0] !== outputId)
+      || wait.step !== (backlog ? 'S9' : adrs ? 'S7' : 'S6') || wait.outputs.length !== 1 || wait.outputs[0] !== outputId)
   const ending = own ? null : anotherDraft ? 'revised' : endingOf(entry, approval)
   // A new revision while it still waits for this approval: read the review again and say so (APU19). A read that
   // changes nothing changes nothing here (APU12).
@@ -125,20 +126,21 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
   const rereading = loaded.kind === 'shown' && loaded.readFor !== readAt
   const busy = sending || rereading
 
-  const sendComment = async () => {
-    if (inFlight.current || loaded.kind !== 'shown' || busy || !note.trim() || note.length > CommentMaxLength) return
+  const sendComment = async (issueApproval = false) => {
+    const text = issueApproval ? `Approved issue ${part}.` : note
+    if (inFlight.current || loaded.kind !== 'shown' || busy || !text.trim() || text.length > CommentMaxLength) return
     inFlight.current = true
     setSending(true)
     setSaved('')
     setError(null)
     const result = await sendDecision(planId, loaded.revision, {
-      kind: 'comment', target: approval, text: note, part: part ? { output: outputId, id: part } : null,
+      kind: 'comment', target: approval, text, part: part ? { output: outputId, id: part } : null,
     })
     setSending(false)
     inFlight.current = false
     if ('error' in result) return setError(result.error)
     setNote('')
-    setSaved('Comment saved. ' + ('message' in result ? result.message : 'The review is still open.'))
+    setSaved((issueApproval ? 'Issue approval saved. ' : 'Comment saved. ') + ('message' in result ? result.message : 'The review is still open.'))
   }
 
   const ask = (decision: Decision) => {
@@ -177,7 +179,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
 
   return (
     <>
-      <section aria-label={`${adrs ? "Architecture decisions" : prd ? "PRD" : "Stack review"} for ${approval}`} className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-6">
+      <section aria-label={`${backlog ? "Backlog" : adrs ? "Architecture decisions" : prd ? "PRD" : "Stack review"} for ${approval}`} className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-6">
         {result && loaded.kind === 'shown' ? (
           <>
             <div ref={panel} tabIndex={-1} role="status" aria-label="Decision sent"
@@ -187,7 +189,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
               {!entry ? <p>This plan is no longer there.</p> : entry.unreadable ? <p>This plan cannot be read right now.</p>
                 : pending(entry, result) && entry.plan.waitingFor?.approval === approval
                   ? <Delivery receipt={result} ended={ended} />
-                  : result.kind === 'approve' ? <p>{adrs ? decisionsComplete : prd ? prdComplete : complete}</p> : <p>{entry.plan.waitingFor?.approval === approval
+                  : result.kind === 'approve' ? <p>{backlog ? backlogComplete : adrs ? decisionsComplete : prd ? prdComplete : complete}</p> : <p>{entry.plan.waitingFor?.approval === approval
                     ? 'The revised review is ready. Return to plans to review it.' : `The planner is revising the ${subject}.`}</p>}
             </div>
             <div className="flex flex-wrap gap-3">
@@ -196,7 +198,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
                 {expanded ? 'Hide' : 'Show'} the {subject} you {result.kind === 'approve' ? 'approved' : 'asked to change'}
               </button>
             </div>
-            {expanded && <ReviewContent loaded={loaded} />}
+            {expanded && <ReviewContent backlog={backlog} loaded={loaded} />}
           </>
         ) : <>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -220,21 +222,30 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
 
             <Outcome ending={ending} approval={approval} updated={updated && !own && !rereading} comment={[note, comment].filter(Boolean).join('\n')} />
 
-            {documentReview && <ReviewContent loaded={loaded} />}
+            {documentReview && <ReviewContent backlog={backlog} loaded={loaded} />}
             {ending === null && result === null && (
               <div className="flex flex-col gap-3">
                 {'markdown' in loaded.review && <fieldset disabled={busy} className="flex flex-col gap-2 rounded-lg border border-line p-4 text-sm">
                   <legend className="px-1 font-semibold">Leave a comment</legend>
                   <label htmlFor="prd-part">Comment on</label>
                   <select id="prd-part" value={part} onChange={event => setPart(event.target.value)} className="max-w-full rounded-lg border border-line bg-bg p-2">
-                    <option value="">{adrs ? 'All decisions' : 'Whole PRD'}</option>
+                    <option value="">{backlog ? 'Whole backlog' : adrs ? 'All decisions' : 'Whole PRD'}</option>
                     {loaded.review.parts.map(item => <option key={item.id} value={item.id}>{adrs ? item.id+' · ' : ''}{item.label}</option>)}
                   </select>
+                  {backlog && <div className="flex flex-wrap gap-2">
+                    {part && <button className={secondary} disabled={unsentNote || !!comment.trim()} onClick={() => sendComment(true)}>Approve issue</button>}
+                    {part && <button className={secondary} disabled={unsentNote || !!comment.trim()} onClick={() => { setRequesting(true); setComment('Revise ' + part + ' before approval.') }}>Send issue back</button>}
+                    <button className={secondary} disabled={unsentNote || !!comment.trim()} onClick={() => {
+                      setRequesting(true)
+                      setComment(part ? 'Remove ' + part + ' and update dependencies.' : 'Remove the entire backlog and draft a replacement.')
+                    }}>{part ? 'Remove issue' : 'Remove backlog'}</button>
+                    <p className="w-full text-muted">Issue approval records feedback. Only Approve A5 approves the whole backlog. Review any change request below before sending.</p>
+                  </div>}
                   <label htmlFor="prd-note">Comment</label>
                   <textarea id="prd-note" rows={3} maxLength={CommentMaxLength} value={note}
                     onChange={event => { setNote(event.target.value); setSaved('') }} className="rounded-lg border border-line bg-bg p-2" />
                   <div className="flex flex-wrap items-center gap-3">
-                    <button className={secondary} disabled={!note.trim() || (!!part && !loaded.review.parts.some(item => item.id === part))} onClick={sendComment}>Send comment</button>
+                    <button className={secondary} disabled={!note.trim() || (!!part && !loaded.review.parts.some(item => item.id === part))} onClick={() => sendComment()}>Send comment</button>
                     <span className="text-muted">{unsentNote ? 'Send or clear your comment before deciding.' : 'To get a revised draft, request changes below.'}</span>
                   </div>
                   {saved && <p role="status">{saved}</p>}
@@ -268,7 +279,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
               </div>
             )}
 
-            {!documentReview && <ReviewContent loaded={loaded} />}
+            {!documentReview && <ReviewContent backlog={backlog} loaded={loaded} />}
           </>
         )}
         </>}
@@ -277,7 +288,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
       {confirming !== null && ending === null && (
         <Confirm
           title={confirming === 'approve' ? `Approve the ${subject}?` : `Request changes to the ${subject}?`}
-          text={confirming === 'approve' ? (adrs ? 'This completes S7 and keeps the documents with this plan.' : prd ? 'The planner will draft the architecture decisions next.' : 'This confirms the technology choices for the PRD.') : 'The planner reads your comment and revises the review.'}
+          text={confirming === 'approve' ? (backlog ? 'This approves the whole backlog. No issues will be published in this step.' : adrs ? 'This completes S7 and keeps the documents with this plan.' : prd ? 'The planner will draft the architecture decisions next.' : 'This confirms the technology choices for the PRD.') : 'The planner reads your comment and revises the review.'}
           confirm={confirming === 'approve' ? 'Approve' : 'Send request'}
           sending={sending}
           onCancel={() => setConfirming(null)}
@@ -297,7 +308,7 @@ function endingOf(entry: PlanEntry | null, approval: string): Ending | null {
   return (entry.sent ?? []).includes(approval) ? 'sentElsewhere' : null
 }
 
-function ReviewContent({ loaded }: { loaded: Extract<Loaded, {kind: 'shown'}> }) {
+function ReviewContent({ loaded, backlog }: { backlog: boolean; loaded: Extract<Loaded, {kind: 'shown'}> }) {
   const {review} = loaded
   if ('decisions' in review) return (
     <div className="flex min-w-0 flex-col gap-3 [overflow-wrap:anywhere]">
@@ -314,7 +325,7 @@ function ReviewContent({ loaded }: { loaded: Extract<Loaded, {kind: 'shown'}> })
     </div>
   )
   return 'markdown' in loaded.review
-    ? <article aria-label="PRD draft" className="min-w-0 overflow-x-auto rounded-lg border border-line bg-bg p-5 [overflow-wrap:anywhere]">
+    ? <article aria-label={backlog ? "Backlog draft" : "PRD draft"} className="min-w-0 overflow-x-auto rounded-lg border border-line bg-bg p-5 [overflow-wrap:anywhere]">
         <Markdown document text={loaded.review.markdown} />
       </article>
     : <ReviewTable review={loaded.review} questions={loaded.questions} />
@@ -325,7 +336,7 @@ function madeAgainst({ standard }: StackReview): string {
 }
 
 const EndingText: Record<Ending, (approval: string) => string> = {
-  revised: approval => approval === 'A3' ? 'The architecture decisions have changed. Return to plans to review the current draft.' : 'The PRD has changed. Return to plans to review the current draft.',
+  revised: approval => approval === 'A5' ? 'The backlog has changed. Return to plans to review the current draft.' : approval === 'A3' ? 'The architecture decisions have changed. Return to plans to review the current draft.' : 'The PRD has changed. Return to plans to review the current draft.',
   gone: () => 'This plan is no longer there.',
   unreadable: () => 'This plan cannot be read right now.',
   movedOn: (approval) => `This plan no longer waits for ${approval}.`,

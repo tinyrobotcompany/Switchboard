@@ -424,4 +424,62 @@ public sealed class PlanOutputTests : IDisposable
             Assert.Contains("0001-storage.md", body, StringComparison.Ordinal);
         }
     }
+
+    [Theory]
+    [InlineData("recorded")]
+    [InlineData("changed")]
+    [InlineData("wrong kind")]
+    [InlineData("unrecorded")]
+    public async Task Only_the_recorded_backlog_is_served(string variant) // BKL1 BKL2 BKL3
+    {
+        var other = state.AddFixture("good/plant-care-a2", "plant-care-backlog");
+        var plan = state.ReadPlan(other);
+        plan["id"] = other;
+        for (var index = 5; index < 8; index++)
+        {
+            plan["steps"]![index]!["status"] = "done";
+        }
+
+        plan["steps"]![8]!["status"] = "waitingForSimon";
+        plan["waitingFor"] = JsonNode.Parse("""{"kind":"approval","step":"S9","approval":"A5","outputs":["backlog"]}""");
+        var draft = JsonNode.Parse("""
+            {"id":"backlog","kind":"backlog","title":"Backlog","file":"backlog.md","step":"S9","pullRequest":null,"parts":[{"id":"PLT-002","label":"Plant"}]}
+            """)!;
+        if (variant == "wrong kind")
+        {
+            draft["kind"] = "document";
+        }
+
+        plan["outputs"]!.AsArray().Add(draft);
+        var file = Path.Combine(state.Plans, other, "backlog.md");
+        File.WriteAllText(file, "## PLT-002 Plant\npassword=never-show-me123456789");
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)));
+        if (variant != "unrecorded")
+        {
+            plan["history"]!.AsArray().Add(new JsonObject
+            {
+                ["kind"] = "outputRecorded", ["target"] = "S9", ["text"] = $"backlog sha256 {hash}",
+                ["by"] = "planner", ["source"] = "planner", ["at"] = plan["updatedAt"]!.DeepClone(),
+            });
+        }
+
+        state.WritePlan(other, plan);
+        if (variant == "changed")
+        {
+            File.AppendAllText(file, "changed");
+        }
+
+        using var response = await GetAsync($"/api/plans/{other}/outputs/backlog");
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("never-show-me123456789", body);
+        if (variant == "recorded")
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Contains("PLT-002 Plant", body);
+        }
+        else
+        {
+            Assert.False(response.IsSuccessStatusCode);
+        }
+    }
 }

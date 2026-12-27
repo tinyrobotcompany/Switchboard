@@ -44,7 +44,7 @@ function serve(plans: () => PlanEntry[], { review = () => answer(200, reviewOf()
     if (url === '/api/plans' && method === 'GET') return answer(200, { plans: plans(), starting: [] })
     if (method === 'GET') {
       reads.push(url)
-      return url === ReviewUrl || url === '/api/plans/plant-care/outputs/adrs' || url === '/api/plans/plant-care/outputs/prd' ? review() : answer(404, { error: 'not here' })
+      return url === ReviewUrl || url === '/api/plans/plant-care/outputs/backlog' || url === '/api/plans/plant-care/outputs/adrs' || url === '/api/plans/plant-care/outputs/prd' ? review() : answer(404, { error: 'not here' })
     }
     posted.push({ url, body: JSON.parse(String(init.body)) })
     return reply()
@@ -492,7 +492,7 @@ describe('deciding (APU7–APU10)', () => {
     const plan = a1()
     const loose = plan as unknown as { outputs: { id: string; kind: string }[]; waitingFor: { approval: string; outputs: string[] } }
     loose.outputs[0] = { ...loose.outputs[0], id: 'tech-review' }
-    loose.waitingFor = { ...loose.waitingFor, approval: 'A5', outputs: ['tech-review'] }
+    loose.waitingFor = { ...loose.waitingFor, approval: 'A8', outputs: ['tech-review'] }
     const posted: { url: string; body: unknown }[] = []
     const reads: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -505,15 +505,15 @@ describe('deciding (APU7–APU10)', () => {
       return answer(201, { sent: 1, notice: 'sent' })
     }))
     const list = await showList()
-    fireEvent.click(within(list).getByRole('button', { name: 'Review A5' }))
-    const view = await screen.findByRole('region', { name: 'Stack review for A5' })
+    fireEvent.click(within(list).getByRole('button', { name: 'Review A8' }))
+    const view = await screen.findByRole('region', { name: 'Stack review for A8' })
     await within(view).findByRole('table', { name: 'Stack review' })
 
     expect(reads).toEqual(['/api/plans/plant-care/outputs/tech-review'])
-    fireEvent.click(button(view, 'Approve A5'))
+    fireEvent.click(button(view, 'Approve A8'))
     fireEvent.click(button(dialog('Approve the stack review?'), 'Approve'))
     await waitFor(() => expect(posted).toHaveLength(1))
-    expect(posted[0]).toEqual({ url: RepliesUrl, body: { revision: 31, replies: [{ kind: 'approve', target: 'A5', text: null }] } })
+    expect(posted[0]).toEqual({ url: RepliesUrl, body: { revision: 31, replies: [{ kind: 'approve', target: 'A8', text: null }] } })
   })
 
   test('Request changes needs a comment of at most 4,000 characters, counted as the server counts them (APU8, APU14)', async () => {
@@ -1204,5 +1204,89 @@ describe('S8 repository setup', () => {
     expect(list.textContent).toContain('Repository setup complete')
     expect(list.textContent).not.toMatch(/Next approval|Planner working/)
     expect(list.querySelector('[aria-current=step]')).toBeNull()
+  })
+})
+
+describe('S9 backlog review',()=>{
+  function waiting() {
+    const plan=structuredClone(waitingForA2) as unknown as PlanState
+    for(const step of plan.steps.slice(5,8)) step.status='done'
+    plan.steps[8].status='waitingForSimon'
+    plan.waitingFor={kind:'approval',step:'S9',approval:'A5',outputs:['backlog'],approvalRevision:plan.revision}
+    plan.outputs=[{...plan.outputs![0],id:'backlog',step:'S9',kind:'backlog',title:'Backlog'}]
+    return plan
+  }
+  async function openBacklog(kind='backlog') {
+    const plan=waiting()
+    const {posted,reads}=serve(()=>[entry(plan)],{review:()=>answer(200,{revision:plan.revision,output:{...waitingForA2.outputs[0],id:'backlog',kind},review:'## PLT-01 Add a plant\n\n**Outcome**\n\n<img src=x>'})})
+    fireEvent.click(button(await showList(),'Review A5'))
+    return {view:await screen.findByRole('region',{name:'Backlog for A5'}),posted,reads}
+  }
+  test.each(['','PLT-01'])('BKL2 BKL3 BKL4 comment on %s and approve the displayed backlog',async part=>{
+    const {view,posted,reads}=await openBacklog()
+    await within(view).findByRole('heading',{name:'PLT-01 Add a plant'})
+    expect(view.querySelector('img')).toBeNull()
+    if(part) fireEvent.change(within(view).getByLabelText('Comment on'),{target:{value:part}})
+    fireEvent.change(within(view).getByLabelText('Comment'),{target:{value:'Keep this small'}})
+    expect(button(view,'Approve A5').disabled).toBe(true)
+    fireEvent.click(button(view,'Send comment'))
+    await within(view).findByText(/Comment saved/)
+    expect(posted[0].body.replies).toEqual([{kind:'comment',target:'A5',text:'Keep this small',part:part?{output:'backlog',id:part}:null}])
+    fireEvent.click(button(view,'Approve A5'))
+    fireEvent.click(button(dialog('Approve the backlog?'),'Approve'))
+    await within(view).findByText('You approved the backlog')
+    expect(posted[1].body.replies).toEqual([{kind:'approve',target:'A5',text:null}])
+    fireEvent.click(button(view,'Show the backlog you approved'))
+    expect(reads).toHaveLength(1)
+    expect(within(view).getByRole('heading',{name:'PLT-01 Add a plant'})).toBeDefined()
+    expect(view.textContent).not.toMatch(/technology|PRD|architecture decisions/i)
+  })
+  test('BKL4 approving a single issue leaves A5 open',async()=>{
+    const {view,posted}=await openBacklog()
+    fireEvent.change(await within(view).findByLabelText('Comment on'),{target:{value:'PLT-01'}})
+    fireEvent.click(button(view,'Approve issue'))
+    await within(view).findByText(/Issue approval saved/)
+    expect(posted[0].body.replies).toEqual([{kind:'comment',target:'A5',part:{output:'backlog',id:'PLT-01'},text:'Approved issue PLT-01.'}])
+    expect(button(view,'Approve A5')).toBeDefined()
+  })
+  test.each([['Remove issue','Remove PLT-01'],['Send issue back','Revise PLT-01'],['Remove backlog','Remove the entire backlog']])('BKL4 %s returns the draft for revision',async(action,reason)=>{
+    const {view,posted}=await openBacklog()
+    const select=await within(view).findByLabelText('Comment on')
+    if(action!=='Remove backlog') fireEvent.change(select,{target:{value:'PLT-01'}})
+    fireEvent.click(button(view,action))
+    fireEvent.click(button(view,'Send'))
+    fireEvent.click(button(dialog('Request changes to the backlog?'),'Send request'))
+    await within(view).findByText('You asked for changes')
+    expect(posted[0].body.replies[0].text).toContain(reason)
+    expect(posted[0].body.replies[0].kind).toBe('requestChanges')
+  })
+  test('BKL4 ask for a revised backlog',async()=>{
+    const {view,posted}=await openBacklog()
+    await within(view).findByText('Approve A5')
+    requestChanges(view,'Split the first issue')
+    fireEvent.click(button(view,'Send'))
+    fireEvent.click(button(dialog('Request changes to the backlog?'),'Send request'))
+    await within(view).findByText('You asked for changes')
+    expect(posted[0].body.replies).toEqual([{kind:'requestChanges',target:'A5',text:'Split the first issue'}])
+  })
+  test('BKL4 never offers A5 for a stack review',async()=>{
+    const plan=waiting()
+    plan.outputs![0].kind='stackReview'
+    serve(()=>[entry(plan)])
+    expect(within(await showList()).queryByText('Review A5')).toBeNull()
+  })
+  test('BKL4 rejects a different output kind',async()=>{
+    const {view}=await openBacklog('document')
+    await within(view).findByRole('alert')
+    expect(within(view).queryByText('Approve A5')).toBeNull()
+  })
+  test('BKL5 completion stops before publication',async()=>{
+    const plan=waiting()
+    plan.waitingFor=null
+    plan.steps[8].status='done'
+    serve(()=>[entry(plan)])
+    const list=await showList()
+    expect(list.textContent).toContain('Backlog approved')
+    expect(list.textContent).not.toMatch(/Open in Factory|Review A5/)
   })
 })
