@@ -78,9 +78,9 @@ public static partial class PlanReplyEndpoint
             }
 
             if (send.Replies.Any(reply => reply.Target == "A5")
+                && good.Plan.GetProperty("waitingFor").GetProperty("step").GetString() == "S9"
                 && (new PlanFolder(options.Value.StateDirectory).ReadOutput(id, "backlog") is not OutputRead.Good backlog
                     || backlog.Revision != good.Plan.GetProperty("revision").GetInt64()
-                    || good.Plan.GetProperty("waitingFor").GetProperty("step").GetString() != "S9"
                     || !good.Plan.GetProperty("waitingFor").GetProperty("outputs").EnumerateArray()
                         .Select(output => output.GetString()).SequenceEqual(["backlog"])))
             {

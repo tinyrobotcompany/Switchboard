@@ -492,7 +492,7 @@ describe('deciding (APU7–APU10)', () => {
     const plan = a1()
     const loose = plan as unknown as { outputs: { id: string; kind: string }[]; waitingFor: { approval: string; outputs: string[] } }
     loose.outputs[0] = { ...loose.outputs[0], id: 'tech-review' }
-    loose.waitingFor = { ...loose.waitingFor, approval: 'A8', outputs: ['tech-review'] }
+    loose.waitingFor = { ...loose.waitingFor, approval: 'A5', outputs: ['tech-review'] }
     const posted: { url: string; body: unknown }[] = []
     const reads: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -505,15 +505,17 @@ describe('deciding (APU7–APU10)', () => {
       return answer(201, { sent: 1, notice: 'sent' })
     }))
     const list = await showList()
-    fireEvent.click(within(list).getByRole('button', { name: 'Review A8' }))
-    const view = await screen.findByRole('region', { name: 'Stack review for A8' })
+    fireEvent.click(within(list).getByRole('button', { name: 'Review A5' }))
+    const view = await screen.findByRole('region', { name: 'Stack review for A5' })
     await within(view).findByRole('table', { name: 'Stack review' })
 
     expect(reads).toEqual(['/api/plans/plant-care/outputs/tech-review'])
-    fireEvent.click(button(view, 'Approve A8'))
+    fireEvent.click(button(view, 'Approve A5'))
     fireEvent.click(button(dialog('Approve the stack review?'), 'Approve'))
     await waitFor(() => expect(posted).toHaveLength(1))
-    expect(posted[0]).toEqual({ url: RepliesUrl, body: { revision: 31, replies: [{ kind: 'approve', target: 'A8', text: null }] } })
+    await within(view).findByText('You approved the tech stack')
+    expect(view.textContent).not.toMatch(/backlog/i)
+    expect(posted[0]).toEqual({ url: RepliesUrl, body: { revision: 31, replies: [{ kind: 'approve', target: 'A5', text: null }] } })
   })
 
   test('Request changes needs a comment of at most 4,000 characters, counted as the server counts them (APU8, APU14)', async () => {

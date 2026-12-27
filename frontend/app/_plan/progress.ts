@@ -139,7 +139,7 @@ function stateOf({ plan, workflow, sent }: PlanEntry, current: StepMark | null):
     const output = reviewOutputOf(plan)
     return output === null
       ? { kind: 'waiting', label: `Approval ${waiting.approval}`, detail: what && instruction(what), where: 'This approval cannot be given here yet.', here: false }
-      : { kind: 'waiting', label: `Approval ${waiting.approval}`, detail: null, where: waiting.approval === 'A5' ? 'Your turn: review the backlog' : waiting.approval === 'A3' ? 'Your turn: review the architecture decisions' : waiting.approval === 'A2' ? 'Your turn: review the PRD and approve it or ask for changes' : 'Your turn: review the tech stack and approve it or ask for changes', here: true, review: { approval: waiting.approval, output } }
+      : { kind: 'waiting', label: `Approval ${waiting.approval}`, detail: null, where: waiting.approval === 'A5' && waiting.step === 'S9' ? 'Your turn: review the backlog' : waiting.approval === 'A3' ? 'Your turn: review the architecture decisions' : waiting.approval === 'A2' ? 'Your turn: review the PRD and approve it or ask for changes' : 'Your turn: review the tech stack and approve it or ask for changes', here: true, review: { approval: waiting.approval, output } }
   }
   if (waiting?.kind === 'answers') {
     const open = questionsToAnswer(plan, sent).length
@@ -185,8 +185,8 @@ export function reviewOutputOf(plan: PlanEntry['plan']): string | null {
   if (waiting?.kind !== 'approval' || waiting.outputs.length !== 1) return null
   if (waiting.approval === 'A4') return null
   const [only] = waiting.outputs
-  if (waiting.approval === 'A5') {
-    return waiting.step === 'S9' && only === 'backlog' && plan.outputs?.some(o => o.id === only && o.step === 'S9' && o.kind === 'backlog') ? only : null
+  if (waiting.approval === 'A5' && waiting.step === 'S9') {
+    return only === 'backlog' && plan.outputs?.some(o => o.id === only && o.step === 'S9' && o.kind === 'backlog') ? only : null
   }
   if (waiting.approval === 'A3') {
     return waiting.step === 'S7' && only === 'adrs' && plan.outputs?.some(o => o.id === only && o.step === 'S7' && o.kind === 'files') ? only : null

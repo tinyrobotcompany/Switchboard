@@ -43,7 +43,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
   const { planId } = opened
   const prd = approval === 'A2'
   const adrs = approval === 'A3'
-  const backlog = approval === 'A5'
+  const backlog = approval === 'A5' && outputId === 'backlog'
   const documentReview = prd || adrs || backlog
   const existing = adrs ? opened.existing : undefined
   const subject = backlog ? 'backlog' : adrs ? 'architecture decisions' : prd ? 'PRD' : 'stack review'
@@ -164,7 +164,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
       setError(answer.error)
       return
     }
-    const receipt = { revision: loaded.revision, result: answer, kind: reply.kind, targets: [approval] }
+    const receipt = { revision: loaded.revision, result: answer, kind: reply.kind, targets: [approval], backlog }
     setResult(receipt)
     onSent(receipt)
   }
@@ -184,7 +184,7 @@ export function ApprovalReview({ entry, ended, approval, outputId, onClose, onSe
           <>
             <div ref={panel} tabIndex={-1} role="status" aria-label="Decision sent"
               className="flex flex-col items-start gap-3 rounded-xl border border-working/50 bg-working/5 p-5 focus-visible:outline-accent">
-              <h2 className="m-0 text-xl font-bold">{decisionTitle(result.kind, approval)}</h2>
+              <h2 className="m-0 text-xl font-bold">{decisionTitle(result.kind, approval, backlog)}</h2>
               {result.kind === 'requestChanges' && <blockquote className="m-0 max-w-full whitespace-pre-wrap break-words border-l-2 border-line pl-3">{comment}</blockquote>}
               {!entry ? <p>This plan is no longer there.</p> : entry.unreadable ? <p>This plan cannot be read right now.</p>
                 : pending(entry, result) && entry.plan.waitingFor?.approval === approval

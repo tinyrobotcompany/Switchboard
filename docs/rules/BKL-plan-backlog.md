@@ -18,7 +18,8 @@ BKL-08 and BRF-01 through BRF-05. The first checkpoint ends at A5.
   decisions and relevant files. Keep shared delivery rules in AGENTS.md.
 - BKL4 In the Plan tab, review the exact recorded draft at A5. Comment on
   the whole draft or a named item, request changes with a reason, or confirm
-  approval. Preserve unsent feedback and the reviewed draft on the receipt.
+  approval. A5 on a different step with a stack review keeps the generic
+  stack review flow and receipt. Preserve unsent feedback and the reviewed draft on the receipt.
   A comment leaves the decision open. Revisions require a new review.
   Approve a selected issue as dated feedback without closing A5. Removing
   or sending back an issue or the whole backlog is a confirmed change request.

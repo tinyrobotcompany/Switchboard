@@ -11,6 +11,7 @@ export type Receipt = {
   kind: PlanReplyItem['kind']
   targets: string[]
   batchSize?: number
+  backlog?: boolean
 }
 
 export function Activity({ label, startedAt }: { label: string; startedAt?: string }) {
@@ -33,8 +34,8 @@ function elapsed(at?: string) {
   return Number.isFinite(start) ? Math.max(0, Math.floor((Date.now() - start) / 1000)) : null
 }
 
-export function decisionTitle(kind: Receipt['kind'], approval: string) {
-  if (kind === 'approve' && approval === 'A5') return 'You approved the backlog'
+export function decisionTitle(kind: Receipt['kind'], approval: string, backlog = false) {
+  if (kind === 'approve' && backlog) return 'You approved the backlog'
   if (kind === 'approve' && approval === 'A3') return 'You approved the architecture decisions'
   if (kind === 'approve' && approval === 'A2') return 'You approved the PRD'
   return kind === 'approve' ? 'You approved the tech stack' : 'You asked for changes'
@@ -55,7 +56,7 @@ export function Delivery({ receipt, remaining = false, ended = false }: { receip
         : result.notice === 'waiting' ? <span>Saved. The planner is told once it finishes what it is doing.</span>
           : remaining ? null : <>
             <Activity label={decision ? 'Sent. The planner is reading your decision.' : 'Planner working'} />
-            {decision && <span>{targets[0] === 'A5' ? (kind === 'approve' ? 'Waiting for the planner to record backlog approval.' : 'The planner will revise the backlog.') : targets[0] === 'A3' ? (kind === 'approve' ? 'Waiting for the planner to record A3.' : 'The planner will revise the decisions.') : targets[0] === 'A2' ? (kind === 'approve' ? 'Waiting for the planner to record PRD approval.' : 'The planner revises the PRD for your next review.') : kind === 'approve' ? complete : 'Next: the planner revises the stack review. You will review it again.'}</span>}
+            {decision && <span>{receipt.backlog ? (kind === 'approve' ? 'Waiting for the planner to record backlog approval.' : 'The planner will revise the backlog.') : targets[0] === 'A3' ? (kind === 'approve' ? 'Waiting for the planner to record A3.' : 'The planner will revise the decisions.') : targets[0] === 'A2' ? (kind === 'approve' ? 'Waiting for the planner to record PRD approval.' : 'The planner revises the PRD for your next review.') : kind === 'approve' ? complete : 'Next: the planner revises the stack review. You will review it again.'}</span>}
             {!decision && <span>{kind === 'followUpsDone' ? 'The stack review comes next.'
               : kind === 'moreFollowUps' ? 'The next question will appear here.'
               : 'The card will change when there are follow-up questions or the next step starts.'} Nothing to do now.</span>}

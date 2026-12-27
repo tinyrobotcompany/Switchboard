@@ -418,7 +418,7 @@ function PlanCard({ plan, planner, receipt }: { plan: PlanSummary; planner: Plan
         <p className="m-0 mt-2 text-[13px] text-muted">{plan.current ? stepTitle(plan.current) : plan.state.kind === 'paused' ? (plan.state.backlogComplete ? 'S9 · Backlog' : plan.state.setupComplete ? 'S8 · Repository setup' : plan.state.approvedDecisions ? 'S7 · Decisions' : 'S6 · PRD') : 'All steps done'}</p>
         {plan.state.kind !== 'paused' && plan.nextApproval && <p className="m-0 mt-1 text-xs text-muted">Next approval {plan.nextApproval.id}: {plan.nextApproval.what}</p>}
         {receipt && <div className="mt-3">
-          {(receipt.kind === 'approve' || receipt.kind === 'requestChanges') && <strong>{decisionTitle(receipt.kind, receipt.targets[0])}</strong>}
+          {(receipt.kind === 'approve' || receipt.kind === 'requestChanges') && <strong>{decisionTitle(receipt.kind, receipt.targets[0], receipt.backlog)}</strong>}
           <Delivery receipt={receipt} remaining={plan.offered} ended={!!plan.planner && !recordedRuns} />
         </div>}
       </div>
@@ -494,7 +494,7 @@ function PlanBadge({ plan, planner, receipt }: { plan: PlanSummary; planner: Pla
         {plan.sent && !receipt && <span className="text-xs text-muted">{plan.sent.text}</span>}
         {state.detail && <span className="text-xs text-muted">{state.detail}</span>}
         <span role="status" className="text-sm font-semibold text-text">{state.where}</span>
-        {(state.review?.approval === 'A2' || state.review?.approval === 'A3' || state.review?.approval === 'A5') && plan.offered && <PlannerLink terminal={terminal} startedAt={plan.startedAt} planner={planner} />}
+        {(state.review?.approval === 'A2' || state.review?.approval === 'A3' || state.review?.output === 'backlog') && plan.offered && <PlannerLink terminal={terminal} startedAt={plan.startedAt} planner={planner} />}
         {state.setupPr && <a className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-bg"
           href={state.setupPr} target="_blank" rel="noopener noreferrer">Review setup PR on GitHub</a>}
         {state.here

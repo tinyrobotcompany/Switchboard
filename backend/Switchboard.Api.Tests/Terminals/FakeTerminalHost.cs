@@ -140,12 +140,20 @@ public sealed class FakeTerminalHost : ITerminalHost, ITerminalTyping
     /// <summary>When true, a listing answers with the terminals there when it was asked, as tmux does, even if held.</summary>
     public bool ListAsAsked { get; set; }
 
+    /// <summary>When set, asked before each listing; the exception it returns, if any, fails that one listing.</summary>
+    public Func<Exception?>? ListHook { get; set; }
+
     public async Task<IReadOnlyList<OwnedTerminal>> ListAsync(CancellationToken cancellationToken)
     {
         ListRequests++;
         if (ListFailure is not null)
         {
             throw ListFailure;
+        }
+
+        if (ListHook?.Invoke() is { } once)
+        {
+            throw once;
         }
 
         IReadOnlyList<OwnedTerminal>? asked = ListAsAsked ? [.. Listed] : null;

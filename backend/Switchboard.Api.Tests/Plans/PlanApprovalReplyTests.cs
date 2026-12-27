@@ -55,6 +55,31 @@ public sealed class PlanApprovalReplyTests : IDisposable
     }
 
     [Theory]
+    [InlineData("approve")]
+    [InlineData("requestChanges")]
+    [InlineData("comment")]
+    public async Task An_A5_stack_review_outside_S9_remains_approvable(string kind) // BKL4 APU1
+    {
+        var file = Path.Combine(state.Workflows, "standard-1.json");
+        var workflow = File.ReadAllText(file);
+        File.WriteAllText(file, workflow.Replace("\"A1\"", "\"swap\"", StringComparison.Ordinal)
+            .Replace("\"A5\"", "\"A1\"", StringComparison.Ordinal)
+            .Replace("\"swap\"", "\"A5\"", StringComparison.Ordinal));
+        var plan = state.ReadPlan(id);
+        plan["waitingFor"]!["approval"] = "A5";
+        state.WritePlan(id, plan);
+        using var response = await PostCurrentAsync(new JsonObject
+        {
+            ["revision"] = Revision,
+            ["replies"] = new JsonArray(Reply(kind, "A5", "Decision")),
+        }.ToJsonString());
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var saved = Assert.Single(Files);
+        if (kind == "comment") Assert.StartsWith("comment-", saved, StringComparison.Ordinal);
+        else Assert.Equal("A5-r31.json", saved);
+    }
+
+    [Theory]
     [InlineData("approve", true)]
     [InlineData("approve", false)]
     [InlineData("comment", true)]
