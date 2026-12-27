@@ -737,6 +737,37 @@ public sealed class BatchStarterTests : BatchStarterTestBase
 
     // ---- Boundaries -------------------------------------------------------------------------------------------------
 
+    [Theory]
+    [InlineData("empty")] // A behaviour check only: an empty record also fails to parse, so it passes without the guard.
+    [InlineData("a pipe")] // The regression test: without the guard, reading the pipe blocks the board.
+    public async Task A_run_record_of_no_size_never_blocks_a_board_read(string what) // FR9 (Codex review of #251)
+    {
+        KnownSwitchboard();
+        var terminal = Guid.NewGuid().ToString("D");
+        Directory.CreateDirectory(Runs);
+        var path = Path.Combine(Runs, terminal + ".json");
+        if (what == "empty")
+        {
+            File.WriteAllText(path, "");
+        }
+        else
+        {
+            using var mkfifo = System.Diagnostics.Process.Start("mkfifo", path);
+            await mkfifo.WaitForExitAsync();
+            Assert.Equal(0, mkfifo.ExitCode);
+        }
+
+        lock (terminals.Listed) terminals.Listed.Add(Terminal(terminal)); // Listed, so its record is read.
+        using var client = app.CreateLocalClient();
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/factory/board") { Content = new StringContent($$"""{"repo":"{{Repo}}"}""", Encoding.UTF8, "application/json") };
+        request.Headers.Add("Origin", SwitchboardFactory.LocalOrigin);
+        SwitchboardFactory.WithCookie(request, await app.SignInAsync(client));
+
+        using var response = await client.SendAsync(request).WaitAsync(TimeSpan.FromSeconds(20)); // It never blocks.
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     [Fact]
     public async Task Only_files_named_as_batch_records_are_read() // BS15
     {
