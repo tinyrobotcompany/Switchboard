@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Switchboard.Api.Security;
 using Switchboard.Application.Plans;
@@ -26,7 +27,11 @@ public static partial class FactoryEndpoints
             provider.GetRequiredService<IOptions<GhOptions>>().Value,
             provider.GetRequiredService<IOptions<LocalServerOptions>>().Value.StateDirectory));
         services.AddSingleton(new GitHubRepositoryOf(new GitLocator()));
-        services.AddSingleton<RunStartLock>(); // FR6, BS7: single starts and board reads share it, as batch starts will.
+        services.AddOptions<BatchStarterOptions>().BindConfiguration(BatchStarterOptions.Section);
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<RunStartLock>(); // FR6, BS7: single starts, board reads and batch starts share it.
+        services.AddSingleton<BatchStarter>();
+        services.AddHostedService<BatchStarterService>(); // BS6: approved batches go on after a restart.
     }
 
     public static void MapFactory(this WebApplication app)
