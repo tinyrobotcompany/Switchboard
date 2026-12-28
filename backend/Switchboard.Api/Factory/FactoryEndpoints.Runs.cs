@@ -305,6 +305,8 @@ public static partial class FactoryEndpoints
                 return going;
             }
 
+            var batchesRead = false;
+            IReadOnlySet<string>? starting = null; // BS10: null when a batch record cannot be read, so nothing is removed.
             // A snapshot first: removing entries while the folder is still being read could skip a going record.
             foreach (var file in Directory.GetFiles(folder, "*.json"))
             {
@@ -318,13 +320,24 @@ public static partial class FactoryEndpoints
                 {
                     going.Add(Read(file, terminal));
                 }
-                else if (removeEnded)
+                else if (removeEnded && Removable(terminal))
                 {
                     Remove(folder, terminal); // FR9: its terminal is gone, so the run has ended.
                 }
             }
 
             return going;
+
+            bool Removable(string terminal)
+            {
+                if (!batchesRead)
+                {
+                    starting = BatchStarter.StartingTerminals(Path.Combine(Path.GetDirectoryName(folder)!, "batches"));
+                    batchesRead = true;
+                }
+
+                return starting is not null && !starting.Contains(terminal);
+            }
         }
 
         private static Run Read(string file, string terminal)
