@@ -151,6 +151,12 @@ Switchboard never writes `plan.json`. Each reply from Simon is one new file in `
 | `approve` | the approval the plan waits for | an optional note | `null` |
 | `requestChanges` | the approval the plan waits for | the comment, required | `null` |
 | `comment` | the approval the plan waits for | the comment, required | `null` (the whole output) or `{ "output", "id" }` (one part of an output that approval is for) |
+| `approveBatch` | `A6`, at S11 under workflow `standard` 4 or later | `null` | `null` |
+
+`approveBatch` (BA15, #244) also carries `issues`: 1 to 20 distinct issue numbers, each a whole number from 1 to
+999999999, in the order Simon chose. Switchboard writes it only from `POST /api/plans/{id}/batch`, after it read the
+board again and saved the batch record (`docs/rules/BA-batch-approval.md`). Under such a workflow A6 is never given by
+`approve`, and `/replies` refuses `approveBatch`. Its file name is the decision's, `A6-r<opening revision>.json`.
 
 Each also carries `schemaVersion`, `planId`, `revision`, `at` and `source` (`tab`).
 

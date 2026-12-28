@@ -10,7 +10,8 @@
     { "$ref": "#/$defs/moreFollowUps" },
     { "$ref": "#/$defs/approve" },
     { "$ref": "#/$defs/requestChanges" },
-    { "$ref": "#/$defs/comment" }
+    { "$ref": "#/$defs/comment" },
+    { "$ref": "#/$defs/approveBatch" }
   ],
   "$defs": {
     "schemaVersion": { "const": 1 },
@@ -64,6 +65,13 @@
       "required": ["schemaVersion", "planId", "revision", "at", "source", "kind", "target", "text", "part"],
       "properties": { "schemaVersion": { "$ref": "#/$defs/schemaVersion" }, "planId": { "$ref": "#/$defs/planId" }, "revision": { "$ref": "#/$defs/revision" }, "at": { "$ref": "#/$defs/at" }, "source": { "$ref": "#/$defs/source" },
         "kind": { "const": "requestChanges" }, "target": { "$ref": "#/$defs/approval" }, "text": { "$ref": "#/$defs/text" }, "part": { "$ref": "#/$defs/noPart" } }
+    },
+    "approveBatch": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schemaVersion", "planId", "revision", "at", "source", "kind", "target", "text", "part", "issues"],
+      "properties": { "schemaVersion": { "$ref": "#/$defs/schemaVersion" }, "planId": { "$ref": "#/$defs/planId" }, "revision": { "$ref": "#/$defs/revision" }, "at": { "$ref": "#/$defs/at" }, "source": { "$ref": "#/$defs/source" },
+        "kind": { "const": "approveBatch" }, "target": { "const": "A6" }, "text": { "$ref": "#/$defs/noText" }, "part": { "$ref": "#/$defs/noPart" },
+        "issues": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "type": "integer", "minimum": 1, "maximum": 999999999 } } }
     },
     "comment": {
       "type": "object", "additionalProperties": false,
