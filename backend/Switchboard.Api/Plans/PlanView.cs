@@ -14,7 +14,8 @@ internal sealed record PlanView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Unreadable,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Sent = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? PlannerTerminal = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? StartedAt = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? StartedAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] object? Batch = null)
 {
     private static readonly System.Text.RegularExpressions.Regex ReplyFile = new(@"^(?<target>(?:Q|F)-[0-9]{2,3}|S[0-9]{1,2}|A[0-9]{1,2})-r(?<revision>[0-9]{1,19})\.json$"); // ASCII digits only (R15).
 
@@ -31,6 +32,7 @@ internal sealed record PlanView(
         {
             Sent = SentOf(entry.Plan, stateDirectory),
             PlannerTerminal = RecordedOf(entry.Id, stateDirectory),
+            Batch = PlanId.IsValid(entry.Id) ? Factory.BatchApprovalEndpoints.Summary(stateDirectory, entry.Id) : null, // BA21
             StartedAt = start <= DateTimeOffset.UtcNow ? start : null
         };
     }

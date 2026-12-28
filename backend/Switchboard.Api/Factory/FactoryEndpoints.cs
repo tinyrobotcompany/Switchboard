@@ -31,6 +31,7 @@ public static partial class FactoryEndpoints
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<RunStartLock>(); // FR6, BS7: single starts, board reads and batch starts share it.
         services.AddSingleton<BatchStarter>();
+        services.AddSingleton<BoardTitles>(); // BA20: the titles of the last board read of each repository.
         services.AddHostedService<BatchStarterService>(); // BS6: approved batches go on after a restart.
     }
 
@@ -39,6 +40,7 @@ public static partial class FactoryEndpoints
         app.MapGet("/api/factory/repositories", ListRepositories);
         app.MapPost("/api/factory/board", ReadBoardAsync);
         app.MapPost("/api/factory/runs", StartRunAsync);
+        app.MapBatchApproval(); // BA15, BA20: A6 in the Plan tab, factory code because it reads the board.
     }
 
     /// <summary>The folders Switchboard knows (FB2): each plan's folder, with its id, and each agent session's folder.</summary>
@@ -91,7 +93,7 @@ public static partial class FactoryEndpoints
 
     private static async Task<IResult> ReadBoardAsync(
         HttpRequest request, GhCli gh, IOptions<GhOptions> options, ITerminalHost terminals, PlanCatalog plans, SessionCatalog sessions,
-        GitHubRepositoryOf repositories, IOptions<LocalServerOptions> local, RunStartLock starting, CancellationToken cancellationToken)
+        GitHubRepositoryOf repositories, IOptions<LocalServerOptions> local, RunStartLock starting, BoardTitles titles, CancellationToken cancellationToken)
     {
         var repository = await RepositoryAsync(request, cancellationToken);
         if (!RepositoryName.IsValid(repository))
@@ -105,7 +107,14 @@ public static partial class FactoryEndpoints
             return refusal!;
         }
 
+        titles.Remember(board);
         var runs = await GoingRunsAsync(repository!, terminals, local.Value.StateDirectory, starting, cancellationToken); // FR11
+        // BA5: the issues an unfinished batch of this repository holds, so the A6 picker never offers them again.
+        var inBatch = BatchStarter.Records(local.Value.StateDirectory)
+            .Where(batch => batch.Record is not null && string.Equals((string)batch.Record["repository"]!, repository, StringComparison.OrdinalIgnoreCase))
+            .SelectMany(batch => BatchStarter.Held(batch.Record!))
+            .Distinct()
+            .Order();
         return Results.Json(new
         {
             repository = board.Repository,
@@ -113,6 +122,7 @@ public static partial class FactoryEndpoints
             truncated = board.Truncated,
             runs,
             canStart = RunFolder(repository!, plans, sessions, repositories) is not null,
+            inBatch,
             counts = new { ready = board.Counts.Ready, inProgress = board.Counts.InProgress, needsDecision = board.Counts.NeedsDecision, blocked = board.Counts.Blocked, notReady = board.Counts.NotReady },
             items = board.Items.Select(item => new
             {

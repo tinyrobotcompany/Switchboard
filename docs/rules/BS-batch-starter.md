@@ -3,9 +3,9 @@
 Simon approves a batch of ready issues at A6 in the Plan tab. Switchboard then starts each one in his order, as soon as
 fewer than 2 runs are going, with the same checks and the same Agent in Chief as a single start (FR). These rules cover
 the starter: the batch record, when and how it starts an issue, and what stops it. How Simon approves a batch, takes an
-issue out and resumes a paused batch in the Plan tab, and the A6 reply format, are the A6 picker's rules (slice 3b,
-after plan mode agrees the format on #244). Until then nothing creates a batch record, so this slice starts nothing in
-use.
+issue out and resumes a paused batch in the Plan tab, and the A6 reply format, are the A6 picker's rules
+(`BA-batch-approval.md` and `BM-batch-changes.md`, format agreed with plan mode on #244). Only the A6 approval
+(BA18) creates a batch record.
 
 Decided by Simon on 2026-12-26 (#244): an issue that is no longer ready is skipped and a fault pauses the batch; a batch
 survives a restart and resumes on its own; single and batch starts share the slots first come, first served. After three

@@ -70,7 +70,7 @@ public sealed partial class BatchStarter(
     private string RunsFolder => FactoryEndpoints.RunsFolder(StateDirectory);
 
     /// <summary>A record as read: its name and path, and its content, or null when it is refused (BS3).</summary>
-    private sealed record Batch(string Name, string Path, JsonObject? Record);
+    internal sealed record Batch(string Name, string Path, JsonObject? Record);
 
     private enum Outcome { Done, Full }
 
@@ -200,13 +200,32 @@ public sealed partial class BatchStarter(
     /// <summary>BS15: the plain files named as records; each read, or refused (BS3).</summary>
     private List<Batch> Scan()
     {
+        var found = Records(StateDirectory);
+        foreach (var batch in found.Where(batch => batch.Record is null))
+        {
+            if (reported.Add(batch.Name + ".json"))
+            {
+                logger.LogWarning("The batch record {File} is refused, so no batch starts anything until it is fixed.", batch.Name + ".json"); // BS3
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// BS15: every batch record of <paramref name="stateDirectory"/>, each read or refused (null, BS3). Shared with the
+    /// A6 approval (BA17) and the batch read (BA20), so all three read records the same way.
+    /// </summary>
+    internal static List<Batch> Records(string stateDirectory)
+    {
         var found = new List<Batch>();
-        if (!Directory.Exists(Folder))
+        var folder = System.IO.Path.Combine(stateDirectory, "factory", "batches");
+        if (!Directory.Exists(folder))
         {
             return found;
         }
 
-        foreach (var path in Directory.GetFileSystemEntries(Folder))
+        foreach (var path in Directory.GetFileSystemEntries(folder))
         {
             var file = System.IO.Path.GetFileName(path);
             if (!file.EndsWith(".json", StringComparison.Ordinal) || !RecordName().IsMatch(file[..^5]))
@@ -221,16 +240,74 @@ public sealed partial class BatchStarter(
             }
 
             var name = file[..^5];
-            var record = Read(path, name);
-            if (record is null && reported.Add(file))
-            {
-                logger.LogWarning("The batch record {File} is refused, so no batch starts anything until it is fixed.", file); // BS3
-            }
-
-            found.Add(new Batch(name, path, record));
+            found.Add(new Batch(name, path, Read(path, name)));
         }
 
         return found;
+    }
+
+    /// <summary>The issues of <paramref name="record"/> that are waiting or starting: what an unfinished batch holds (BA5, BA17).</summary>
+    internal static IEnumerable<int> Held(JsonObject record) =>
+        Entries(record).Where(entry => Text(entry["state"]) is "waiting" or "starting").Select(entry => Int(entry["issue"])!.Value);
+
+    internal enum Created { Yes, Taken, Failed }
+
+    /// <summary>
+    /// BA18, BS1: creates a new record, never over an existing file, private to Simon (folder 0700, file 0600), whole or
+    /// not at all, and never over 64 KiB (BS4).
+    /// </summary>
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    internal static Created Create(string stateDirectory, JsonObject record)
+    {
+        var folder = System.IO.Path.Combine(stateDirectory, "factory", "batches");
+        var name = (string)record["name"]!;
+        var path = System.IO.Path.Combine(folder, name + ".json");
+        var bytes = Encoding.UTF8.GetBytes(record.ToJsonString());
+        if (bytes.Length > MaxRecordBytes || !Valid(record, name))
+        {
+            return Created.Failed;
+        }
+
+        var temporary = System.IO.Path.Combine(folder, $".{name}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            Directory.CreateDirectory(folder, OwnerOnlyFolder);
+            File.SetUnixFileMode(folder, File.GetUnixFileMode(folder) & OwnerOnlyFolder);
+            using (var stream = new FileStream(temporary, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = OwnerOnlyFile }))
+            {
+                stream.Write(bytes);
+                stream.Flush(flushToDisk: true);
+            }
+
+            File.Move(temporary, path, overwrite: false); // Never over an existing record (BS1).
+            return Created.Yes;
+        }
+        catch (IOException) when (File.Exists(path))
+        {
+            Delete(temporary);
+            return Created.Taken;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Delete(temporary);
+            return Created.Failed;
+        }
+    }
+
+    /// <summary>BA18: takes away a record this approval created, when its reply could not be written.</summary>
+    internal static void Remove(string stateDirectory, string name) =>
+        Delete(System.IO.Path.Combine(stateDirectory, "factory", "batches", name + ".json"));
+
+    private static void Delete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Best effort: a temporary name is never read as a record (BS15).
+        }
     }
 
     /// <summary>BS2, BS3: the record, or null when it is refused.</summary>
