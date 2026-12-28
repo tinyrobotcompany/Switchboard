@@ -36,7 +36,11 @@ public sealed class PlanStateFolder : IDisposable
     public void AddWorkflow()
     {
         Directory.CreateDirectory(Workflows);
-        File.Copy(Fixture("workflows/standard-1.json"), Path.Combine(Workflows, "standard-1.json"), overwrite: true);
+        var workflow = Path.Combine(Workflows, "standard-1.json");
+        if (!File.Exists(workflow))
+        {
+            File.Copy(Fixture("workflows/standard-1.json"), workflow);
+        }
     }
 
     public JsonObject ReadPlan(string id) => JsonNode.Parse(File.ReadAllText(PlanFile(id)))!.AsObject();
