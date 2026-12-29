@@ -79,6 +79,7 @@ public static partial class PlanEndpoints
                 return Error(StatusCodes.Status409Conflict, output switch
                 {
                     "adrs" => "These architecture decisions could not be read.",
+                    "backlog" => "This backlog could not be read.",
                     "prd" => "This PRD could not be read.",
                     _ => "This stack review could not be read.",
                 });

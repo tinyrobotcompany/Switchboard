@@ -231,10 +231,13 @@ public sealed class PlanFolder(string stateDirectory)
         var prd = outputId == "prd" && output.GetProperty("step").GetString() == "S6"
             && output.GetProperty("kind").GetString() == "document"
             && output.GetProperty("file").GetString()!.EndsWith(".md", StringComparison.Ordinal);
+        var backlog = outputId == "backlog" && output.GetProperty("step").GetString() == "S9"
+            && output.GetProperty("kind").GetString() == "backlog"
+            && output.GetProperty("file").GetString()!.EndsWith(".md", StringComparison.Ordinal);
         var adrs = outputId == "adrs" && output.GetProperty("step").GetString() == "S7"
             && output.GetProperty("kind").GetString() == "files"
             && output.GetProperty("file").GetString()!.EndsWith(".json", StringComparison.Ordinal);
-        if (!prd && !adrs && output.GetProperty("kind").GetString() != "stackReview")
+        if (!prd && !adrs && !backlog && (outputId == "backlog" || output.GetProperty("kind").GetString() != "stackReview"))
         {
             return new OutputRead.OtherKind();
         }
@@ -271,9 +274,9 @@ public sealed class PlanFolder(string stateDirectory)
         var bytes = opened.Bytes!;
         try
         {
-            if (prd)
+            if (prd || backlog)
             {
-                return ReadPrd(good.Plan, output, bytes, revision);
+                return ReadDocument(good.Plan, output, bytes, revision);
             }
 
             using var document = JsonDocument.Parse(bytes, Strict);
@@ -355,21 +358,24 @@ public sealed class PlanFolder(string stateDirectory)
     }
 
     // PRD2. Compare the original bytes with the latest recording before decoding and masking.
-    private static OutputRead ReadPrd(JsonElement plan, JsonElement output, byte[] bytes, long revision)
+    private static OutputRead ReadDocument(JsonElement plan, JsonElement output, byte[] bytes, long revision)
     {
+        var step = output.GetProperty("step").GetString();
+        var prefix = output.GetProperty("id").GetString() + " sha256 ";
+        var subject = step == "S9" ? "backlog" : "PRD";
         var recorded = plan.GetProperty("history").EnumerateArray()
-            .Where(item => item.GetProperty("kind").GetString() == "outputRecorded" && item.GetProperty("target").GetString() == "S6")
+            .Where(item => item.GetProperty("kind").GetString() == "outputRecorded" && item.GetProperty("target").GetString() == step)
             .Select(item => item.GetProperty("text").GetString())
-            .LastOrDefault(text => text?.StartsWith("prd sha256 ", StringComparison.Ordinal) == true);
-        if (recorded != "prd sha256 " + Convert.ToHexStringLower(SHA256.HashData(bytes)))
+            .LastOrDefault(text => text?.StartsWith(prefix, StringComparison.Ordinal) == true);
+        if (recorded != prefix + Convert.ToHexStringLower(SHA256.HashData(bytes)))
         {
-            return new OutputRead.Refused("The PRD does not match the recorded draft. Ask the planner to restore it.");
+            return new OutputRead.Refused($"The {subject} does not match the recorded draft. Ask the planner to restore it.");
         }
 
         var markdown = new UTF8Encoding(false, true).GetString(bytes);
         if (string.IsNullOrWhiteSpace(markdown) || markdown.Contains('\0'))
         {
-            return new OutputRead.Refused("The PRD must be a readable Markdown document.");
+            return new OutputRead.Refused($"The {subject} must be a readable Markdown document.");
         }
 
         return new OutputRead.Good(output.Clone(), JsonSerializer.SerializeToElement(SecretMask.Hide(markdown)), revision);

@@ -308,9 +308,10 @@ export type ReviewRead = { output: { id: string; title: string }; revision: numb
 
 /** GET /api/plans/{id}/outputs/{output} (APB1, APU2): the review, or the server's sentence as it is. */
 export async function readStackReview(planId: string, outputId: string, prd = false, existing?: boolean): Promise<ReviewRead> {
+  const backlog = outputId === 'backlog'
   try {
     const response = await fetch(`/api/plans/${encodeURIComponent(planId)}/outputs/${encodeURIComponent(outputId)}`, { credentials: 'same-origin' })
-    if (!response.ok) return { error: await reasonFor(response, existing !== undefined ? 'read the decisions' : prd ? 'read the PRD' : 'read the stack review') }
+    if (!response.ok) return { error: await reasonFor(response, existing !== undefined ? 'read the decisions' : backlog ? 'read the backlog' : prd ? 'read the PRD' : 'read the stack review') }
     const body = (await response.json().catch(() => null)) as unknown
     if (existing !== undefined) {
       const bad = { error: 'These architecture decisions could not be read.' }
@@ -327,11 +328,11 @@ export async function readStackReview(planId: string, outputId: string, prd = fa
       return { output: { id: outputId, title: body.output.title }, revision: body.revision,
         review: { markdown: body.review.index, decisions, parts, pullRequest: pullRequest as string | null } }
     }
-    if (prd) {
-      if (!isObject(body) || !isObject(body.output) || body.output.id !== outputId || body.output.kind !== 'document'
+    if (prd || backlog) {
+      if (!isObject(body) || !isObject(body.output) || body.output.id !== outputId || body.output.kind !== (backlog ? 'backlog' : 'document')
         || !isString(body.output.title) || !listOf(body.output.parts, ['id', 'label'])
         || typeof body.revision !== 'number' || !Number.isSafeInteger(body.revision) || !isString(body.review) || !body.review.trim()) {
-        return { error: 'This PRD could not be read.' }
+        return { error: backlog ? 'This backlog could not be read.' : 'This PRD could not be read.' }
       }
       return { output: { id: outputId, title: body.output.title }, revision: body.revision,
         review: { markdown: body.review, parts: body.output.parts as Prd['parts'] } }
