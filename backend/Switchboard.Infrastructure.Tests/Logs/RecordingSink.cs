@@ -7,6 +7,9 @@ namespace Switchboard.Infrastructure.Tests.Logs;
 /// <summary>Records what a follower delivers, with the time each event arrived.</summary>
 internal sealed class RecordingSink : ISessionEventSink
 {
+    /// <summary>TT5: how long a wait for an event that does arrive may take; a slow machine only makes it slower.</summary>
+    internal static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
+
     private readonly Lock gate = new();
     private readonly List<string> log = [];
     private readonly List<(SessionEvent Event, long ArrivedAt)> events = [];
@@ -82,7 +85,7 @@ internal sealed class RecordingSink : ISessionEventSink
     public async Task WaitForRawAsync(string raw, TimeSpan? timeout = null)
     {
         var deadline = Stopwatch.StartNew();
-        var limit = timeout ?? TimeSpan.FromSeconds(5);
+        var limit = timeout ?? Patience;
         while (!Raws.Contains(raw))
         {
             if (deadline.Elapsed > limit)
@@ -97,7 +100,7 @@ internal sealed class RecordingSink : ISessionEventSink
     public async Task WaitForAsync(Func<IReadOnlyList<string>, bool> condition, TimeSpan? timeout = null)
     {
         var deadline = Stopwatch.StartNew();
-        var limit = timeout ?? TimeSpan.FromSeconds(5);
+        var limit = timeout ?? Patience;
         while (!condition(Log))
         {
             if (deadline.Elapsed > limit)

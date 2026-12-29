@@ -46,6 +46,10 @@ Codex sessions, and the points where they wait for you. It runs on your own Mac 
   engineering controls go directly to a new repository. Use **Review setup PR on GitHub**
   to inspect the approved documents and project instructions. Request revisions on GitHub.
   After merging, ask the planner to verify the merge. A4 completes S8 and stops before S9.
+- **Review a backlog** after verified setup. Update the skills to include `plan-backlog` and ask
+  the planner to continue S9. Open **Review A5**. Select a single issue to approve it as
+  feedback, remove it or send it back. Check the change request and send it for a fresh draft.
+  Only **Approve A5** approves the whole backlog. S9 stops before publishing issues.
 - **Connect a plan to its planner:** on the Plan tab, choose "Connect its planner", select the running Claude Code
   or Codex terminal, then confirm. Saved answers are announced to that terminal; Archive and Delete use the same
   selection. Plans created before private planner records were introduced need connecting once. When no planner is
@@ -223,6 +227,12 @@ First of all, it checks that every rule in `docs/rules/` has a test that names i
 unstaged fix cannot hide a broken staged file. It runs on every commit, including docs-only commits.
 If it fails, fix the cause. Never use `--no-verify`. `.github/scripts/git-hook.test.sh` proves this
 behaviour in a fixture repository and a linked worktree.
+
+Tests that check a wall-clock limit (a start-up time, a freshness or keystroke percentile) carry
+`[Trait("Category", "Performance")]`. They fail on a busy machine whatever the code does, so the hook
+skips them and says so; CI (`CI=true`) runs them on every pull request. In the tests the hook runs, a wait for something that does happen allows at least 30 seconds, so a busy
+machine only makes a test slower. `timing-tests.test.mjs` fails when a timing test lacks the trait or a
+wait is shorter (rules TT1 to TT6, `docs/rules/TT-timing-tests.md`).
 
 ## Checks on a pull request
 

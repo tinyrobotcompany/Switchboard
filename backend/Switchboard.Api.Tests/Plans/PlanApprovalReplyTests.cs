@@ -55,6 +55,83 @@ public sealed class PlanApprovalReplyTests : IDisposable
     }
 
     [Theory]
+    [InlineData("approve")]
+    [InlineData("requestChanges")]
+    [InlineData("comment")]
+    public async Task An_A5_stack_review_outside_S9_remains_approvable(string kind) // BKL4 APU1
+    {
+        var file = Path.Combine(state.Workflows, "standard-1.json");
+        var workflow = File.ReadAllText(file);
+        File.WriteAllText(file, workflow.Replace("\"A1\"", "\"swap\"", StringComparison.Ordinal)
+            .Replace("\"A5\"", "\"A1\"", StringComparison.Ordinal)
+            .Replace("\"swap\"", "\"A5\"", StringComparison.Ordinal));
+        var plan = state.ReadPlan(id);
+        plan["waitingFor"]!["approval"] = "A5";
+        state.WritePlan(id, plan);
+        using var response = await PostCurrentAsync(new JsonObject
+        {
+            ["revision"] = Revision,
+            ["replies"] = new JsonArray(Reply(kind, "A5", "Decision")),
+        }.ToJsonString());
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var saved = Assert.Single(Files);
+        if (kind == "comment") Assert.StartsWith("comment-", saved, StringComparison.Ordinal);
+        else Assert.Equal("A5-r31.json", saved);
+    }
+
+    [Theory]
+    [InlineData("approve", true)]
+    [InlineData("approve", false)]
+    [InlineData("comment", true)]
+    [InlineData("comment", false)]
+    [InlineData("requestChanges", true)]
+    [InlineData("requestChanges", false)]
+    public async Task Only_recorded_backlogs_receive_A5_replies(string kind, bool changed) // BKL4 BKL5
+    {
+        var plan = state.ReadPlan(id);
+        for (var index = 4; index < 8; index++)
+        {
+            plan["steps"]![index]!["status"] = "done";
+        }
+
+        plan["steps"]![8]!["status"] = "waitingForSimon";
+        plan["waitingFor"] = JsonNode.Parse("""{"kind":"approval","step":"S9","approval":"A5","outputs":["backlog"]}""");
+        plan["outputs"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"backlog","kind":"backlog","title":"Backlog","file":"backlog.md","step":"S9","pullRequest":null,"parts":[]}
+            """));
+        var file = Path.Combine(state.Plans, id, "backlog.md");
+        File.WriteAllText(file, "## PLT-001 Plant");
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)));
+        plan["history"]!.AsArray().Add(new JsonObject
+        {
+            ["kind"] = "outputRecorded", ["target"] = "S9", ["text"] = $"backlog sha256 {hash}",
+            ["by"] = "planner", ["source"] = "planner", ["at"] = plan["updatedAt"]!.DeepClone(),
+        });
+        plan["waitingFor"]!["approvalRevision"] = Revision;
+        state.WritePlan(id, plan);
+        using var stale = await PostCurrentAsync(new JsonObject
+        {
+            ["revision"] = Revision - 1,
+            ["replies"] = new JsonArray(Reply(kind, "A5", "Old decision")),
+        }.ToJsonString());
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Empty(Files);
+
+        if (changed)
+        {
+            File.AppendAllText(file, "revised");
+        }
+        state.WritePlan(id, plan);
+        using var response = await PostCurrentAsync(new JsonObject
+        {
+            ["revision"] = Revision,
+            ["replies"] = new JsonArray(Reply(kind, "A5", "Decision")),
+        }.ToJsonString());
+        Assert.Equal(changed ? HttpStatusCode.Conflict : HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(changed, !Files.Any());
+    }
+
+    [Theory]
     [InlineData("approve", 29)]
     [InlineData("approve", 31)]
     [InlineData("requestChanges", 29)]

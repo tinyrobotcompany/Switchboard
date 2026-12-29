@@ -101,8 +101,15 @@ if [ -d backend ]; then
       exit 1
     fi
     dotnet build Switchboard.sln --no-restore -c Release
+    # TT2 (docs/rules/TT-timing-tests.md): wall-clock tests fail on a loaded machine whatever the code does, so
+    # only CI (GitHub Actions sets CI=true) runs them; anywhere else they are skipped, and that is said.
+    set --
+    if [ "${CI:-}" != true ]; then
+      echo "Backend: the timing tests (Category=Performance) are skipped here; CI runs them."
+      set -- --filter "Category!=Performance"
+    fi
     # "|| status=$?" keeps set -e from ending the group before the status is written.
-    { status=0; dotnet test Switchboard.sln --no-build -c Release /p:CollectCoverage=true \
+    { status=0; dotnet test Switchboard.sln --no-build -c Release "$@" /p:CollectCoverage=true \
         /p:Threshold="$COVERAGE_MIN" /p:ThresholdType=line 2>&1 || status=$?; echo "$status" > "$log.status"; } | tee "$log"
   )
   [ "$(cat "$log.status")" -eq 0 ] || { echo "Backend tests or the coverage gate failed." >&2; exit 1; }

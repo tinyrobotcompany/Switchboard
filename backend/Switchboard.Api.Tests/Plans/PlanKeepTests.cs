@@ -447,7 +447,7 @@ public sealed class PlanKeepTests : IDisposable
         terminals.StopEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         terminals.StopHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var archive = SendAsync(HttpMethod.Post, $"/api/plans/{id}/archive");
-        await terminals.StopEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await terminals.StopEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.True(File.Exists(Record()));
         var delete = SendAsync(HttpMethod.Delete, $"/api/plans/{id}");
         terminals.StopHold.SetResult();
