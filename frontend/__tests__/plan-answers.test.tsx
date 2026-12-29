@@ -47,6 +47,17 @@ function send(form: HTMLElement, name: string) {
 }
 
 describe('answering the planner in the Plan tab, one question at a time (#173, #171)', () => {
+  test('RSU6 sends repository confirmation to the S8 question', async () => {
+    const p = plan()
+    p.waitingFor = { kind: 'answers', step: 'S8', approval: null, outputs: [] }
+    p.questions = [{ id: 'F-02', step: 'S8', text: 'Confirm visibility', options: ['Public org/plant'], status: 'open' }]
+    const sent = serve(() => ({ plans: [entry(p)], starting: [] }))
+    const form = await openForm()
+    fireEvent.click(within(form).getByRole('button', { name: 'Public org/plant' }), { detail: 1 })
+    send(form, 'Send 1 answer to the planner')
+    await waitFor(() => expect(sent[0]?.body).toMatchObject({ replies: [{ kind: 'answer', target: 'F-02', text: 'Public org/plant' }] }))
+  })
+
   beforeEach(() => localStorage.clear())
   afterEach(() => {
     cleanup()
