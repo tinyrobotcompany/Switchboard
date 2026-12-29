@@ -7,6 +7,8 @@ import { readTerminals, type OwnedTerminal } from '../_overview/terminals'
 import { changePlan, connectPlanner, type ArchivedPlan, type PlanEntry, type ReadFailure, type StartingPlan } from './api'
 import { withReceipts, pending, Activity, Delivery, complete, prdComplete, backlogComplete, decisionsComplete, decisionTitle, type Receipt } from './Activity'
 import { AnswerForm } from './AnswerForm'
+import { BatchPicker } from './BatchPicker'
+import { BatchView, batchLine } from './BatchView'
 import { ApprovalReview } from './ApprovalReview'
 import { clearDraft } from './answers'
 import { describeStep, stepTitle, summarise, type PlanSummary, type StepMark } from './progress'
@@ -108,13 +110,18 @@ export function PlanList({ plans, folderExample, receiptState, starting: startin
   // plan changes or leaves the list, so he sees what happened and keeps a comment he typed (APU12).
   const [reviewing, setReviewing] = useState<{ planId: string; approval: string; output: string } | null>(null)
   const reviewingEntry = reviewing === null ? null : (plans ?? []).find((entry) => entry.plan?.id === reviewing.planId) ?? null
+  // BA4: the plan whose A6 picker is open, and BA21: the plan whose batches are shown, each in place of the list.
+  const [picking, setPicking] = useState<string | null>(null)
+  const pickingEntry = picking === null ? null : (plans ?? []).find((entry) => entry.plan?.id === picking) ?? null
+  const [showingBatches, setShowingBatches] = useState<string | null>(null)
+  const elsewhere = reviewing !== null || picking !== null || showingBatches !== null
   // Its plan left the list (archived, deleted): the form closes, and never reopens on its own (R18).
   if (answering !== null && plans !== null && answeringEntry === null) setAnswering(null)
   // A plan whose state has been read is shown from it, never twice.
   const listedIds = new Set((plans ?? []).map((entry) => entry.plan?.id))
   const fresh = startingPlans.filter((plan) => !listedIds.has(plan.id))
   const any = (plans !== null && plans.length > 0) || fresh.length > 0
-  const planner: PlannerLinks = { live: liveTerminals, readAt: liveReadAt, ended: endedPlanners, note: plannerNote, open: onOpenPlanner, answer: setAnswering, review: setReviewing, changed: onChanged, connected, setConnected, factory: { open: onOpenFactory, busy: factoryBusy } }
+  const planner: PlannerLinks = { live: liveTerminals, readAt: liveReadAt, ended: endedPlanners, note: plannerNote, open: onOpenPlanner, answer: setAnswering, review: setReviewing, pick: setPicking, batches: setShowingBatches, changed: onChanged, connected, setConnected, factory: { open: onOpenFactory, busy: factoryBusy } }
   // Folders of the plans already listed, so the start form can offer them. Read outside the cards' boundary, so read
   // with care: nothing here may stop New plan or the form from showing.
   const folders = [...new Set([...(plans ?? []).flatMap((entry) => (entry.plan?.repository?.path ? [entry.plan.repository.path] : [])), ...recentProjects])]
@@ -148,7 +155,7 @@ export function PlanList({ plans, folderExample, receiptState, starting: startin
 
       {plans === null && !failure && <p className="m-0 text-muted">Loading plans…</p>}
 
-      {plans !== null && !any && !starting && reviewing === null && (
+      {plans !== null && !any && !starting && !elsewhere && (
         <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed border-line px-6 py-8">
           <p className="m-0 text-lg font-semibold">No plans yet</p>
           <p className="m-0 text-muted">
@@ -177,13 +184,26 @@ export function PlanList({ plans, folderExample, receiptState, starting: startin
         </PlanBoundary>
       )}
 
-      {plans !== null && any && answeringPlan === null && reviewing === null && (
+      {picking !== null && (
+        // Inside the boundary too: a board of unexpected shape breaks only the picker, never the tab (R11).
+        <PlanBoundary resetKey={picking} onBack={() => setPicking(null)}>
+          <BatchPicker entry={pickingEntry} planId={picking} onClose={() => { focusId.current = picking; setPicking(null) }} />
+        </PlanBoundary>
+      )}
+
+      {showingBatches !== null && (
+        <PlanBoundary resetKey={showingBatches} onBack={() => setShowingBatches(null)}>
+          <BatchView planId={showingBatches} onClose={() => { focusId.current = showingBatches; setShowingBatches(null) }} />
+        </PlanBoundary>
+      )}
+
+      {plans !== null && any && answeringPlan === null && !elsewhere && (
         <PlanBoundary resetKey={plans}>
           <PlanCards dates={currentDates} receipts={receipts} plans={visible} starting={fresh} planner={planner} />
         </PlanBoundary>
       )}
 
-      {archived.length > 0 && answeringPlan === null && reviewing === null && <Archived plans={archived} onChanged={onChanged} />}
+      {archived.length > 0 && answeringPlan === null && !elsewhere && <Archived plans={archived} onChanged={onChanged} />}
     </main>
   )
 }
@@ -199,6 +219,10 @@ interface PlannerLinks {
   answer: (planId: string) => void
   /** Opens the stack review of the approval a plan waits for (APU1). */
   review: (opened: { planId: string; approval: string; output: string }) => void
+  /** BA1: opens the A6 picker of a plan. */
+  pick: (planId: string) => void
+  /** BA21: shows the batches of a plan. */
+  batches: (planId: string) => void
   /** Reads the plans again after a change. */
   changed: () => void
   /** The plan whose planner was just connected, to which terminal, and how to set or clear it (CP15). */
@@ -412,6 +436,7 @@ function PlanCard({ plan, planner, receipt }: { plan: PlanSummary; planner: Plan
           {plan.repository.path && <span className="truncate">{plan.repository.path}</span>}
         </p>
         {plan.unreadable && <p className="m-0 mt-1 text-[13px] text-attn">This plan&apos;s file could not be read</p>}
+        {plan.batch !== null && <p className="m-0 mt-1 text-[13px]">{batchLine(plan.batch)}</p>}
       </div>
       <div className="min-w-0">
         <StepBar steps={plan.steps} waiting={waiting} />
@@ -424,6 +449,8 @@ function PlanCard({ plan, planner, receipt }: { plan: PlanSummary; planner: Plan
       </div>
       <PlanBadge receipt={receipt} plan={plan} planner={planner} />
       {offerConnect && <ConnectPlanner plan={plan} planner={planner} />}
+      {plan.batch !== null && <button type="button" onClick={() => planner.batches(plan.id)}
+        className="justify-self-start rounded-lg border border-line px-3 py-1.5 text-[13px] text-text">Show batches</button>}
       {plan.inFactory && plan.repository.name !== null && <OpenInFactory repository={plan.repository.name} factory={planner.factory} />}
       <KeepActions planId={plan.id} archived={false} onChanged={planner.changed} plannerKnown={plan.planner !== null} />
     </article>
@@ -500,8 +527,8 @@ function PlanBadge({ plan, planner, receipt }: { plan: PlanSummary; planner: Pla
         {state.here
           ? plan.offered ? (
             <button type="button" data-main-action className="whitespace-nowrap rounded-lg bg-accent px-3 py-1.5 text-[13px] font-semibold text-bg"
-              onClick={() => (state.review ? planner.review({ planId: plan.id, ...state.review }) : planner.answer(plan.id))}>
-              {state.review ? `Review ${state.review.approval}` : state.label === 'Answer questions' ? 'Answer questions' : 'Say if they are done'}
+              onClick={() => (state.review ? planner.review({ planId: plan.id, ...state.review }) : state.batch ? planner.pick(plan.id) : planner.answer(plan.id))}>
+              {state.review ? `Review ${state.review.approval}` : state.batch ? 'Choose issues for A6' : state.label === 'Answer questions' ? 'Answer questions' : 'Say if they are done'}
             </button>
           ) : <PlannerLink terminal={terminal} startedAt={plan.startedAt} planner={planner} primary /> /* Everything sent: still leads to its planner (R16). */
           : <PlannerLink terminal={terminal} startedAt={plan.startedAt} planner={planner} primary />}
