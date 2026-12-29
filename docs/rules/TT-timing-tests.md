@@ -20,6 +20,12 @@ whatever the code does, and blocked four commits on 2026-12-29. Its target stays
   holds the first page until the test releases it, and checks that the second page was cancelled before it releases
   the first, so the second page is always cancelled while it waits, however slowly the machine runs either step. Its
   only time limits are one-minute guards that end a broken test instead of hanging the suite; reaching one fails it.
-- TT5 A wait in the session log follower tests for an event that does arrive (`RecordingSink.WaitForRawAsync`,
-  `WaitForAsync`) gives up after 30 seconds by default, not 5, so a slow machine only makes the test slower. A test
-  that checks that something does not arrive keeps its own short wait.
+- TT5 In a backend test the hook runs, every wait for something that does happen allows at least 30 seconds, so a
+  slow machine only makes the test slower: a task's `WaitAsync`, an event's `Wait`, a `CancellationTokenSource` that
+  limits a wait, `NextAsync`, `WaitForRawAsync`, `WaitForAsync`, a `Patience` and a default (`?? TimeSpan...`). A
+  wait that checks that nothing happens (`StaysQuietAsync`) keeps its short time, and so does a product setting under
+  test (an `Options` timeout). One table-driven check runs over every C# file under `backend/*.Tests/` (repository
+  script tests) and names each shorter wait.
+- TT6 The TT1 and TT5 checks read a whole statement, however it is split over lines, and give each test only its own
+  lines (a helper method after it is not part of it). A wall-clock assertion is any `Assert.True`, `Assert.False` or
+  `Assert.InRange` about a measured time (`Elapsed`, `ElapsedMilliseconds`, `elapsed`, a `p95`), in either direction.

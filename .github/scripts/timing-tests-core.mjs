@@ -1,17 +1,46 @@
-// TT1 (docs/rules/TT-timing-tests.md): a backend test that asserts a wall-clock limit carries the Performance trait,
-// so the hook skips it and CI runs it; no other test carries that trait.
+// docs/rules/TT-timing-tests.md. TT1: a backend test that asserts a wall-clock limit carries the Performance trait, so
+// the hook skips it and CI runs it, and no other test carries it. TT5: a wait in a test the hook runs, for something
+// that does happen, allows at least 30 seconds. TT6: both read whole statements, member by member.
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 export const PERFORMANCE_TRAIT = '[Trait("Category", "Performance")]';
+export const PATIENCE_SECONDS = 30;
 
-const METHOD = /^\s*public\s+(?:async\s+)?(?:Task|void)\s+(\w+)\s*\(/;
-const CLASS = /^\s*public\s+(?:sealed\s+)?(?:partial\s+)?class\s+\w+/;
+// Any member declaration with a modifier: a test, a helper, a property. Each one ends the member before it (TT6).
+const MEMBER = /^\s*(?:\[[^\]]*\]\s*)*(?:(?:public|private|internal|protected|static|async|override|sealed|readonly)\s+)+[\w<>[\],.?() ]+?\s+(\w+)\s*(?:\(|=|\{|$)/;
+const CLASS = /^\s*(?:(?:public|private|internal|protected|static|sealed|partial|abstract)\s+)*(?:class|record|struct)\s+\w+/;
 const TEST_ATTRIBUTE = /^\s*\[(?:Fact|Theory)\b/;
 
-/** True when a line asserts that a measured time is under a limit. */
-export function assertsWallClock(line) {
-  return /\bAssert\.True\s*\(/.test(line) && /(\bElapsed\b|\bp95\b)[^,]*</.test(line);
+/** True when a statement asserts something about a measured time (TT1, TT6). */
+export function assertsWallClock(statement) {
+  return /\bAssert\.(?:True|False|InRange)\s*\(/.test(statement) && /elapsed\w*|\bp\d\d\b/i.test(statement);
+}
+
+function seconds(unit, value) {
+  const n = Number(value);
+  return unit === 'Milliseconds' ? n / 1000 : unit === 'Minutes' ? n * 60 : n;
+}
+
+// The waits for something that does happen (TT5); each pattern captures the time it allows.
+const WAITS = [
+  ['WaitAsync', /\.WaitAsync\(\s*TimeSpan\.From(Seconds|Milliseconds|Minutes)\(\s*([\d.]+)\s*\)/],
+  ['Wait', /\.Wait\(\s*TimeSpan\.From(Seconds|Milliseconds|Minutes)\(\s*([\d.]+)\s*\)/],
+  ['CancellationTokenSource', /new\s+CancellationTokenSource\(\s*TimeSpan\.From(Seconds|Milliseconds|Minutes)\(\s*([\d.]+)\s*\)/],
+  ['NextAsync', /NextAsync\(\s*TimeSpan\.From(Seconds|Milliseconds|Minutes)\(\s*([\d.]+)\s*\)/],
+  ['WaitFor', /WaitFor\w*Async\([^;]*?TimeSpan\.From(Seconds|Milliseconds|Minutes)\(\s*([\d.]+)\s*\)/],
+  ['Patience', /\bPatience\s*=\s*TimeSpan\.From(Seconds|Milliseconds|Minutes)\(\s*([\d.]+)\s*\)/],
+  ['default', /\?\?\s*TimeSpan\.From(Seconds|Milliseconds|Minutes)\(\s*([\d.]+)\s*\)/],
+  ['deadline', /while\s*\([^;]*Elapsed\w*\s*<\s*TimeSpan\.From(Seconds|Milliseconds|Minutes)\(\s*([\d.]+)\s*\)/],
+];
+
+/** The short waits in one statement: [{ kind, seconds }] (TT5). A check that nothing happens is not a wait. */
+export function shortWaits(statement) {
+  if (/StaysQuietAsync/.test(statement)) return [];
+  return WAITS.flatMap(([kind, pattern]) => {
+    const match = pattern.exec(statement);
+    return match && seconds(match[1], match[2]) < PATIENCE_SECONDS ? [{ kind, seconds: seconds(match[1], match[2]) }] : [];
+  });
 }
 
 /** The attribute and comment lines directly above line `index`. */
@@ -21,11 +50,11 @@ function attributesAbove(lines, index) {
   return above;
 }
 
-/** Every [Fact]/[Theory] method in one C# file: { name, performance, timing }. */
-export function testsIn(source) {
+/** Every member of one C# file: { name, test, performance, statements } (TT6). */
+export function membersIn(source) {
   const lines = source.split('\n');
+  const members = [];
   let classPerformance = false;
-  const tests = [];
   let current = null;
   lines.forEach((line, index) => {
     if (CLASS.test(line)) {
@@ -33,33 +62,47 @@ export function testsIn(source) {
       current = null;
       return;
     }
-    const method = METHOD.exec(line);
-    if (method) {
+    const member = MEMBER.exec(line);
+    if (member) {
       const attributes = attributesAbove(lines, index);
-      current = attributes.some((a) => TEST_ATTRIBUTE.test(a))
-        ? {
-            name: method[1],
-            performance: classPerformance || attributes.some((a) => a.includes(PERFORMANCE_TRAIT)),
-            timing: false,
-          }
-        : null;
-      if (current) tests.push(current);
+      current = {
+        name: member[1],
+        test: attributes.some((a) => TEST_ATTRIBUTE.test(a)),
+        performance: classPerformance || attributes.some((a) => a.includes(PERFORMANCE_TRAIT)),
+        text: [],
+      };
+      members.push(current);
     }
-    if (current && assertsWallClock(line)) current.timing = true;
+    if (current) current.text.push(line.replace(/\/\/.*$/, ''));
   });
-  return tests;
+  return members.map(({ text, ...rest }) => ({
+    ...rest,
+    statements: text.join(' ').replace(/\s+/g, ' ').split(/;/),
+  }));
 }
 
-/** Sentences for every test that breaks TT1 in these files: { 'path': source }. */
+/** Every [Fact]/[Theory] method in one C# file: { name, performance, timing }. */
+export function testsIn(source) {
+  return membersIn(source)
+    .filter((m) => m.test)
+    .map((m) => ({ name: m.name, performance: m.performance, timing: m.statements.some(assertsWallClock) }));
+}
+
+/** Sentences for every test that breaks TT1 or TT5 in these files: { 'path': source }. */
 export function timingProblems(files) {
   const problems = [];
   for (const [file, source] of Object.entries(files)) {
-    for (const test of testsIn(source)) {
-      if (test.timing && !test.performance) {
-        problems.push(`${file}: ${test.name} asserts a wall-clock limit but has no ${PERFORMANCE_TRAIT}.`);
+    for (const member of membersIn(source)) {
+      const timing = member.statements.some(assertsWallClock);
+      if (member.test && timing && !member.performance) {
+        problems.push(`${file}: ${member.name} asserts a wall-clock limit but has no ${PERFORMANCE_TRAIT}.`);
       }
-      if (!test.timing && test.performance) {
-        problems.push(`${file}: ${test.name} is marked Performance but asserts no wall-clock limit, so the hook would skip it.`);
+      if (member.test && !timing && member.performance) {
+        problems.push(`${file}: ${member.name} is marked Performance but asserts no wall-clock limit, so the hook would skip it.`);
+      }
+      if (member.performance) continue;
+      for (const wait of member.statements.flatMap(shortWaits)) {
+        problems.push(`${file}: ${member.name} waits ${wait.seconds} s (${wait.kind}); a wait for something that does happen allows at least ${PATIENCE_SECONDS} s.`);
       }
     }
   }

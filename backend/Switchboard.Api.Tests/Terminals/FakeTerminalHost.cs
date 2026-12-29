@@ -229,7 +229,7 @@ public sealed class FakeTerminal : ITerminalConnection
 
     public void End() => output.Writer.TryComplete();
 
-    public async Task<byte[]> NextKeysAsync() => await keys.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+    public async Task<byte[]> NextKeysAsync() => await keys.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
 
     public async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadOutputAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {

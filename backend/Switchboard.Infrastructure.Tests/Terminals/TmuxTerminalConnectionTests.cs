@@ -12,7 +12,7 @@ namespace Switchboard.Infrastructure.Tests.Terminals;
 /// </summary>
 public sealed class TmuxTerminalConnectionTests : IDisposable
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
     private readonly string socket = $"switchboard-test-{Guid.NewGuid():N}";
     private readonly string project = Directory.CreateTempSubdirectory("switchboard-project-").FullName;

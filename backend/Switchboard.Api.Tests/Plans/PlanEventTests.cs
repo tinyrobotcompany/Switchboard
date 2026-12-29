@@ -53,7 +53,7 @@ public sealed class PlanEventTests : IDisposable
         var plan = state.ReadPlan(id);
         plan["revision"] = 8;
         state.WritePlan(id, plan);
-        var change = await stream.NextAsync(TimeSpan.FromSeconds(5));
+        var change = await stream.NextAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal("plan", change.Type);
         Assert.Equal(8, (int)JsonNode.Parse(change.Data)!["plan"]!["revision"]!);
@@ -75,7 +75,7 @@ public sealed class PlanEventTests : IDisposable
 
         var clock = Stopwatch.StartNew();
         state.WritePlan(id, plan);
-        var change = await stream.NextAsync(TimeSpan.FromSeconds(5));
+        var change = await stream.NextAsync(TimeSpan.FromSeconds(30));
         clock.Stop();
 
         Assert.Equal(8, (int)JsonNode.Parse(change.Data)!["plan"]!["revision"]!);
@@ -150,7 +150,7 @@ public sealed class PlanEventTests : IDisposable
         }
 
         Directory.Delete(Path.Combine(state.Plans, gone), recursive: true);
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         while (await ListsAsync(gone))
         {
             await Task.Delay(50, limit.Token);

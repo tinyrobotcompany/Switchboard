@@ -161,7 +161,7 @@ public sealed class EventStreamTests : IDisposable
     private static async Task WaitUntilReadAsync(HttpClient client, string secret, string title)
     {
         var deadline = Stopwatch.StartNew();
-        while (deadline.Elapsed < TimeSpan.FromSeconds(5))
+        while (deadline.Elapsed < TimeSpan.FromSeconds(30))
         {
             await using var probe = await EventStreamClient.ConnectAsync(client, secret);
             if ((await probe.NextAsync()).Data.Contains($"\"title\":\"{title}\"", StringComparison.Ordinal))

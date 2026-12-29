@@ -491,7 +491,7 @@ public sealed class SessionLogFollowerTests : IDisposable
                 meanwhile();
                 if (release is null)
                 {
-                    inner.WaitForRawAsync(until, TimeSpan.FromSeconds(5)).ContinueWith(_ => { }).Wait();
+                    inner.WaitForRawAsync(until, RecordingSink.Patience).ContinueWith(_ => { }).Wait();
                 }
                 else
                 {

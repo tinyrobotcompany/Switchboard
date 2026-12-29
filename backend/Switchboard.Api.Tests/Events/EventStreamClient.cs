@@ -36,7 +36,7 @@ internal sealed class EventStreamClient : IAsyncDisposable
     /// <summary>The next event, or a timeout failure.</summary>
     public async Task<ServerSentEvent> NextAsync(TimeSpan? timeout = null)
     {
-        using var limit = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(5));
+        using var limit = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(30));
         string type = "message", id = "", data = "";
         while (await reader.ReadLineAsync(limit.Token) is { } line)
         {
