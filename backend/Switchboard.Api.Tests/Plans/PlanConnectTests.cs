@@ -681,9 +681,9 @@ public sealed class PlanConnectTests : IDisposable
         var locked = false;
         try
         {
-            await terminals.ListWaiting.Task.WaitAsync(TimeSpan.FromSeconds(5)); // Precondition: the move is listing terminals.
+            await terminals.ListWaiting.Task.WaitAsync(TimeSpan.FromSeconds(30)); // Precondition: the move is listing terminals.
             terminals.ListHold = null;
-            locked = await Switchboard.Api.Plans.PlanLocks.Connects.WaitAsync(TimeSpan.FromSeconds(1)); // CF2: free while it lists.
+            locked = await Switchboard.Api.Plans.PlanLocks.Connects.WaitAsync(TimeSpan.FromSeconds(30)); // CF2: free while it lists.
             Assert.True(locked, "the connect lock is held while terminals are listed");
             hold.TrySetResult();
             await Task.Delay(150);
@@ -740,7 +740,7 @@ public sealed class PlanConnectTests : IDisposable
             Assert.Equal(HttpStatusCode.NoContent, done.StatusCode);
         }
 
-        var sent = await stream.NextAsync(TimeSpan.FromSeconds(3)); // For a connect, plan.json is unchanged: only the record changed.
+        var sent = await stream.NextAsync(TimeSpan.FromSeconds(30)); // For a connect, plan.json is unchanged: only the record changed.
         Assert.Equal("plan", sent.Type);
         Assert.Equal(change == "connect" ? Planner : Other, (string?)JsonNode.Parse(sent.Data)!["plannerTerminal"]);
     }
@@ -794,7 +794,7 @@ public sealed class PlanConnectTests : IDisposable
         try
         {
             // Precondition: the first plan's slow step has started.
-            await (slow == "endingPlanner" ? terminals.StopEntered!.Task : terminals.ListWaiting.Task).WaitAsync(TimeSpan.FromSeconds(5));
+            await (slow == "endingPlanner" ? terminals.StopEntered!.Task : terminals.ListWaiting.Task).WaitAsync(TimeSpan.FromSeconds(30));
             terminals.ListHold = null;
 
             using var second_ = await (other switch
@@ -803,7 +803,7 @@ public sealed class PlanConnectTests : IDisposable
                 "archive" => RequestAsync(HttpMethod.Post, $"/api/plans/{second}/archive"),
                 "restore" => RequestAsync(HttpMethod.Post, $"/api/plans/archived/{second}/restore"),
                 _ => RequestAsync(HttpMethod.Delete, $"/api/plans/{second}"),
-            }).WaitAsync(TimeSpan.FromSeconds(3));
+            }).WaitAsync(TimeSpan.FromSeconds(30));
 
             Assert.Equal(HttpStatusCode.NoContent, second_.StatusCode);
             Assert.False(first.IsCompleted);

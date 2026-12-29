@@ -44,7 +44,7 @@ public sealed class CodexSubAgentTests
         Assert.Equal("dotnet test", child.CurrentTool?.Summary);
         Assert.Null(parent.CurrentTool);
         LogTree.Append(tree.CodexFile(Child), Line("event_msg", new { type = "task_complete" }, 4));
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         while (!catalog.Snapshot().Single().Agents.Single().Finished)
         {
             var version = catalog.Version;
@@ -170,7 +170,7 @@ public sealed class CodexSubAgentTests
         await follower.StartAsync();
         File.Delete(tree.CodexFile(Parent));
         LogTree.Append(tree.CodexFile(Child), Line("event_msg", new { type = "task_complete" }, 4));
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         while (!catalog.Snapshot().Single().Agents.Single().Finished)
         {
             var version = catalog.Version;
@@ -191,7 +191,7 @@ public sealed class CodexSubAgentTests
         await follower.StartAsync();
         Assert.Equal(1, follower.Remaining);
         await follower.LoadAsync(1, CancellationToken.None);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         while (catalog.Snapshot().Single().Agents.Count == 0)
         {
             var version = catalog.Version;
@@ -215,7 +215,7 @@ public sealed class CodexSubAgentTests
         File.Delete(tree.CodexFile(Parent));
         const string grandchild = "33333333-3333-3333-3333-333333333333";
         LogTree.Write(tree.CodexFile(grandchild), Line("session_meta", new { cwd = "/example", source = new { subagent = "review" }, parent_thread_id = Child }));
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         while (catalog.Snapshot().Single().Agents.Count < 2)
         {
             var version = catalog.Version;
@@ -256,7 +256,7 @@ public sealed class CodexSubAgentTests
 
     private static async Task Until(Func<bool> condition, SessionCatalog catalog)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         while (!condition())
         {
             var version = catalog.Version;

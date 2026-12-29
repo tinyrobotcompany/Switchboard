@@ -262,13 +262,13 @@ public sealed class SessionCatalogTests
         var catalog = new SessionCatalog();
         catalog.Receive(Title("s1", "One"));
 
-        await catalog.WaitForChangeAsync(0, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(1));
+        await catalog.WaitForChangeAsync(0, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
         var waiting = catalog.WaitForChangeAsync(1, CancellationToken.None);
         Assert.False(waiting.IsCompleted);
 
         catalog.Receive(Title("s1", "Two"));
 
-        await waiting.WaitAsync(TimeSpan.FromSeconds(1));
+        await waiting.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]

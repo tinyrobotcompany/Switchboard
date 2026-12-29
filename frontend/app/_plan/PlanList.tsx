@@ -5,7 +5,7 @@ import { refusalText } from '../_overview/refusal'
 import { useEffect, useId, useRef, useState } from 'react'
 import { readTerminals, type OwnedTerminal } from '../_overview/terminals'
 import { changePlan, connectPlanner, type ArchivedPlan, type PlanEntry, type ReadFailure, type StartingPlan } from './api'
-import { withReceipts, pending, Activity, Delivery, complete, prdComplete, decisionsComplete, decisionTitle, type Receipt } from './Activity'
+import { withReceipts, pending, Activity, Delivery, complete, prdComplete, backlogComplete, decisionsComplete, decisionTitle, type Receipt } from './Activity'
 import { AnswerForm } from './AnswerForm'
 import { ApprovalReview } from './ApprovalReview'
 import { clearDraft } from './answers'
@@ -415,10 +415,10 @@ function PlanCard({ plan, planner, receipt }: { plan: PlanSummary; planner: Plan
       </div>
       <div className="min-w-0">
         <StepBar steps={plan.steps} waiting={waiting} />
-        <p className="m-0 mt-2 text-[13px] text-muted">{plan.current ? stepTitle(plan.current) : plan.state.kind === 'paused' ? (plan.state.setupComplete ? 'S8 · Repository setup' : plan.state.approvedDecisions ? 'S7 · Decisions' : 'S6 · PRD') : 'All steps done'}</p>
+        <p className="m-0 mt-2 text-[13px] text-muted">{plan.current ? stepTitle(plan.current) : plan.state.kind === 'paused' ? (plan.state.backlogComplete ? 'S9 · Backlog' : plan.state.setupComplete ? 'S8 · Repository setup' : plan.state.approvedDecisions ? 'S7 · Decisions' : 'S6 · PRD') : 'All steps done'}</p>
         {plan.state.kind !== 'paused' && plan.nextApproval && <p className="m-0 mt-1 text-xs text-muted">Next approval {plan.nextApproval.id}: {plan.nextApproval.what}</p>}
         {receipt && <div className="mt-3">
-          {(receipt.kind === 'approve' || receipt.kind === 'requestChanges') && <strong>{decisionTitle(receipt.kind, receipt.targets[0])}</strong>}
+          {(receipt.kind === 'approve' || receipt.kind === 'requestChanges') && <strong>{decisionTitle(receipt.kind, receipt.targets[0], receipt.backlog)}</strong>}
           <Delivery receipt={receipt} remaining={plan.offered} ended={!!plan.planner && !recordedRuns} />
         </div>}
       </div>
@@ -480,7 +480,7 @@ function PlanBadge({ plan, planner, receipt }: { plan: PlanSummary; planner: Pla
       {terminal ? 'Its planner has ended.' : 'The planner is unknown.'} Connect its planner to continue.
     </span>
   }
-  if (state.kind === 'paused') return <p role="status" className="m-0 text-sm">{state.setupComplete ? 'Repository setup complete. S8 is approved.' : state.approvedDecisions ? decisionsComplete : state.approvedPrd ? prdComplete : complete}</p>
+  if (state.kind === 'paused') return <p role="status" className="m-0 text-sm">{state.backlogComplete ? backlogComplete : state.setupComplete ? 'Repository setup complete. S8 is approved.' : state.approvedDecisions ? decisionsComplete : state.approvedPrd ? prdComplete : complete}</p>
   if (state.kind === 'waiting' && !plan.offered && plan.sent) {
     return <div className="flex flex-col items-start gap-1 md:items-end md:text-right">
       {!receipt && <span role="status">{plan.sent.text}</span>}
@@ -494,7 +494,7 @@ function PlanBadge({ plan, planner, receipt }: { plan: PlanSummary; planner: Pla
         {plan.sent && !receipt && <span className="text-xs text-muted">{plan.sent.text}</span>}
         {state.detail && <span className="text-xs text-muted">{state.detail}</span>}
         <span role="status" className="text-sm font-semibold text-text">{state.where}</span>
-        {(state.review?.approval === 'A2' || state.review?.approval === 'A3') && plan.offered && <PlannerLink terminal={terminal} startedAt={plan.startedAt} planner={planner} />}
+        {(state.review?.approval === 'A2' || state.review?.approval === 'A3' || state.review?.output === 'backlog') && plan.offered && <PlannerLink terminal={terminal} startedAt={plan.startedAt} planner={planner} />}
         {state.setupPr && <a className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-bg"
           href={state.setupPr} target="_blank" rel="noopener noreferrer">Review setup PR on GitHub</a>}
         {state.here

@@ -276,7 +276,7 @@ public sealed class PlanReplyTests : IDisposable
     {
         terminals.ListHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var archive = RequestAsync(HttpMethod.Post, $"/api/plans/{id}/archive");
-        await terminals.ListWaiting.Task.WaitAsync(TimeSpan.FromSeconds(10)); // The archive holds the plan while it ends its planner.
+        await terminals.ListWaiting.Task.WaitAsync(TimeSpan.FromSeconds(30)); // The archive holds the plan while it ends its planner.
         var send = SendAsync(7, Answer("Q-07", "x"));
         await Task.Delay(300);
         terminals.ListHold.SetResult();

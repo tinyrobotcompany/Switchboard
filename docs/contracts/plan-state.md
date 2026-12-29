@@ -85,7 +85,15 @@ A comment can name a requirement. A change request requires a new draft. A2 appr
 `files`, with the project PR URL in `pullRequest`. The receipt binds the PR, head and
 reviewed file digests. The Plan tab uses the existing plan metadata to link to that
 repository’s PR. No A4 replies are accepted. Resume the planner to verify the merge,
-record A4 approval and S8 completion and clear the wait. No S9 work starts.
+record A4 approval and S8 completion and clear the wait. S9 starts only on a separate request.
+
+**S9 backlog.** Output `backlog` has step S9, kind `backlog` and one part per epic or issue,
+identified by project ID. The output endpoint returns the masked UTF-8 Markdown snapshot
+after checking the latest S9 record (`backlog sha256 <hex>`). Recheck on every A5 reply.
+Issue-level approval is a dated comment on that part. Removal and revision go through
+confirmed change requests that name the item or whole draft. Only a whole-draft approval
+finishes S9. The writer verifies A4, the approved inputs and the snapshot before accepting it.
+No GitHub writes happen at A5.
 
 **A stack review (APB1 to APB6, APB20).** `GET /api/plans/{id}/outputs/{output}` serves the output named in the checked
 `plan.json`, read from that plan's folder by its own `file` name, never by anything in the request: opened once by the system's

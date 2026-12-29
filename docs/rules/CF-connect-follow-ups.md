@@ -17,6 +17,7 @@ one changes a CP rule, it says which.
   action's listing, ending a planner) is the slow one. A record move or removal itself still happens under the lock, after
   its terminal steps. CP14 still holds: two plans connecting the same terminal at once
   never both succeed, and a record being moved never escapes the uniqueness check.
+  In the API and Infrastructure test fixtures, the first plan installs the shared workflow. Adding another plan must leave it untouched whether open or closed.
 - CF3 (#220, changes CP1) A finished plan (every step done) offers **Connect its planner** like any other readable
   plan: when Switchboard does not know its planner, or its recorded planner is not running. It is there so Archive and
   Delete end the right terminal. A card whose plan cannot be read still never offers it, and a finished plan whose
