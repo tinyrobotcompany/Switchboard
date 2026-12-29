@@ -218,13 +218,25 @@ public sealed partial class BatchStarter(
     /// </summary>
     internal static List<Batch> Records(string stateDirectory)
     {
-        var found = new List<Batch>();
         var folder = System.IO.Path.Combine(stateDirectory, "factory", "batches");
-        if (!Directory.Exists(folder))
+        try
         {
-            return found;
+            return Directory.Exists(folder) ? ReadAll(folder) : [];
         }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // A folder that cannot be listed may hold any record, so it counts as one refused record (BS3): nothing
+            // starts, and every reader says it cannot read the batches rather than failing.
+            return [new Batch(UnreadableFolder, folder, null)];
+        }
+    }
 
+    /// <summary>The name <see cref="Records"/> gives the batches folder itself when it cannot be listed.</summary>
+    internal const string UnreadableFolder = "";
+
+    private static List<Batch> ReadAll(string folder)
+    {
+        var found = new List<Batch>();
         foreach (var path in Directory.GetFileSystemEntries(folder))
         {
             var file = System.IO.Path.GetFileName(path);
@@ -257,7 +269,14 @@ public sealed partial class BatchStarter(
     /// not at all, and never over 64 KiB (BS4).
     /// </summary>
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
-    internal static Created Create(string stateDirectory, JsonObject record)
+    internal static Created Create(string stateDirectory, JsonObject record) => Save(stateDirectory, record, overwrite: false);
+
+    /// <summary>BA18: writes <paramref name="record"/> whole over the record of its name, as the approval does to unpause it.</summary>
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    internal static bool Replace(string stateDirectory, JsonObject record) => Save(stateDirectory, record, overwrite: true) == Created.Yes;
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private static Created Save(string stateDirectory, JsonObject record, bool overwrite)
     {
         var folder = System.IO.Path.Combine(stateDirectory, "factory", "batches");
         var name = (string)record["name"]!;
@@ -279,10 +298,10 @@ public sealed partial class BatchStarter(
                 stream.Flush(flushToDisk: true);
             }
 
-            File.Move(temporary, path, overwrite: false); // Never over an existing record (BS1).
+            File.Move(temporary, path, overwrite); // A new record never goes over an existing one (BS1).
             return Created.Yes;
         }
-        catch (IOException) when (File.Exists(path))
+        catch (IOException) when (!overwrite && File.Exists(path))
         {
             Delete(temporary);
             return Created.Taken;

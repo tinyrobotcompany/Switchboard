@@ -416,7 +416,8 @@ public sealed class BatchApprovalTests : BatchStarterTestBase
     [Fact]
     public async Task A_record_name_that_is_taken_writes_nothing() // BA18, BS1
     {
-        var path = WriteBatch(Record([Entry(15)], name: Record41, plan: Plan));
+        // A record whose issue already left "waiting" is never replaced, even with no reply beside it.
+        var path = WriteBatch(Record([Entry(15, "started", terminal: "aic-15")], name: Record41, plan: Plan));
         var before = File.ReadAllText(path);
 
         using var response = await ApproveAsync(12);
@@ -426,6 +427,60 @@ public sealed class BatchApprovalTests : BatchStarterTestBase
         Assert.Equal(before, File.ReadAllText(path));
         Assert.Empty(ReplyFiles());
         Assert.Empty(Notices());
+    }
+
+    [Fact]
+    public async Task A_record_left_without_its_reply_is_replaced_by_the_next_approval() // BA18
+    {
+        // What a failed approval leaves when Switchboard stops between the record and the reply: nothing started from it.
+        WriteBatch(Record([Entry(15)], name: Record41, plan: Plan));
+
+        using var response = await ApproveAsync(12);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal([12], ReadBatch(Record41)["issues"]!.AsArray().Select(entry => (int)entry!["issue"]!));
+        Assert.Equal(["A6-r41.json"], ReplyFiles());
+    }
+
+    [Fact]
+    public async Task A_record_still_paused_from_saving_starts_nothing_until_approved_again() // BA18
+    {
+        // An approval stopped after its record but before its reply: the record is still paused, so nothing starts.
+        var saving = new JsonObject { ["at"] = "2026-12-26T08:00:00.0000000+00:00", ["reason"] = BatchApprovalEndpoints.Saving };
+        WriteBatch(Record([Entry(15)], name: Record41, plan: Plan, paused: saving));
+
+        await RoundAsync();
+        AssertNothingStarted();
+
+        using var response = await ApproveAsync(12);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Null(ReadBatch(Record41)["paused"]);
+    }
+
+    [Fact]
+    public async Task A_batches_folder_that_cannot_be_read_breaks_no_plan_read() // BA20, BA21, BA5, BA17
+    {
+        Directory.CreateDirectory(Batches, OwnerOnlyFolder);
+        File.SetUnixFileMode(Batches, UnixFileMode.None);
+        try
+        {
+            var entry = Assert.Single(await ReadPlanListAsync(), plan => (string?)plan!["plan"]!["id"] == Plan);
+            Assert.Null(entry!["batch"]);
+            Assert.Empty((await ReadBoardAsync())["inBatch"]!.AsArray());
+
+            var (status, body) = await ReadBatchesAsync();
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+            Assert.Equal("Could not read the batches.", (string?)body!["error"]);
+
+            using var response = await ApproveAsync(12);
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Equal("A batch of this repository cannot be read, so A6 cannot be given now.", await ErrorOf(response));
+            Assert.Empty(ReplyFiles());
+        }
+        finally
+        {
+            File.SetUnixFileMode(Batches, OwnerOnlyFolder);
+        }
     }
 
     [Fact]

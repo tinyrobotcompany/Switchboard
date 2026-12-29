@@ -41,6 +41,7 @@ public static class BatchApprovalEndpoints
     private const int MaxBodyBytes = 256 * 1024;
     private const string Unreadable = "Switchboard could not read the request. Reload the page and try again.";
     private const string NotThere = "This plan is no longer there. Reload the page.";
+    internal const string Saving = "Switchboard did not finish saving this approval.";
     private static readonly string[] States = ["started", "starting", "waiting", "skipped", "failed", "removed"]; // BA21: the card's order.
 
     public static void MapBatchApproval(this WebApplication app)
@@ -109,22 +110,34 @@ public static class BatchApprovalEndpoints
             }
 
             var name = $"{id}-A6-r{send.Revision.ToString(CultureInfo.InvariantCulture)}";
-            if (File.Exists(Path.Combine(state, "factory", "batches", name + ".json")))
-            {
-                return PlanReplyEndpoint.Error(StatusCodes.Status409Conflict, "A6 is already answered.");
-            }
-
             await starting.Gate.WaitAsync(cancellationToken); // BA17, BA18: the starter never sees a record without its reply.
             try
             {
+                // BA18: no reply was found above, so a record of this name is what a failed approval left. It is taken
+                // away while nothing started from it; once something did, A6 stays answered.
+                if (File.Exists(Path.Combine(state, "factory", "batches", name + ".json")))
+                {
+                    var left = BatchStarter.Records(state).FirstOrDefault(batch => batch.Name == name)?.Record;
+                    if (left is null || left["issues"]!.AsArray().Any(entry => (string?)entry!["state"] != "waiting"))
+                    {
+                        return PlanReplyEndpoint.Error(StatusCodes.Status409Conflict, "A6 is already answered.");
+                    }
+
+                    BatchStarter.Remove(state, name);
+                }
+
                 var refused = await CheckAsync(repository!, issues, state, gh, ghOptions.Value, plans, sessions, repositories, titles, cancellationToken);
                 if (refused is not null)
                 {
                     return PlanReplyEndpoint.Error(StatusCodes.Status409Conflict, refused);
                 }
 
+                // BA18: the record is written paused, and unpaused only once its reply is saved, so whatever fails in
+                // between (the reply, taking the record away, the process itself) leaves a batch that starts nothing.
                 var record = Record(name, id, repository!, issues, clock.GetUtcNow());
-                switch (BatchStarter.Create(state, record))
+                var saving = record.DeepClone().AsObject();
+                saving["paused"] = new JsonObject { ["at"] = record["approvedAt"]!.DeepClone(), ["reason"] = Saving };
+                switch (BatchStarter.Create(state, saving))
                 {
                     case BatchStarter.Created.Taken:
                         return PlanReplyEndpoint.Error(StatusCodes.Status409Conflict, "A6 is already answered.");
@@ -136,6 +149,12 @@ public static class BatchApprovalEndpoints
                 {
                     BatchStarter.Remove(state, name); // BA18: nothing is left of an approval whose reply could not be written.
                     return failed;
+                }
+
+                if (!BatchStarter.Replace(state, record))
+                {
+                    // The reply is saved, so A6 is given; the batch stays paused, saying why, rather than starting unrecorded.
+                    return PlanReplyEndpoint.Error(StatusCodes.Status500InternalServerError, "A6 is saved, but its batch could not be started. It stays paused.");
                 }
             }
             finally
@@ -293,7 +312,13 @@ public static class BatchApprovalEndpoints
             return PlanReplyEndpoint.Error(StatusCodes.Status404NotFound, NotThere);
         }
 
-        var mine = BatchStarter.Records(local.Value.StateDirectory).Where(batch => Of(batch.Name) == id).ToList();
+        var records = BatchStarter.Records(local.Value.StateDirectory);
+        if (records.Any(batch => batch.Name == BatchStarter.UnreadableFolder))
+        {
+            return PlanReplyEndpoint.Error(StatusCodes.Status503ServiceUnavailable, "Could not read the batches.");
+        }
+
+        var mine = records.Where(batch => Of(batch.Name) == id).ToList();
         var batches = mine.Where(batch => batch.Record is null).Select(batch => (object)new { name = batch.Name, unreadable = true })
             .Concat(mine.Where(batch => batch.Record is not null)
                 .OrderByDescending(batch => DateTimeOffset.Parse((string)batch.Record!["approvedAt"]!, CultureInfo.InvariantCulture))
@@ -347,5 +372,5 @@ public static class BatchApprovalEndpoints
     }
 
     /// <summary>The plan id a record name belongs to: everything before <c>-A6-r&lt;digits&gt;</c> (BS1).</summary>
-    private static string Of(string name) => name[..name.LastIndexOf("-A6-r", StringComparison.Ordinal)];
+    private static string? Of(string name) => name.LastIndexOf("-A6-r", StringComparison.Ordinal) is var at and >= 0 ? name[..at] : null;
 }
