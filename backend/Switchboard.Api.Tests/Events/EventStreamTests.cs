@@ -120,6 +120,7 @@ public sealed class EventStreamTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Performance")] // TT1: CI only.
     public async Task Changes_reach_the_stream_within_a_second_at_the_95th_percentile()
     {
         var log = WriteClaudeLog(Title("Start"));

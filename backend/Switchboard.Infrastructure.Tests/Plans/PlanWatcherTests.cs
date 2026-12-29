@@ -34,6 +34,7 @@ public sealed class PlanWatcherTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Performance")] // TT1: CI only.
     public async Task A_rewritten_plan_file_reaches_the_catalog_within_a_second()
     {
         var id = state.AddFixture("good/plant-care-s3");
@@ -485,6 +486,7 @@ public sealed class PlanWatcherTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Performance")] // TT1: CI only.
     public async Task Many_stalled_plans_hold_up_neither_the_start_nor_the_stop()
     {
         var ids = Enumerable.Range(0, 4).Select(i => state.AddFixture("good/plant-care-s3", $"stalled-{i}")).ToList();
@@ -549,6 +551,7 @@ public sealed class PlanWatcherTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Performance")] // TT1: CI only.
     public async Task A_plan_whose_read_never_ends_delays_no_change_to_another_plan()
     {
         var stuck = state.AddFixture("good/plant-care-s3");

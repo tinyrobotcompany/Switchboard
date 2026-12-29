@@ -291,6 +291,7 @@ public sealed class TmuxTerminalConnectionTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Performance")] // TT1: CI only.
     public async Task A_keystroke_comes_back_within_100_ms_at_the_95th_percentile()
     {
         var shell = await StartShellAsync();
