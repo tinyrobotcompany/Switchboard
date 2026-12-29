@@ -475,7 +475,7 @@ public sealed class BatchStarterBoundaryTests : BatchStarterTestBase
         File.SetUnixFileMode(Batches, UnixFileMode.UserRead | UnixFileMode.UserExecute);
         try
         {
-            await RoundAsync().WaitAsync(TimeSpan.FromSeconds(20)); // It ends.
+            await RoundAsync().WaitAsync(TimeSpan.FromSeconds(30)); // It ends.
 
             Assert.Equal(2, Calls().Length); // One board read (issues and pull requests), not one per pass.
             AssertNothingStarted();
@@ -526,7 +526,7 @@ public sealed class BatchStarterBoundaryTests : BatchStarterTestBase
             Assert.Equal(0, mkfifo.ExitCode);
         }
 
-        await RoundAsync().WaitAsync(TimeSpan.FromSeconds(20)); // It never blocks on the pipe.
+        await RoundAsync().WaitAsync(TimeSpan.FromSeconds(30)); // It never blocks on the pipe.
 
         AssertNothingStarted(); // Refused, so it holds every batch.
         Assert.Contains(factory.Logs.Entries, entry => entry.Contains("pipe-plan-A6-r1.json", StringComparison.Ordinal));

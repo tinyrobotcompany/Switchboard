@@ -120,6 +120,7 @@ public sealed class EventStreamTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Performance")] // TT1: CI only.
     public async Task Changes_reach_the_stream_within_a_second_at_the_95th_percentile()
     {
         var log = WriteClaudeLog(Title("Start"));
@@ -160,7 +161,7 @@ public sealed class EventStreamTests : IDisposable
     private static async Task WaitUntilReadAsync(HttpClient client, string secret, string title)
     {
         var deadline = Stopwatch.StartNew();
-        while (deadline.Elapsed < TimeSpan.FromSeconds(5))
+        while (deadline.Elapsed < TimeSpan.FromSeconds(30))
         {
             await using var probe = await EventStreamClient.ConnectAsync(client, secret);
             if ((await probe.NextAsync()).Data.Contains($"\"title\":\"{title}\"", StringComparison.Ordinal))

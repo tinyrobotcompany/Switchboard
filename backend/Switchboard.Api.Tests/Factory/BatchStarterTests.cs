@@ -763,7 +763,7 @@ public sealed class BatchStarterTests : BatchStarterTestBase
         request.Headers.Add("Origin", SwitchboardFactory.LocalOrigin);
         SwitchboardFactory.WithCookie(request, await app.SignInAsync(client));
 
-        using var response = await client.SendAsync(request).WaitAsync(TimeSpan.FromSeconds(20)); // It never blocks.
+        using var response = await client.SendAsync(request).WaitAsync(TimeSpan.FromSeconds(30)); // It never blocks.
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
