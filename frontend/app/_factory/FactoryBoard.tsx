@@ -34,10 +34,15 @@ interface Board {
 
 interface Known { repository: string; uses: string }
 
-type Read = { kind: 'idle' } | { kind: 'reading' } | { kind: 'board'; board: Board } | { kind: 'failed'; message: string }
+type Read = { kind: 'idle' } | { kind: 'reading' } | { kind: 'board'; board: Board } | { kind: 'failed'; message: string; signedOut?: boolean }
 
 const Remembered = 'switchboard.factory.repository'
 const Unreadable = "GitHub's answer could not be read. Try again."
+const SignedOut = 'If Switchboard restarted, use the tab it opened.'
+const SignedOutBoard = `Could not read the issues. ${SignedOut}`
+const SignedOutRepositories = `Could not read the repositories. ${SignedOut}`
+
+const isSignedOut = (status: number) => status === 401 || status === 403
 const NotStarted = 'Switchboard could not start the Agent in Chief. Try again.'
 const Ended = 'Its Agent in Chief has ended. Refresh to start another.'
 const Unchecked = 'Could not check its Agent in Chief. Try again.'
@@ -71,7 +76,7 @@ function remember(repository: string) {
 }
 
 /** A failed read of the list: a list of repositories already shown stays (FB2); with none, it says so (FB29). */
-const keepShown = (shown: Known[] | 'failed' | null): Known[] | 'failed' => (Array.isArray(shown) && shown.length > 0 ? shown : 'failed')
+const keepShown = (shown: Known[] | 'failed' | 'signedOut' | null): Known[] | 'failed' => (Array.isArray(shown) && shown.length > 0 ? shown : 'failed')
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 
@@ -132,7 +137,7 @@ function SignedInBoard({ shown, onOpenRun, request, onBusy, onTaken }: {
   shown: boolean; onOpenRun: (terminal: string) => void; request: BoardRequest | null; onBusy: (busy: boolean) => void
   onTaken: (seq: number) => void
 }) {
-  const [known, setKnown] = useState<Known[] | 'failed' | null>(null)
+  const [known, setKnown] = useState<Known[] | 'failed' | 'signedOut' | null>(null)
   const [listAsked, setListAsked] = useState(0)
   const [chosen, setChosen] = useState<string | null>(null)
   const [read, setRead] = useState<Read>({ kind: 'idle' })
@@ -179,6 +184,10 @@ function SignedInBoard({ shown, onOpenRun, request, onBusy, onTaken }: {
         setFieldError(null)
         readEnds() // FR15: a board read clears the messages; the runs come from the server again
         setRead({ kind: 'board', board: body })
+      } else if (isSignedOut(response.status)) {
+        readEnds()
+        setFieldError(null)
+        setRead({ kind: 'failed', message: SignedOutBoard, signedOut: true })
       } else if (fromField && response.status === 400) {
         setChosen(before.chosen)
         setRead(before.read)
@@ -206,6 +215,11 @@ function SignedInBoard({ shown, onOpenRun, request, onBusy, onTaken }: {
     void (async () => {
       try {
         const response = await fetch('/api/factory/repositories')
+        if (!current) return
+        if (isSignedOut(response.status)) {
+          setKnown('signedOut')
+          return
+        }
         const body = response.ok ? await response.json() : null
         if (!current) return
         if (!Array.isArray(body?.repositories)) {
@@ -269,6 +283,9 @@ function SignedInBoard({ shown, onOpenRun, request, onBusy, onTaken }: {
     <div className="mx-auto flex max-w-5xl flex-col gap-6 px-6 py-6">
       <section aria-labelledby="factory-repositories" className="flex flex-col gap-3">
         <h2 id="factory-repositories" className="m-0 text-lg font-semibold">Repositories</h2>
+        {known === 'signedOut' && (
+          <p className="m-0 text-[13px] text-attn">{SignedOutRepositories}</p>
+        )}
         {known === 'failed' && (
           <div className="flex flex-wrap items-center gap-3">
             <p className="m-0 text-[13px] text-attn">Switchboard could not read its repositories.</p>
@@ -346,7 +363,9 @@ function BoardPart({ heading, read, chosen, busy, onRefresh, starts, mounted, on
       {read.kind === 'failed' && (
         <div className="flex flex-wrap items-center gap-3">
           <p className="m-0 text-[13px] text-attn">{read.message}</p>
-          <button type="button" onClick={() => { refresh.current?.focus(); onRefresh() }} className="rounded-lg border border-line px-3 py-1.5 text-[13px] text-text">Try again</button>
+          {!read.signedOut && (
+            <button type="button" onClick={() => { refresh.current?.focus(); onRefresh() }} className="rounded-lg border border-line px-3 py-1.5 text-[13px] text-text">Try again</button>
+          )}
         </div>
       )}
       {board?.truncated && <p className="m-0 text-[13px] text-muted">Showing the first 200 open issues and pull requests</p>}

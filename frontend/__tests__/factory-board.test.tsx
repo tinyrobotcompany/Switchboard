@@ -611,4 +611,31 @@ describe('the Factory tab', () => {
       expect(['BUTTON', 'A', 'INPUT']).toContain(control.tagName)
     }
   })
+
+  // An expired session refuses the read with 401 or 403: the page says to sign in again, not that GitHub failed,
+  // and offers no retry that cannot work.
+  const refused = [
+    { request: '/api/factory/board', status: 401, message: 'Could not read the issues. If Switchboard restarted, use the tab it opened.', retry: 'Try again' },
+    { request: '/api/factory/board', status: 403, message: 'Could not read the issues. If Switchboard restarted, use the tab it opened.', retry: 'Try again' },
+    { request: '/api/factory/repositories', status: 401, message: 'Could not read the repositories. If Switchboard restarted, use the tab it opened.', retry: 'Read them again' },
+    { request: '/api/factory/repositories', status: 403, message: 'Could not read the repositories. If Switchboard restarted, use the tab it opened.', retry: 'Read them again' },
+  ]
+  test.each(refused)('$request refused with $status says to sign in again and offers no $retry', async ({ request, status, message, retry }) => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === request) return answer(status, {})
+      if (url === '/api/factory/repositories') return answer(200, { repositories: known })
+      if (url === '/api/factory/board' && init?.method === 'POST') return answer(200, board())
+      return answer(404, {})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    showBoard()
+    if (request === '/api/factory/board') {
+      fireEvent.click(await screen.findByRole('button', { name: /^tinyrobotcompany\/Switchboard/ }))
+    }
+
+    expect(await screen.findByText(message)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: retry })).toBeNull()
+    expect(screen.queryByText("GitHub's answer could not be read. Try again.")).toBeNull()
+    expect(screen.queryByText('Switchboard could not read its repositories.')).toBeNull()
+  })
 })
