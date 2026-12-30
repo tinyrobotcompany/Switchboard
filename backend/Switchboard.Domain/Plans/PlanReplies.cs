@@ -27,12 +27,20 @@ public static class PlanReplies
     public static bool ApprovesBatch(JsonElement plan, PlanWorkflow? workflow)
     {
         var waiting = plan.GetProperty("waitingFor");
-        return workflow is { Name: "standard", Version: >= 4 }
-            && workflow.Approvals.Any(approval => approval is { Id: "A6", Step: "S11" })
+        var standard4 = workflow is null
+            ? RecordsStandard4(plan) // The copy cannot be read: the plan's own record decides, so it never fails open.
+            : workflow is { Name: "standard", Version: >= 4 } && workflow.Approvals.Any(approval => approval is { Id: "A6", Step: "S11" });
+        return standard4
             && waiting.ValueKind == JsonValueKind.Object && waiting.GetProperty("kind").GetString() == "approval"
             && waiting.GetProperty("approval").GetString() == "A6" && waiting.GetProperty("step").GetString() == "S11"
             && plan.GetProperty("steps").EnumerateArray().Any(step => step.GetProperty("id").GetString() == "S11" && step.GetProperty("status").GetString() == "waitingForSimon");
     }
+
+    private static bool RecordsStandard4(JsonElement plan) =>
+        plan.TryGetProperty("workflow", out var recorded) && recorded.ValueKind == JsonValueKind.Object
+        && recorded.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String && name.GetString() == "standard"
+        && recorded.TryGetProperty("version", out var version) && version.ValueKind == JsonValueKind.Number
+        && version.TryGetInt64(out var number) && number >= 4;
 
     /// <summary>One decision file per approval wait, even when comments advance the plan revision.</summary>
     public static long ReplyRevision(JsonElement plan)
