@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -107,7 +107,7 @@ test('bad arguments, or a demo plan already there, write nothing (BA27)', () => 
     ]) {
       const result = run(args, home);
       assert.notEqual(result.status, 0, args.join(' '));
-      assert.match(result.stderr, /^Usage: |not a repository|not a folder/m);
+      assert.match(result.stderr, /^(?:Usage: |.*not a repository|.*not a folder)/m);
     }
     assert.equal(files(home).filter((f) => f.startsWith('test-state')).length, 0);
 
@@ -124,4 +124,20 @@ test('bad arguments, or a demo plan already there, write nothing (BA27)', () => 
 
 test('it runs nothing: no child process is used (BA27)', () => {
   assert.doesNotMatch(readFileSync(script, 'utf8'), /child_process|spawn|exec\(/);
+});
+
+test('a write that fails leaves no half-written demo plan behind (BA27, Codex review on #262)', () => {
+  const home = scratch();
+  const state = path.join(home, 'test-state');
+  const workflows = path.join(state, 'plans', '_workflows');
+  try {
+    mkdirSync(workflows, { recursive: true });
+    chmodSync(workflows, 0o500); // The demo copy cannot be written there.
+    const result = run(['--state', state, '--repository', 'example/demo', '--folder', home], home);
+    assert.notEqual(result.status, 0);
+    assert.deepEqual(readdirSync(path.join(state, 'plans')), ['_workflows'], 'no a6-demo folder is left');
+  } finally {
+    chmodSync(workflows, 0o700);
+    rmSync(home, { recursive: true, force: true });
+  }
 });

@@ -325,5 +325,6 @@ test('approveBatch is a reply of its own: issues in order, no note, no part, one
     ['an issue as a string', { ...good, issues: ['12'] }],
     ['an issue that is not whole', { ...good, issues: [12.5] }],
     ['issues on a plain approve', { ...good, kind: 'approve' }],
+    ['the same issue twice (Codex review on #262)', { ...good, issues: [12, 14, 12] }],
   ]) assert.notDeepEqual(validate(schema.reply, bad), [], `the schema refuses ${what}`);
 });

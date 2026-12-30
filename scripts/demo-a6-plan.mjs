@@ -7,7 +7,7 @@
 // --state defaults to ~/.switchboard. The workflow copy is version 999, so it never takes the place of a real one;
 // it refuses a standard-999 copy it did not write and an a6-demo plan already there, writes nothing else and runs
 // nothing.
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +21,16 @@ const id = 'a6-demo';
 function fail(message) {
   process.stderr.write(`${message}\n`);
   process.exit(1);
+}
+
+/** The file's text, or null when there is none. */
+function readIfThere(file) {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
 }
 
 function options(args) {
@@ -71,16 +81,34 @@ const state = real(given.state);
 const plans = path.join(state, 'plans');
 const copy = path.join(plans, '_workflows', `standard-${demoVersion}.json`);
 const workflow = demoWorkflow();
-if (existsSync(copy) && readFileSync(copy, 'utf8') !== workflow) {
-  fail(`${copy}: standard-${demoVersion}.json is not the demo copy, so it is left as it is.`);
-}
+const notTheDemoCopy = `${copy}: standard-${demoVersion}.json is not the demo copy, so it is left as it is.`;
+if ((readIfThere(copy) ?? workflow) !== workflow) fail(notTheDemoCopy);
 const planFolder = path.join(plans, id);
-if (existsSync(planFolder)) fail(`${id} is already there: delete it in the Plan tab first.`);
 
-// Everything is checked: now write.
+// Everything is checked: now write. The plan folder is claimed first, by creating it (it is refused if it is there).
 mkdirSync(path.dirname(copy), { recursive: true, mode: 0o700 });
-if (!existsSync(copy)) writeFileSync(copy, workflow, { flag: 'wx', mode: 0o600 });
-mkdirSync(planFolder, { mode: 0o700 });
-writeFileSync(path.join(planFolder, 'backlog.json'), readFileSync(path.join(fixtures, 'batch/coding-factory/backlog.json')), { flag: 'wx', mode: 0o600 });
-writeFileSync(path.join(planFolder, 'plan.json'), demoPlan(given.repository, folder), { flag: 'wx', mode: 0o600 });
+try {
+  mkdirSync(planFolder, { mode: 0o700 });
+} catch (error) {
+  if (error.code !== 'EEXIST') throw error;
+  fail(`${id} is already there: delete it in the Plan tab first.`);
+}
+// From here a failed write removes what this run wrote, so no half-written demo plan is left behind.
+let wroteCopy = false;
+try {
+  // Created only if it is not there; one that appeared meanwhile is kept only if it is the demo copy (no check-then-write).
+  try {
+    writeFileSync(copy, workflow, { flag: 'wx', mode: 0o600 });
+    wroteCopy = true;
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    if (readFileSync(copy, 'utf8') !== workflow) throw new Error(notTheDemoCopy);
+  }
+  writeFileSync(path.join(planFolder, 'backlog.json'), readFileSync(path.join(fixtures, 'batch/coding-factory/backlog.json')), { flag: 'wx', mode: 0o600 });
+  writeFileSync(path.join(planFolder, 'plan.json'), demoPlan(given.repository, folder), { flag: 'wx', mode: 0o600 });
+} catch (error) {
+  rmSync(planFolder, { recursive: true, force: true });
+  if (wroteCopy) rmSync(copy, { force: true });
+  fail(error.message);
+}
 process.stdout.write(`Wrote the demo plan ${id} for ${given.repository}, waiting at A6, in ${plans}.\n`);
