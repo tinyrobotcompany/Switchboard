@@ -13,7 +13,7 @@ export type WaitingFor =
 
 export interface PlanQuestion {
   id: string
-  step: 'S3' | 'S4'
+  step: 'S3' | 'S4' | 'S8'
   text: string
   status: 'open' | 'answered' | 'later' | 'notApplicable'
   /** At most 6 likely answers the planner offers (plan-state.md); read with care, the form only shows them. */
