@@ -266,21 +266,30 @@ public sealed partial class BatchStarter(
     /// BA18, BA5, BA17: what <paramref name="batch"/> holds. A record still paused from saving whose reply was never written
     /// is what an interrupted approval left, so it holds nothing; with its reply, A6 is answered and it holds its issues.
     /// </summary>
-    internal static IEnumerable<int> Held(string stateDirectory, Batch batch) => Orphaned(stateDirectory, batch) ? [] : Held(batch.Record!);
+    internal static IEnumerable<int> Held(string stateDirectory, Batch batch) =>
+        SavingOf(stateDirectory, batch.Name, batch.Record!) == Saving.NoReply ? [] : Held(batch.Record!);
 
-    private static bool Orphaned(string stateDirectory, Batch batch)
+    /// <summary>BS19: where a record still paused from saving its approval stands.</summary>
+    internal enum Saving { No, ReplySaved, NoReply, NoPlan }
+
+    internal static Saving SavingOf(string stateDirectory, string name, JsonObject record)
     {
-        var record = batch.Record!;
-        var at = batch.Name.LastIndexOf("-A6-r", StringComparison.Ordinal);
+        var at = name.LastIndexOf("-A6-r", StringComparison.Ordinal);
         if (record["paused"] is not JsonObject paused || Text(paused["reason"]) != BatchApprovalEndpoints.Saving || at <= 0
-            || Text(record["plan"]) != batch.Name[..at])
+            || Text(record["plan"]) != name[..at])
         {
-            return false;
+            return Saving.No;
         }
 
-        var reply = $"A6-r{batch.Name[(at + "-A6-r".Length)..]}.json";
-        var replies = Path.Combine(stateDirectory, "plans", batch.Name[..at], "replies");
-        return !File.Exists(Path.Combine(replies, reply)) && !File.Exists(Path.Combine(replies, "done", reply));
+        var plan = name[..at];
+        var reply = $"A6-r{name[(at + "-A6-r".Length)..]}.json";
+        var folders = new[] { Path.Combine(stateDirectory, "plans", plan), Path.Combine(stateDirectory, "archive", "plans", plan) };
+        if (folders.Any(folder => File.Exists(Path.Combine(folder, "replies", reply)) || File.Exists(Path.Combine(folder, "replies", "done", reply))))
+        {
+            return Saving.ReplySaved;
+        }
+
+        return folders.Any(Directory.Exists) ? Saving.NoReply : Saving.NoPlan; // With no folder at all, it may have had its reply.
     }
 
     internal enum Created { Yes, Taken, Failed }
@@ -335,18 +344,20 @@ public sealed partial class BatchStarter(
     }
 
     /// <summary>BA18: takes away a record this approval created, when its reply could not be written.</summary>
-    internal static void Remove(string stateDirectory, string name) =>
+    internal static bool Remove(string stateDirectory, string name) =>
         Delete(System.IO.Path.Combine(stateDirectory, "factory", "batches", name + ".json"));
 
-    private static void Delete(string path)
+    /// <summary>False when the file is still there; a temporary name is never read as a record (BS15).</summary>
+    private static bool Delete(string path)
     {
         try
         {
             File.Delete(path);
+            return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            // Best effort: a temporary name is never read as a record (BS15).
+            return false;
         }
     }
 
@@ -519,6 +530,12 @@ public sealed partial class BatchStarter(
             }
 
             var changed = false;
+            if (SavingOf(StateDirectory, batch.Name, record) == Saving.ReplySaved)
+            {
+                record["paused"] = null; // BS19: its approval saved the reply but not the record again; A6 is answered.
+                changed = true;
+            }
+
             string? fault = null;
             foreach (var entry in Entries(record))
             {
@@ -842,6 +859,11 @@ public sealed partial class BatchStarter(
 
             File.SetUnixFileMode(temporary, mode);
             File.Move(temporary, batch.Path, overwrite: true);
+            if (Text(record["plan"]) is { } plan)
+            {
+                plans.Touch(plan); // BS20: open pages show the plan's batch as it is now.
+            }
+
             return true; // BS4: saved once renamed.
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

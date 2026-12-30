@@ -7,6 +7,7 @@ using Switchboard.Api.Plans;
 using Switchboard.Api.Security;
 using Switchboard.Application.Plans;
 using Switchboard.Application.Sessions;
+using Switchboard.Application.Terminals;
 using Switchboard.Domain.Factory;
 using Switchboard.Domain.Plans;
 using Switchboard.Domain.Sessions;
@@ -42,6 +43,7 @@ public static class BatchApprovalEndpoints
     private const string Unreadable = "Switchboard could not read the request. Reload the page and try again.";
     private const string NotThere = "This plan is no longer there. Reload the page.";
     internal const string Saving = "Switchboard did not finish saving this approval.";
+    private const string CouldNotSave = "Switchboard could not save the approval. Try again.";
     private static readonly string[] States = ["started", "starting", "waiting", "skipped", "failed", "removed"]; // BA21: the card's order.
 
     public static void MapBatchApproval(this WebApplication app)
@@ -53,7 +55,7 @@ public static class BatchApprovalEndpoints
     private static async Task<IResult> ApproveAsync(
         string id, HttpContext context, PlannerNotices notices, IOptions<LocalServerOptions> local, GhCli gh, IOptions<GhOptions> ghOptions,
         PlanCatalog plans, SessionCatalog sessions, GitHubRepositoryOf repositories, RunStartLock starting, BoardTitles titles, TimeProvider clock,
-        CancellationToken cancellationToken)
+        ITerminalHost terminals, CancellationToken cancellationToken)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -123,10 +125,15 @@ public static class BatchApprovalEndpoints
                         return PlanReplyEndpoint.Error(StatusCodes.Status409Conflict, "A6 is already answered.");
                     }
 
-                    BatchStarter.Remove(state, name);
+                    if (!BatchStarter.Remove(state, name))
+                    {
+                        return PlanReplyEndpoint.Error(StatusCodes.Status500InternalServerError, CouldNotSave); // BA18: never "already answered".
+                    }
+
+                    plans.Touch(id); // BS20
                 }
 
-                var refused = await CheckAsync(repository!, issues, state, gh, ghOptions.Value, plans, sessions, repositories, titles, cancellationToken);
+                var refused = await CheckAsync(repository!, issues, state, gh, ghOptions.Value, plans, sessions, repositories, titles, terminals, cancellationToken);
                 if (refused is not null)
                 {
                     return PlanReplyEndpoint.Error(StatusCodes.Status409Conflict, refused);
@@ -142,20 +149,21 @@ public static class BatchApprovalEndpoints
                     case BatchStarter.Created.Taken:
                         return PlanReplyEndpoint.Error(StatusCodes.Status409Conflict, "A6 is already answered.");
                     case BatchStarter.Created.Failed:
-                        return PlanReplyEndpoint.Error(StatusCodes.Status500InternalServerError, "Switchboard could not save the approval. Try again.");
+                        return PlanReplyEndpoint.Error(StatusCodes.Status500InternalServerError, CouldNotSave);
                 }
+
+                plans.Touch(id); // BS20: the card shows the batch at once.
 
                 if (PlanReplyEndpoint.Write(Path.Combine(planFolder, "replies"), id, send) is { } failed)
                 {
                     BatchStarter.Remove(state, name); // BA18: nothing is left of an approval whose reply could not be written.
+                    plans.Touch(id); // BS20
                     return failed;
                 }
 
-                if (!BatchStarter.Replace(state, record))
-                {
-                    // The reply is saved, so A6 is given; the batch stays paused, saying why, rather than starting unrecorded.
-                    return PlanReplyEndpoint.Error(StatusCodes.Status500InternalServerError, "A6 is saved, but its batch could not be started. It stays paused.");
-                }
+                // BA18, BS19: when this fails, the reply is saved, so A6 is answered all the same and the planner is told; the
+                // record stays paused from saving until the starter takes the pause off on its next round.
+                BatchStarter.Replace(state, record);
             }
             finally
             {
@@ -175,7 +183,7 @@ public static class BatchApprovalEndpoints
     /// <summary>BA17: the board read again for this approval alone, and every issue checked; the first problem, or null.</summary>
     private static async Task<string?> CheckAsync(
         string repository, IReadOnlyList<long> issues, string state, GhCli gh, GhOptions options, PlanCatalog plans, SessionCatalog sessions,
-        GitHubRepositoryOf repositories, BoardTitles titles, CancellationToken cancellationToken)
+        GitHubRepositoryOf repositories, BoardTitles titles, ITerminalHost terminals, CancellationToken cancellationToken)
     {
         var (board, problem) = await FactoryEndpoints.BoardViewAsync(repository, gh, options, cancellationToken);
         if (board is null)
@@ -206,6 +214,22 @@ public static class BatchApprovalEndpoints
             {
                 return $"#{issue} is no longer Ready. Read the board again.";
             }
+        }
+
+        List<FactoryEndpoints.RunRecords.Run> going;
+        try
+        {
+            var listed = await FactoryEndpoints.ListedAsync(terminals, cancellationToken);
+            going = FactoryEndpoints.RunRecords.Going(FactoryEndpoints.RunsFolder(state), listed, removeEnded: true); // Inside the start lock (FR9).
+        }
+        catch (Exception error) when (error is TerminalHostException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            return "Switchboard could not check the running Agents in Chief, so A6 cannot be given now."; // BA17
+        }
+
+        if (issues.FirstOrDefault(issue => going.Any(run => run.Issue == issue && string.Equals(run.Repository, repository, StringComparison.OrdinalIgnoreCase))) is var running and > 0)
+        {
+            return $"#{running} already has an Agent in Chief. Look in Sessions."; // BA17, FR9
         }
 
         var records = BatchStarter.Records(state);

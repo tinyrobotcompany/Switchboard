@@ -88,6 +88,8 @@ is going. A third start while two runs are going is refused in words.
   focus on Refresh. A board read clears these messages, and keeps focus on the control that started it; a name
   refused from the field (FB29) changes none of them. An Open in Sessions check that ends after a board read began
   does nothing.
+- FR16 An issue that a batch holds (`waiting` or `starting`, BA5) is not started on its own: "#<n> is waiting in a
+  batch." The batch starts it.
 
 ## Out of scope
 

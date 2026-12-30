@@ -123,6 +123,14 @@ two or three ready issues at A6, see the first two start, close one terminal, an
   supported, but they never start an issue twice from a batch.)
 - BS18 macOS and Linux only, as FR. The starter never throws out of its round: a failure is logged without values from
   GitHub or the plan and the next round runs.
+- BS19 A record still paused with the reason "Switchboard did not finish saving this approval." (BA18) whose reply
+  `A6-r<revision>.json` exists, in the plan's `replies/` or `replies/done/`, or in the archived plan's, is an
+  approval that stopped after saving its reply: the starter's settling takes that pause off (BS4), so the batch starts
+  as approved. Without the reply, and while the plan folder or its archived folder is there, it is what an interrupted
+  approval left and holds no issues (BA18); with no folder of the plan at all, it holds its issues, so they are never
+  approved twice.
+- BS20 Every record the starter or the approval writes or takes away tells open pages its plan changed, so the plan's
+  card shows its batch (BA21) without a reload.
 
 ## Out of scope
 

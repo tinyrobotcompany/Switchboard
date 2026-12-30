@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Switchboard.Api.Factory;
 using Switchboard.Api.Tests.Security;
 using Switchboard.Api.Tests.Terminals;
+using Switchboard.Application.Plans;
 using Switchboard.Application.Terminals;
 using Switchboard.Domain.Sessions;
 
@@ -467,6 +468,7 @@ public sealed class BatchApprovalTests : BatchStarterTestBase
         // reply, A6 is answered and only its restart failed: it still holds its issues.
         var saving = new JsonObject { ["at"] = "2026-12-26T08:00:00.0000000+00:00", ["reason"] = BatchApprovalEndpoints.Saving };
         WriteBatch(Record([Entry(12)], name: "other-plan-A6-r2", plan: "other-plan", paused: saving));
+        Directory.CreateDirectory(Path.Combine(state.Plans, "other-plan")); // The plan is there (BS19: with none, it holds).
         if (reply is not null)
         {
             var at = Path.Combine(state.Plans, "other-plan", reply);
@@ -666,6 +668,160 @@ public sealed class BatchApprovalTests : BatchStarterTestBase
         using var response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    // ---- Review findings on #263 (BA17, BA18, BS19, BS20, FR16) ----
+
+    private static JsonObject SavingPause() => new() { ["at"] = "2026-12-26T08:00:00.0000000+00:00", ["reason"] = BatchApprovalEndpoints.Saving };
+
+    [Fact]
+    public async Task A_leftover_record_that_cannot_be_taken_away_asks_to_try_again() // BA18
+    {
+        WriteBatch(Record([Entry(15)], name: Record41, plan: Plan)); // Left by an approval that stopped before its reply.
+        File.SetUnixFileMode(Batches, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            using var response = await ApproveAsync(12);
+
+            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+            Assert.Equal("Switchboard could not save the approval. Try again.", await ErrorOf(response));
+            Assert.Empty(ReplyFiles());
+            Assert.Empty(Notices());
+        }
+        finally
+        {
+            File.SetUnixFileMode(Batches, OwnerOnlyFolder);
+        }
+    }
+
+    [Theory]
+    [InlineData("plans/other-plan/replies")]
+    [InlineData("plans/other-plan/replies/done")]
+    [InlineData("archive/plans/other-plan/replies")]
+    [InlineData("archive/plans/other-plan/replies/done")]
+    public async Task A_record_paused_from_saving_whose_reply_exists_is_unpaused(string replies) // BS19, BA18
+    {
+        // The approval saved its reply but not the record again: A6 is answered, so the batch starts as approved.
+        WriteBatch(Record([Entry(12)], name: "other-plan-A6-r2", plan: "other-plan", paused: SavingPause()));
+        var at = Path.Combine(state.Root, replies);
+        Directory.CreateDirectory(at);
+        File.WriteAllText(Path.Combine(at, "A6-r2.json"), "{}");
+
+        await RoundAsync();
+
+        Assert.Null(ReadBatch("other-plan-A6-r2")["paused"]);
+        AssertNothingStarted(); // A plan that is not listed starts nothing (BS14).
+    }
+
+    [Fact]
+    public async Task A_listed_plans_record_paused_from_saving_whose_reply_exists_starts_as_approved() // BS19, BA18
+    {
+        WriteBatch(Record([Entry(12)], name: Record41, plan: Plan, paused: SavingPause()));
+        Directory.CreateDirectory(Replies);
+        File.WriteAllText(Path.Combine(Replies, "A6-r41.json"), "{}");
+
+        await RoundAsync();
+
+        Assert.Null(ReadBatch(Record41)["paused"]);
+        Assert.Equal([12], StartedIssues());
+    }
+
+    [Fact]
+    public async Task A_record_paused_from_saving_without_its_reply_stays_paused() // BS19, BA18
+    {
+        WriteBatch(Record([Entry(12)], name: "other-plan-A6-r2", plan: "other-plan", paused: SavingPause()));
+        Directory.CreateDirectory(Path.Combine(state.Plans, "other-plan", "replies"));
+
+        await RoundAsync();
+
+        Assert.Equal(BatchApprovalEndpoints.Saving, (string?)ReadBatch("other-plan-A6-r2")["paused"]!["reason"]);
+        AssertNothingStarted();
+    }
+
+    [Theory]
+    [InlineData(false, true)] // No folder of the plan at all: it may have had its reply, so the record holds its issues.
+    [InlineData(true, false)] // Archived without its reply: what an interrupted approval left, so it holds nothing.
+    public async Task A_record_paused_from_saving_of_a_plan_no_longer_listed_holds_its_issues_unless_its_archive_shows_no_reply(bool archived, bool holds) // BS19, BA18
+    {
+        WriteBatch(Record([Entry(12)], name: "other-plan-A6-r2", plan: "other-plan", paused: SavingPause()));
+        if (archived) Directory.CreateDirectory(Path.Combine(state.Root, "archive", "plans", "other-plan"));
+
+        var inBatch = (await ReadBoardAsync())["inBatch"]!.AsArray().Select(n => (int)n!).ToArray();
+        using var response = await ApproveAsync(12);
+
+        Assert.Equal(holds ? [12] : [], inBatch);
+        Assert.Equal(holds ? HttpStatusCode.Conflict : HttpStatusCode.Created, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task An_issue_with_an_Agent_in_Chief_going_refuses_the_approval() // BA17, FR9
+    {
+        RunRecord(Guid.NewGuid().ToString("D"), 12, listed: true); // Started on its own a moment ago; still Ready on the board.
+
+        using var response = await ApproveAsync(14, 12);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("#12 already has an Agent in Chief. Look in Sessions.", await ErrorOf(response));
+        Assert.Empty(ReplyFiles());
+        Assert.Empty(BatchFiles());
+        Assert.Empty(terminals.Starts);
+    }
+
+    [Fact]
+    public async Task Terminals_that_cannot_be_listed_refuse_the_approval() // BA17
+    {
+        terminals.ListFailure = new InvalidOperationException("tmux is not answering");
+
+        using var response = await ApproveAsync(12);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("Switchboard could not check the running Agents in Chief, so A6 cannot be given now.", await ErrorOf(response));
+        AssertNothingWritten();
+    }
+
+    [Fact]
+    public async Task An_issue_a_batch_holds_is_not_started_on_its_own() // FR16, BA5
+    {
+        WriteBatch(Record([Entry(12)], name: "other-plan-A6-r2", plan: "other-plan"));
+        using var client = app.CreateLocalClient();
+        var cookie = await app.SignInAsync(client);
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/factory/runs") { Content = new StringContent($$"""{"repo":"{{Repo}}","issue":12}""", System.Text.Encoding.UTF8, "application/json") };
+        request.Headers.Add("Origin", SwitchboardFactory.LocalOrigin);
+
+        using var response = await client.SendAsync(SwitchboardFactory.WithCookie(request, cookie));
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("#12 is waiting in a batch.", JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("message").GetString());
+        AssertNothingStarted();
+    }
+
+    [Fact]
+    public async Task A_batch_record_the_starter_writes_tells_open_pages_its_plan_changed() // BS20, BA21
+    {
+        var catalog = app.Get<PlanCatalog>();
+        _ = app.Server;
+        await Eventually(() => catalog.Find(Plan) is not null, "the plan to be read");
+        WriteBatch(Record([Entry(12)], name: Record41, plan: Plan));
+        var before = catalog.Version;
+
+        await RoundAsync(); // Starts #12: the record changes, plan.json does not.
+
+        Assert.Equal([12], StartedIssues());
+        Assert.Contains(catalog.ChangesSince(before).Plans, change => change.Id == Plan);
+    }
+
+    [Fact]
+    public async Task An_approval_tells_open_pages_its_plan_changed() // BS20, BA21
+    {
+        var catalog = app.Get<PlanCatalog>();
+        _ = app.Server;
+        await Eventually(() => catalog.Find(Plan) is not null, "the plan to be read");
+        var before = catalog.Version;
+
+        using var response = await ApproveAsync(12);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Contains(catalog.ChangesSince(before).Plans, change => change.Id == Plan);
     }
 
     // ---- BA21: the plan list sums up the newest batch ----

@@ -77,6 +77,14 @@ public static partial class FactoryEndpoints
                 return Refuse(StatusCodes.Status409Conflict, $"#{issue} is not ready: {item.Reason}.");
             }
 
+            // FR16: an issue a batch holds is started by its batch, never on its own.
+            if (BatchStarter.Records(local.Value.StateDirectory).Any(batch => batch.Record is { } record
+                && string.Equals((string?)record["repository"], repository, StringComparison.OrdinalIgnoreCase)
+                && BatchStarter.Held(local.Value.StateDirectory, batch).Contains(issue)))
+            {
+                return Refuse(StatusCodes.Status409Conflict, $"#{issue} is waiting in a batch.");
+            }
+
             IReadOnlySet<string> listed;
             try
             {
