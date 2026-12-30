@@ -200,9 +200,9 @@ public static partial class PlanRules
         foreach (var question in questions)
         {
             var id = Text(question, "id")!;
-            if (id.StartsWith("F-", StringComparison.Ordinal) && Text(question, "step") != "S4")
+            if (id.StartsWith("F-", StringComparison.Ordinal) && Text(question, "step") is not ("S4" or "S8"))
             {
-                problems.Add($"{id}: follow-up questions belong to S4");
+                problems.Add($"{id}: follow-up questions belong to S4 or S8");
             }
 
             var answered = Text(question, "answer") is not null && Text(question, "answeredAt") is not null;
@@ -241,8 +241,8 @@ public static partial class PlanRules
 
         switch (Text(waiting, "kind"))
         {
-            case "answers" when waitingStep is not ("S3" or "S4"):
-                problems.Add("answers are only waited for in S3 or S4");
+            case "answers" when waitingStep is not ("S3" or "S4" or "S8"):
+                problems.Add("answers are only waited for in S3 or S4, or during S8 setup");
                 break;
             case "answers" when !questions.Any(q => Text(q, "step") == waitingStep && Text(q, "status") is "open" or "later"):
                 problems.Add($"waiting for answers in {waitingStep}, but it has no open question");
