@@ -503,7 +503,7 @@ public sealed class BatchApprovalTests : BatchStarterTestBase
     }
 
     [Fact]
-    public async Task A_record_that_cannot_be_written_leaves_A6_answered_and_says_nothing_starts() // BA18
+    public async Task A_record_that_cannot_be_written_takes_the_reply_away_so_A6_can_be_given_again() // BA18
     {
         Directory.CreateDirectory(Batches, OwnerOnlyFolder);
         File.SetUnixFileMode(Batches, UnixFileMode.UserRead | UnixFileMode.UserExecute);
@@ -512,15 +512,32 @@ public sealed class BatchApprovalTests : BatchStarterTestBase
             using var response = await ApproveAsync(12);
 
             Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-            Assert.Equal(BatchApprovalEndpoints.NotStarted, await ErrorOf(response));
-            Assert.Equal(["A6-r41.json"], ReplyFiles()); // A6 is answered,
-            Assert.Equal([Planner], Notices()); // and the planner told,
-            Assert.Empty(BatchFiles()); // but there is no batch.
+            Assert.Equal("Switchboard could not save the approval. Try again.", await ErrorOf(response));
+            Assert.Empty(ReplyFiles());
+            Assert.Empty(Notices());
+            Assert.Empty(BatchFiles());
         }
         finally
         {
             File.SetUnixFileMode(Batches, OwnerOnlyFolder);
         }
+
+        using var again = await ApproveAsync(12);
+        Assert.Equal(HttpStatusCode.Created, again.StatusCode);
+        Assert.Equal(["A6-r41.json"], ReplyFiles());
+    }
+
+    [Fact]
+    public async Task A_plan_folder_that_is_a_link_gives_no_record_its_reply() // BS19
+    {
+        var record = Record([Entry(12)], name: "other-plan-A6-r2", plan: "other-plan");
+        WriteBatch(record, reply: false);
+        WriteReply(record); // In plans/other-plan/replies,
+        var elsewhere = Path.Combine(state.Root, "elsewhere");
+        Directory.Move(Path.Combine(state.Plans, "other-plan"), elsewhere);
+        Directory.CreateSymbolicLink(Path.Combine(state.Plans, "other-plan"), elsewhere); // then reached only through a link.
+
+        Assert.Empty((await ReadBoardAsync())["inBatch"]!.AsArray());
     }
 
     [Fact]

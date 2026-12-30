@@ -288,7 +288,13 @@ public sealed partial class BatchStarter(
         }
 
         var issues = Entries(record).Select(entry => Int(entry["issue"])).ToArray();
-        var replies = System.IO.Path.Combine(stateDirectory, "plans", plan, "replies");
+        var plansFolder = System.IO.Path.Combine(stateDirectory, "plans");
+        if (new DirectoryInfo(plansFolder).LinkTarget is not null || new DirectoryInfo(System.IO.Path.Combine(plansFolder, plan)).LinkTarget is not null)
+        {
+            return false; // BS19: never through a link.
+        }
+
+        var replies = System.IO.Path.Combine(plansFolder, plan, "replies");
         foreach (var path in new[] { System.IO.Path.Combine(replies, $"A6-r{revision}.json"), System.IO.Path.Combine(replies, "done", $"A6-r{revision}.json") })
         {
             try

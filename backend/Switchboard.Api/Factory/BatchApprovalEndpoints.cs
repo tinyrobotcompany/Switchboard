@@ -42,6 +42,22 @@ public static class BatchApprovalEndpoints
     private const int MaxBodyBytes = 256 * 1024;
     private const string Unreadable = "Switchboard could not read the request. Reload the page and try again.";
     private const string NotThere = "This plan is no longer there. Reload the page.";
+    private const string CouldNotSave = "Switchboard could not save the approval. Try again.";
+
+    /// <summary>BA18: removes the reply this approval just wrote; false when it is still there.</summary>
+    private static bool TakeAway(string reply)
+    {
+        try
+        {
+            File.Delete(reply);
+            return !File.Exists(reply);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     internal const string NotStarted = "A6 is saved, but Switchboard could not save its batch, so nothing starts.";
     private static readonly string[] States = ["started", "starting", "waiting", "skipped", "failed", "removed"]; // BA21: the card's order.
 
@@ -129,6 +145,11 @@ public static class BatchApprovalEndpoints
                 }
 
                 saved = BatchStarter.Replace(state, Record(name, id, repository!, issues, clock.GetUtcNow()));
+                if (!saved && TakeAway(Path.Combine(planFolder, "replies", name[(id.Length + 1)..] + ".json")))
+                {
+                    return PlanReplyEndpoint.Error(StatusCodes.Status500InternalServerError, CouldNotSave); // BA18: A6 can be given again.
+                }
+
                 plans.Touch(id); // BS20: the card shows the batch at once.
             }
             finally
