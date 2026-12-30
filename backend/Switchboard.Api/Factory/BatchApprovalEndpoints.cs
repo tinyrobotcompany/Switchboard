@@ -313,7 +313,7 @@ public static class BatchApprovalEndpoints
             return PlanReplyEndpoint.Error(StatusCodes.Status503ServiceUnavailable, "Could not read the batches.");
         }
 
-        var mine = records.Where(batch => Of(batch.Name) == id).ToList();
+        var mine = records.Where(batch => Of(batch.Name) == id && batch.Approved).ToList(); // BS19: only batches are listed.
         var batches = mine.Where(batch => batch.Record is null).Select(batch => (object)new { name = batch.Name, unreadable = true })
             .Concat(mine.Where(batch => batch.Record is not null)
                 .OrderByDescending(batch => DateTimeOffset.Parse((string)batch.Record!["approvedAt"]!, CultureInfo.InvariantCulture))
@@ -352,7 +352,7 @@ public static class BatchApprovalEndpoints
         }
 
         var newest = records
-            .Where(batch => batch.Record is not null && Of(batch.Name) == planId)
+            .Where(batch => batch.Record is not null && batch.Approved && Of(batch.Name) == planId)
             .MaxBy(batch => DateTimeOffset.Parse((string)batch.Record!["approvedAt"]!, CultureInfo.InvariantCulture))?.Record;
         if (newest is null)
         {

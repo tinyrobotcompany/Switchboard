@@ -70,7 +70,8 @@ public sealed partial class BatchStarter(
     private string RunsFolder => FactoryEndpoints.RunsFolder(StateDirectory);
 
     /// <summary>A record as read: its name and path, and its content, or null when it is refused (BS3).</summary>
-    internal sealed record Batch(string Name, string Path, JsonObject? Record);
+    /// <summary>A record, or null when refused (BS3); Approved while its A6 reply is there (BS19).</summary>
+    internal sealed record Batch(string Name, string Path, JsonObject? Record, bool Approved = true);
 
     private enum Outcome { Done, Full }
 
@@ -143,6 +144,7 @@ public sealed partial class BatchStarter(
         }
 
         foreach (var batch in settled
+            .Where(batch => batch.Approved) // BS19: nothing new starts from a record without its reply.
             .OrderBy(batch => Time(batch.Record!["approvedAt"]))
             .ThenBy(batch => batch.Name, StringComparer.Ordinal))
         {
@@ -253,10 +255,7 @@ public sealed partial class BatchStarter(
 
             var name = file[..^5];
             var record = Read(path, name);
-            if (record is null || Approved(stateDirectory, name, record))
-            {
-                found.Add(new Batch(name, path, record)); // BS19: a record without its approveBatch reply is not a batch.
-            }
+            found.Add(new Batch(name, path, record, record is null || Approved(stateDirectory, name, record))); // BS19
         }
 
         return found;
@@ -270,7 +269,10 @@ public sealed partial class BatchStarter(
     /// BA18, BA5, BA17: what <paramref name="batch"/> holds. A record still paused from saving whose reply was never written
     /// is what an interrupted approval left, so it holds nothing; with its reply, A6 is answered and it holds its issues.
     /// </summary>
-    internal static IEnumerable<int> Held(string stateDirectory, Batch batch) => Held(batch.Record!);
+    /// <summary>BS19: a record without its reply holds only the issues it is starting; its waiting issues are free.</summary>
+    internal static IEnumerable<int> Held(string stateDirectory, Batch batch) => batch.Approved
+        ? Held(batch.Record!)
+        : Entries(batch.Record!).Where(entry => Text(entry["state"]) == "starting").Select(entry => Int(entry["issue"])!.Value);
 
     private const long MaxReplyBytes = 64 * 1024;
 
@@ -307,7 +309,7 @@ public sealed partial class BatchStarter(
             try
             {
                 var info = new FileInfo(path);
-                if (!info.Exists || info.Length > MaxReplyBytes || info.LinkTarget is not null || new DirectoryInfo(System.IO.Path.GetDirectoryName(path)!).LinkTarget is not null
+                if (!info.Exists || info.Length == 0 || info.Length > MaxReplyBytes || info.LinkTarget is not null // BS19: a pipe never blocks the read. || new DirectoryInfo(System.IO.Path.GetDirectoryName(path)!).LinkTarget is not null
                     || new DirectoryInfo(replies).LinkTarget is not null)
                 {
                     continue;
@@ -621,7 +623,7 @@ public sealed partial class BatchStarter(
             try
             {
                 var record = Read(batch.Path, batch.Name);
-                if (record is null || record["paused"] is not null || plans.Find(Text(record["plan"])!) is null)
+                if (record is null || record["paused"] is not null || plans.Find(Text(record["plan"])!) is null || !Approved(StateDirectory, batch.Name, record))
                 {
                     return Outcome.Done; // BS12, BS14.
                 }

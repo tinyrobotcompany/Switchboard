@@ -20,9 +20,10 @@ two or three ready issues at A6, see the first two start, close one terminal, an
 - BS1 A batch is one file, `<state>/factory/batches/<name>.json`, private to Simon (folder `0700`, file `0600`), with
   `<name>` = `<plan id>-A6-r<approval revision>`. Only Switchboard writes it, and only through the A6 picker's approval
   (created new, or over a file of that name that BS19 does not count; its later changes, a removal or a resume, follow
-  BS4 too) and the starter (BS6 to BS14). Nothing in a plan folder, which agents write, ever creates, changes or starts
-  a batch: a reply file there can only stop one (BS19), never start it. When the starter writes a record it takes the
-  group and other permissions off the folder and the file; it never adds any.
+  BS4 too) and the starter (BS6 to BS14). Nothing in a plan folder, which agents write, ever creates or changes a batch,
+  and a reply file there never starts one that Switchboard did not record: it can only stop one (BS19). Agents run as
+  Simon's own user, so these files guard against mistakes, not against an agent set on harm. When the starter writes a
+  record it takes the group and other permissions off the folder and the file; it never adds any.
 - BS2 Its fields: `schemaVersion` 1, `name` (its own file name without `.json`), `plan` (the plan id), `repository`
   (`owner/name`, passing FB19), `approvedAt`, `paused` (null, or exactly `{ "at", "reason" }`), and `issues`: 1 to 20
   entries in Simon's order, each exactly `{ "issue": N, "state", "at", "reason", "terminal" }`, every issue once.
@@ -124,10 +125,13 @@ two or three ready issues at A6, see the first two start, close one terminal, an
 - BS18 macOS and Linux only, as FR. The starter never throws out of its round: a failure is logged without values from
   GitHub or the plan and the next round runs.
 - BS19 A record counts only while its A6 reply is there: `A6-r<revision>.json` in the plan's `replies/` or
-  `replies/done/` (`<state>/plans/<plan>`, never a link), of kind `approveBatch`, for that plan and revision, with the
-  record's issues in the record's order. A record without it, because A6 was answered another way, its reply was taken
-  away, or because the plan was archived or deleted, is not a batch: the starter starts nothing from it, it holds no
-  issues (BA5, BA17, FR16), and it is not listed (BA20, BA21). A record that cannot be read is still refused (BS3).
+  `replies/done/` (`<state>/plans/<plan>`, never a link, and a regular file that is not empty, so reading it can never
+  block), of kind `approveBatch`, for that plan and revision, with the record's issues in the record's order. A record
+  without it, because A6 was answered another way, its reply was taken away, or because the plan was archived or
+  deleted, is not a batch: the starter starts nothing new from it, its `waiting` issues are free again (BA5, BA17,
+  FR16), and it is not listed (BA20, BA21). It still counts for what already happened: its `starting` issues are settled
+  (BS6) and still held, and its `starting` and `started` issues are still seen by BS11, so nothing is started twice. A
+  record that cannot be read is still refused (BS3).
 - BS20 Every record the starter or the approval writes or takes away tells open pages its plan changed, so the plan's
   card shows its batch (BA21) without a reload.
 

@@ -547,6 +547,49 @@ public sealed class BatchApprovalTests : BatchStarterTestBase
     }
 
     [Fact]
+    public async Task A_pipe_where_the_reply_goes_never_blocks_a_read() // BS19, BS15
+    {
+        WriteBatch(Record([Entry(12)], name: "other-plan-A6-r2", plan: "other-plan"), reply: false);
+        var replies = Path.Combine(state.Plans, "other-plan", "replies");
+        Directory.CreateDirectory(replies);
+        using (var mkfifo = System.Diagnostics.Process.Start("mkfifo", Path.Combine(replies, "A6-r2.json")))
+        {
+            await mkfifo.WaitForExitAsync();
+            Assert.Equal(0, mkfifo.ExitCode);
+        }
+
+        var board = await ReadBoardAsync().WaitAsync(TimeSpan.FromSeconds(30)); // TT5: a wait for what does happen.
+
+        Assert.Empty(board["inBatch"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task A_record_without_its_reply_still_stops_its_started_issue_from_starting_twice() // BS19, BS11
+    {
+        WriteBatch(Record([Entry(12, "started", terminal: Guid.NewGuid().ToString("D"))], name: "other-plan-A6-r2", plan: "other-plan"), reply: false);
+        WriteBatch(Record([Entry(12)], name: Record41, plan: Plan)); // Another batch, with its reply, waiting for #12.
+
+        await RoundAsync();
+
+        Assert.DoesNotContain(12, StartedIssues());
+        Assert.Equal("skipped", StateOf(12, Record41));
+    }
+
+    [Fact]
+    public async Task A_record_without_its_reply_holds_and_settles_the_issue_it_is_starting() // BS19, BS6, BA5
+    {
+        WriteBatch(Record([Entry(12, "starting", terminal: Guid.NewGuid().ToString("D")), Entry(14)], name: "other-plan-A6-r2", plan: "other-plan"), reply: false);
+
+        Assert.Equal([12], (await ReadBoardAsync())["inBatch"]!.AsArray().Select(n => (int)n!)); // #14 is free, #12 is still held.
+
+        await RoundAsync();
+
+        Assert.Equal("failed", StateOf(12, "other-plan-A6-r2")); // Its terminal never appeared: settled as for any batch.
+        Assert.Equal("waiting", StateOf(14, "other-plan-A6-r2"));
+        AssertNothingStarted();
+    }
+
+    [Fact]
     public async Task A_plan_folder_that_is_a_link_gives_no_record_its_reply() // BS19
     {
         var record = Record([Entry(12)], name: "other-plan-A6-r2", plan: "other-plan");
