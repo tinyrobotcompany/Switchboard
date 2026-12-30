@@ -25,6 +25,7 @@ public static partial class PlanReplyEndpoint
     private const int ReplyFileLimit = 16 * 1024; // LIMITS.replyFile in .github/scripts/plan-contracts.mjs
     private const string Unreadable = "Switchboard could not read the request. Reload the page and try again.";
     private const string NotThere = "This plan is no longer there. Reload the page.";
+    internal const string BatchOnly = "A6 is given by choosing the issues to build.";
     private const UnixFileMode FolderMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
     private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private static readonly JsonSerializerOptions FileJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -70,6 +71,12 @@ public static partial class PlanReplyEndpoint
                 return Error(StatusCodes.Status409Conflict, problem);
             }
 
+            // BA15: under standard 4, A6 is given only by choosing the issues to build, never by a plain approve.
+            if (send.Replies.Any(reply => reply is { Kind: "approve", Target: "A6" }) && PlanReplies.ApprovesBatch(good.Plan, good.Workflow))
+            {
+                return Error(StatusCodes.Status409Conflict, BatchOnly);
+            }
+
             if (send.Replies.Any(reply => reply.Target == "A3")
                 && (new PlanFolder(options.Value.StateDirectory).ReadOutput(id, "adrs") is not OutputRead.Good draft
                     || draft.Revision != good.Plan.GetProperty("revision").GetInt64()))
@@ -96,20 +103,9 @@ public static partial class PlanReplyEndpoint
             // AR3. Validate what the tab saw first, then use one revision for both the file and its contents.
             send = send with { Revision = PlanReplies.ReplyRevision(good.Plan) };
 
-            // A reply the planner has not read yet is never sent again, whatever revision it was for (R23, APB11);
-            // comments are never held back by it.
-            var unread = PlanView.Unread(Path.Combine(planFolder, "replies"));
-            if (send.Replies.FirstOrDefault(reply => reply.Kind != "comment" && unread.Contains(reply.Target)) is { } again)
+            if (AlreadyDecided(planFolder, send) is { } decided)
             {
-                return Error(StatusCodes.Status409Conflict, $"{again.Target} is already sent: the planner has not read it yet.");
-            }
-
-            // Read but not yet recorded: the planner moves a reply to done/ only after writing the next revision, but a
-            // decision for this revision is never given twice either way (APB10).
-            if (send.Replies.FirstOrDefault(reply => reply.Kind != "comment"
-                    && File.Exists(Path.Combine(planFolder, "replies", "done", $"{reply.Target}-r{send.Revision}.json"))) is { } done)
-            {
-                return Error(StatusCodes.Status409Conflict, $"{done.Target} is already answered");
+                return decided;
             }
 
             var written = Write(Path.Combine(planFolder, "replies"), id, send);
@@ -125,20 +121,50 @@ public static partial class PlanReplyEndpoint
             gate.Release();
         }
 
+        return await NotifyAsync(planner, send.Replies.Count, notices);
+    }
+
+    /// <summary>
+    /// A decision the planner has not read yet is never sent again, whatever revision it was for (R23, APB11), and a
+    /// decision already read for this revision is never given twice (APB10); comments are never held back. Null when
+    /// the send may go on. Call under the plan's lock, with the send at its reply revision (AR3).
+    /// </summary>
+    internal static IResult? AlreadyDecided(string planFolder, Send send)
+    {
+        var unread = PlanView.Unread(Path.Combine(planFolder, "replies"));
+        if (send.Replies.FirstOrDefault(reply => reply.Kind != "comment" && unread.Contains(reply.Target)) is { } again)
+        {
+            return Error(StatusCodes.Status409Conflict, $"{again.Target} is already sent: the planner has not read it yet.");
+        }
+
+        // Read but not yet recorded: the planner moves a reply to done/ only after writing the next revision, but a
+        // decision for this revision is never given twice either way (APB10).
+        if (send.Replies.FirstOrDefault(reply => reply.Kind != "comment"
+                && File.Exists(Path.Combine(planFolder, "replies", "done", $"{reply.Target}-r{send.Revision}.json"))) is { } done)
+        {
+            return Error(StatusCodes.Status409Conflict, $"{done.Target} is already answered");
+        }
+
+        return null;
+    }
+
+    /// <summary>Tells the plan's recorded planner with the fixed notice line (APB12), and answers how it went.</summary>
+    internal static async Task<IResult> NotifyAsync(string? planner, int count, PlannerNotices notices)
+    {
         if (planner is null)
         {
-            return Results.Json(new { sent = send.Replies.Count, notice = "plannerUnknown", message = "Saved. Switchboard does not know this plan's planner: connect it from the plan's card." }, statusCode: StatusCodes.Status202Accepted); // CP7
+            return Results.Json(new { sent = count, notice = "plannerUnknown", message = "Saved. Switchboard does not know this plan's planner: connect it from the plan's card." }, statusCode: StatusCodes.Status202Accepted); // CP7
         }
 
         var notice = await notices.RequestAsync(planner, CancellationToken.None);
         return notice == NoticeState.PlannerEnded
-            ? Results.Json(new { sent = send.Replies.Count, notice = "plannerEnded", message = "Saved. Its planner has ended: start it again to read them." }, statusCode: StatusCodes.Status202Accepted)
-            : Results.Json(new { sent = send.Replies.Count, notice = notice == NoticeState.Sent ? "sent" : "waiting" }, statusCode: StatusCodes.Status201Created);
+            ? Results.Json(new { sent = count, notice = "plannerEnded", message = "Saved. Its planner has ended: start it again to read them." }, statusCode: StatusCodes.Status202Accepted)
+            : Results.Json(new { sent = count, notice = notice == NoticeState.Sent ? "sent" : "waiting" }, statusCode: StatusCodes.Status201Created);
     }
 
     /// <summary>Writes every reply, or none: on any failure the files this send made are removed, and only those.</summary>
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
-    private static IResult? Write(string folder, string id, Send send)
+    internal static IResult? Write(string folder, string id, Send send)
     {
         try
         {
@@ -169,6 +195,14 @@ public static partial class PlanReplyEndpoint
                 ["kind"] = reply.Kind, ["target"] = reply.Target, ["text"] = reply.Text,
                 ["part"] = reply.Part is { } part ? new JsonObject { ["output"] = part.Output, ["id"] = part.Id } : null,
             }, FileJson);
+            if (reply.Issues is { } issues)
+            {
+                // BA16: approveBatch carries the issues in Simon's order, after the fields every reply has.
+                var withIssues = JsonNode.Parse(json)!.AsObject();
+                withIssues["issues"] = new JsonArray([.. issues.Select(issue => (JsonNode)issue)]);
+                json = JsonSerializer.Serialize(withIssues, FileJson);
+            }
+
             if (System.Text.Encoding.UTF8.GetByteCount(json) > ReplyFileLimit)
             {
                 return Error(StatusCodes.Status400BadRequest, $"Keep the answer to {reply.Target} shorter.");
@@ -220,6 +254,16 @@ public static partial class PlanReplyEndpoint
             {
                 var kind = item.GetProperty("kind").GetString();
                 var target = item.GetProperty("target").GetString();
+                if (kind == "approveBatch")
+                {
+                    return (null, Error(StatusCodes.Status409Conflict, BatchOnly)); // BA15: through the A6 picker only.
+                }
+
+                if (item.TryGetProperty("issues", out _))
+                {
+                    return (null, Error(StatusCodes.Status400BadRequest, Unreadable)); // BA15: only an approveBatch has issues.
+                }
+
                 var text = item.GetProperty("text") is { ValueKind: JsonValueKind.String } t ? t.GetString() : null;
                 if (item.GetProperty("text").ValueKind is not (JsonValueKind.String or JsonValueKind.Null) || kind is null || target is null)
                 {
@@ -345,7 +389,7 @@ public static partial class PlanReplyEndpoint
         return length > MaxBodyBytes ? null : buffer[..length];
     }
 
-    private static IResult Error(int status, string message) => TypedResults.Json(new { error = message }, statusCode: status);
+    internal static IResult Error(int status, string message) => TypedResults.Json(new { error = message }, statusCode: status);
 
     [GeneratedRegex("^[QF]-[0-9]{2}$")]
     private static partial Regex QuestionId();
@@ -363,7 +407,7 @@ public static partial class PlanReplyEndpoint
 
     private static bool IsApproval(string kind) => kind is "approve" or "requestChanges" or "comment";
 
-    private sealed record Reply(string Kind, string Target, string? Text, PlanReplyPart? Part);
+    internal sealed record Reply(string Kind, string Target, string? Text, PlanReplyPart? Part, IReadOnlyList<long>? Issues = null);
 
-    private sealed record Send(long Revision, IReadOnlyList<Reply> Replies);
+    internal sealed record Send(long Revision, IReadOnlyList<Reply> Replies);
 }

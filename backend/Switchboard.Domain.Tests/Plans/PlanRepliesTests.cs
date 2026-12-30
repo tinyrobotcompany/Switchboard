@@ -44,7 +44,8 @@ public sealed class PlanRepliesTests
             (string)given["kind"]!,
             (string)given["target"]!,
             (string?)given["text"],
-            given["part"] is JsonObject part ? new PlanReplyPart((string)part["output"]!, (string)part["id"]!) : null); // APB8
+            given["part"] is JsonObject part ? new PlanReplyPart((string)part["output"]!, (string)part["id"]!) : null, // APB8
+            Issues: given["issues"] is JsonArray issues ? [.. issues.Select(issue => (long)issue!)] : null); // BA15: approveBatch
 
         Assert.Equal((string?)item["problem"], PlanReplies.Problems(reply, PlanFixtures.Element(plan)).FirstOrDefault());
     }
