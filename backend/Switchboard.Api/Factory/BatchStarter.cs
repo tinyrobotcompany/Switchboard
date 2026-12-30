@@ -262,6 +262,27 @@ public sealed partial class BatchStarter(
     internal static IEnumerable<int> Held(JsonObject record) =>
         Entries(record).Where(entry => Text(entry["state"]) is "waiting" or "starting").Select(entry => Int(entry["issue"])!.Value);
 
+    /// <summary>
+    /// BA18, BA5, BA17: what <paramref name="batch"/> holds. A record still paused from saving whose reply was never written
+    /// is what an interrupted approval left, so it holds nothing; with its reply, A6 is answered and it holds its issues.
+    /// </summary>
+    internal static IEnumerable<int> Held(string stateDirectory, Batch batch) => Orphaned(stateDirectory, batch) ? [] : Held(batch.Record!);
+
+    private static bool Orphaned(string stateDirectory, Batch batch)
+    {
+        var record = batch.Record!;
+        var at = batch.Name.LastIndexOf("-A6-r", StringComparison.Ordinal);
+        if (record["paused"] is not JsonObject paused || Text(paused["reason"]) != BatchApprovalEndpoints.Saving || at <= 0
+            || Text(record["plan"]) != batch.Name[..at])
+        {
+            return false;
+        }
+
+        var reply = $"A6-r{batch.Name[(at + "-A6-r".Length)..]}.json";
+        var replies = Path.Combine(stateDirectory, "plans", batch.Name[..at], "replies");
+        return !File.Exists(Path.Combine(replies, reply)) && !File.Exists(Path.Combine(replies, "done", reply));
+    }
+
     internal enum Created { Yes, Taken, Failed }
 
     /// <summary>

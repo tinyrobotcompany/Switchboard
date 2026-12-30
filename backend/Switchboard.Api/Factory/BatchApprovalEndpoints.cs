@@ -216,7 +216,7 @@ public static class BatchApprovalEndpoints
 
         var held = records
             .Where(batch => string.Equals((string)batch.Record!["repository"]!, repository, StringComparison.OrdinalIgnoreCase))
-            .SelectMany(batch => BatchStarter.Held(batch.Record!))
+            .SelectMany(batch => BatchStarter.Held(state, batch))
             .ToHashSet();
         return issues.FirstOrDefault(issue => held.Contains((int)issue)) is var taken and > 0 ? $"#{taken} is already waiting in a batch." : null;
     }
@@ -344,10 +344,19 @@ public static class BatchApprovalEndpoints
         };
     }
 
-    /// <summary>BA21: the plan's newest readable batch, summed up for its card; null when it has none.</summary>
+    /// <summary>
+    /// BA21: the plan's newest readable batch, summed up for its card; null when it has none. A record of the plan that
+    /// cannot be read comes first, since it stops every start (BS3): <c>{ name, unreadable: true }</c>.
+    /// </summary>
     public static object? Summary(string stateDirectory, string planId)
     {
-        var newest = BatchStarter.Records(stateDirectory)
+        var records = BatchStarter.Records(stateDirectory);
+        if (records.FirstOrDefault(batch => batch.Record is null && Of(batch.Name) == planId) is { } unreadable)
+        {
+            return new { name = unreadable.Name, unreadable = true };
+        }
+
+        var newest = records
             .Where(batch => batch.Record is not null && Of(batch.Name) == planId)
             .MaxBy(batch => DateTimeOffset.Parse((string)batch.Record!["approvedAt"]!, CultureInfo.InvariantCulture))?.Record;
         if (newest is null)

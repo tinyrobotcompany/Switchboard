@@ -112,7 +112,7 @@ public static partial class FactoryEndpoints
         // BA5: the issues an unfinished batch of this repository holds, so the A6 picker never offers them again.
         var inBatch = BatchStarter.Records(local.Value.StateDirectory)
             .Where(batch => batch.Record is not null && string.Equals((string)batch.Record["repository"]!, repository, StringComparison.OrdinalIgnoreCase))
-            .SelectMany(batch => BatchStarter.Held(batch.Record!))
+            .SelectMany(batch => BatchStarter.Held(local.Value.StateDirectory, batch))
             .Distinct()
             .Order();
         return Results.Json(new

@@ -457,6 +457,39 @@ public sealed class BatchApprovalTests : BatchStarterTestBase
         Assert.Null(ReadBatch(Record41)["paused"]);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("replies")]
+    [InlineData("replies/done")]
+    public async Task A_record_paused_from_saving_holds_its_issues_only_once_its_reply_exists(string? reply) // BA18, BA5, BA17
+    {
+        // Without its reply the record is what an interrupted approval left (review on #263): it holds nothing. With its
+        // reply, A6 is answered and only its restart failed: it still holds its issues.
+        var saving = new JsonObject { ["at"] = "2026-12-26T08:00:00.0000000+00:00", ["reason"] = BatchApprovalEndpoints.Saving };
+        WriteBatch(Record([Entry(12)], name: "other-plan-A6-r2", plan: "other-plan", paused: saving));
+        if (reply is not null)
+        {
+            var at = Path.Combine(state.Plans, "other-plan", reply);
+            Directory.CreateDirectory(at);
+            File.WriteAllText(Path.Combine(at, "A6-r2.json"), "{}");
+        }
+
+        var inBatch = (await ReadBoardAsync())["inBatch"]!.AsArray().Select(n => (int)n!).ToArray();
+        using var response = await ApproveAsync(12);
+
+        if (reply is null)
+        {
+            Assert.Empty(inBatch);
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        }
+        else
+        {
+            Assert.Equal([12], inBatch);
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Equal("#12 is already waiting in a batch.", await ErrorOf(response));
+        }
+    }
+
     [Fact]
     public async Task A_batches_folder_that_cannot_be_read_breaks_no_plan_read() // BA20, BA21, BA5, BA17
     {
@@ -648,6 +681,20 @@ public sealed class BatchApprovalTests : BatchStarterTestBase
 
         Assert.Equal(
             """{"name":"coding-factory-A6-r35","issues":3,"counts":{"waiting":2,"failed":1},"paused":"Its Agent in Chief ended within a minute."}""",
+            entries.Single(entry => (string)entry!["plan"]!["id"]! == Plan)!["batch"]!.ToJsonString());
+    }
+
+    [Fact]
+    public async Task A_plan_with_a_batch_record_that_cannot_be_read_says_so_in_the_list() // BA21, BS3 (review on #264)
+    {
+        WriteBatch(Record([Entry(12, "started", terminal: Guid.NewGuid().ToString("D"))], name: "coding-factory-A6-r30", plan: Plan, approvedAt: "2026-12-20T08:00:00.0000000+00:00"));
+        Directory.CreateDirectory(Batches);
+        File.WriteAllText(Path.Combine(Batches, "coding-factory-A6-r35.json"), "{\"schemaVersion\":1,");
+        File.WriteAllText(Path.Combine(Batches, "other-plan-A6-r2.json"), "{\"schemaVersion\":1,"); // Another plan's.
+
+        var entries = await ReadPlanListAsync();
+
+        Assert.Equal("""{"name":"coding-factory-A6-r35","unreadable":true}""",
             entries.Single(entry => (string)entry!["plan"]!["id"]! == Plan)!["batch"]!.ToJsonString());
     }
 
