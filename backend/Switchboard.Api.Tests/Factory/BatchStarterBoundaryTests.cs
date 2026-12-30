@@ -636,7 +636,7 @@ public sealed class BatchStarterBoundaryTests : BatchStarterTestBase
     }
 
     [Fact]
-    public async Task A_record_with_a_repeated_field_is_refused_and_single_starts_still_work() // BS3, FR unchanged
+    public async Task A_record_with_a_repeated_field_is_refused_and_single_starts_wait() // BS3, FR16: it may hold the issue
     {
         KnownSwitchboard();
         Directory.CreateDirectory(Batches);
@@ -653,7 +653,9 @@ public sealed class BatchStarterBoundaryTests : BatchStarterTestBase
         request.Headers.Add("Origin", SwitchboardFactory.LocalOrigin);
         SwitchboardFactory.WithCookie(request, await app.SignInAsync(client));
         using var response = await client.SendAsync(request);
-        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("A batch cannot be read, so #14 cannot be started now.", await response.Content.ReadAsStringAsync());
+        Assert.Empty(terminals.Starts);
     }
 
     [Fact]

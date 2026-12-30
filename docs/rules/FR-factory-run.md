@@ -89,7 +89,8 @@ is going. A third start while two runs are going is refused in words.
   refused from the field (FB29) changes none of them. An Open in Sessions check that ends after a board read began
   does nothing.
 - FR16 An issue that a batch holds (`waiting` or `starting`, BA5) is not started on its own: "#<n> is waiting in a
-  batch." The batch starts it.
+  batch." The batch starts it. While a batch record cannot be read (BS3), it may hold the issue, so nothing is started on
+  its own: "A batch cannot be read, so #<n> cannot be started now."
 
 ## Out of scope
 

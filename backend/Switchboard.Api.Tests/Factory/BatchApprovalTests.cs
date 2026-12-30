@@ -412,84 +412,68 @@ public sealed class BatchApprovalTests : BatchStarterTestBase
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 
-    // ---- BA18: what is written, and what is undone ----
+    // ---- BA18, BS19: the reply first, then the record; a record counts only with its reply ----
 
     [Fact]
-    public async Task A_record_name_that_is_taken_writes_nothing() // BA18, BS1
+    public async Task A_record_left_without_its_reply_is_replaced_by_the_next_approval() // BA18, BS1, BS19
     {
-        // A record whose issue already left "waiting" is never replaced, even with no reply beside it.
-        var path = WriteBatch(Record([Entry(15, "started", terminal: "aic-15")], name: Record41, plan: Plan));
-        var before = File.ReadAllText(path);
-
-        using var response = await ApproveAsync(12);
-
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Equal("A6 is already answered.", await ErrorOf(response));
-        Assert.Equal(before, File.ReadAllText(path));
-        Assert.Empty(ReplyFiles());
-        Assert.Empty(Notices());
-    }
-
-    [Fact]
-    public async Task A_record_left_without_its_reply_is_replaced_by_the_next_approval() // BA18
-    {
-        // What a failed approval leaves when Switchboard stops between the record and the reply: nothing started from it.
-        WriteBatch(Record([Entry(15)], name: Record41, plan: Plan));
+        // Not a batch, since its reply is not there, so the approval writes over it, whatever its entries say.
+        WriteBatch(Record([Entry(15, "started", terminal: Guid.NewGuid().ToString("D"))], name: Record41, plan: Plan), reply: false);
 
         using var response = await ApproveAsync(12);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         Assert.Equal([12], ReadBatch(Record41)["issues"]!.AsArray().Select(entry => (int)entry!["issue"]!));
+        Assert.Equal("waiting", StateOf(12, Record41));
         Assert.Equal(["A6-r41.json"], ReplyFiles());
     }
 
-    [Fact]
-    public async Task A_record_still_paused_from_saving_starts_nothing_until_approved_again() // BA18
+    [Theory]
+    [InlineData("no reply")]
+    [InlineData("A6 answered another way")]
+    [InlineData("a reply for other issues")]
+    [InlineData("the plan archived")]
+    public async Task A_record_without_its_approveBatch_reply_starts_nothing_holds_nothing_and_is_not_listed(string why) // BS19, BA5, BA20, BA21
     {
-        // An approval stopped after its record but before its reply: the record is still paused, so nothing starts.
-        var saving = new JsonObject { ["at"] = "2026-12-26T08:00:00.0000000+00:00", ["reason"] = BatchApprovalEndpoints.Saving };
-        WriteBatch(Record([Entry(15)], name: Record41, plan: Plan, paused: saving));
+        var record = Record([Entry(12)], name: "coding-factory-A6-r30", plan: Plan);
+        WriteBatch(record, reply: false);
+        switch (why)
+        {
+            case "A6 answered another way":
+                WriteReply(record, kind: "requestChanges");
+                break;
+            case "a reply for other issues":
+                WriteReply(Record([Entry(14)], name: "coding-factory-A6-r30", plan: Plan));
+                break;
+            case "the plan archived":
+                WriteReply(record);
+                var archive = Path.Combine(state.Root, "archive", "plans", Plan);
+                Directory.CreateDirectory(archive);
+                Directory.Move(Replies, Path.Combine(archive, "replies"));
+                break;
+        }
 
         await RoundAsync();
-        AssertNothingStarted();
 
-        using var response = await ApproveAsync(12);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        Assert.Null(ReadBatch(Record41)["paused"]);
+        AssertNothingStarted();
+        Assert.Empty((await ReadBoardAsync())["inBatch"]!.AsArray());
+        Assert.Empty((await ReadBatchesAsync()).Body!["batches"]!.AsArray());
+        Assert.Null(Assert.Single(await ReadPlanListAsync(), entry => (string?)entry!["plan"]!["id"] == Plan)!["batch"]);
     }
 
     [Theory]
-    [InlineData(null)]
     [InlineData("replies")]
     [InlineData("replies/done")]
-    public async Task A_record_paused_from_saving_holds_its_issues_only_once_its_reply_exists(string? reply) // BA18, BA5, BA17
+    public async Task A_record_with_its_reply_holds_its_issues(string folder) // BS19, BA5, BA17
     {
-        // Without its reply the record is what an interrupted approval left (review on #263): it holds nothing. With its
-        // reply, A6 is answered and only its restart failed: it still holds its issues.
-        var saving = new JsonObject { ["at"] = "2026-12-26T08:00:00.0000000+00:00", ["reason"] = BatchApprovalEndpoints.Saving };
-        WriteBatch(Record([Entry(12)], name: "other-plan-A6-r2", plan: "other-plan", paused: saving));
-        Directory.CreateDirectory(Path.Combine(state.Plans, "other-plan")); // The plan is there (BS19: with none, it holds).
-        if (reply is not null)
-        {
-            var at = Path.Combine(state.Plans, "other-plan", reply);
-            Directory.CreateDirectory(at);
-            File.WriteAllText(Path.Combine(at, "A6-r2.json"), "{}");
-        }
+        var record = Record([Entry(12)], name: "other-plan-A6-r2", plan: "other-plan"); // Another plan: its reply is not this A6's.
+        WriteBatch(record, reply: false);
+        WriteReply(record, folder);
 
-        var inBatch = (await ReadBoardAsync())["inBatch"]!.AsArray().Select(n => (int)n!).ToArray();
+        Assert.Equal([12], (await ReadBoardAsync())["inBatch"]!.AsArray().Select(n => (int)n!));
         using var response = await ApproveAsync(12);
-
-        if (reply is null)
-        {
-            Assert.Empty(inBatch);
-            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        }
-        else
-        {
-            Assert.Equal([12], inBatch);
-            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-            Assert.Equal("#12 is already waiting in a batch.", await ErrorOf(response));
-        }
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("#12 is already waiting in a batch.", await ErrorOf(response));
     }
 
     [Fact]
@@ -519,7 +503,28 @@ public sealed class BatchApprovalTests : BatchStarterTestBase
     }
 
     [Fact]
-    public async Task A_reply_that_cannot_be_created_takes_the_record_away_again() // BA18, BA25 (e)
+    public async Task A_record_that_cannot_be_written_leaves_A6_answered_and_says_nothing_starts() // BA18
+    {
+        Directory.CreateDirectory(Batches, OwnerOnlyFolder);
+        File.SetUnixFileMode(Batches, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            using var response = await ApproveAsync(12);
+
+            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+            Assert.Equal(BatchApprovalEndpoints.NotStarted, await ErrorOf(response));
+            Assert.Equal(["A6-r41.json"], ReplyFiles()); // A6 is answered,
+            Assert.Equal([Planner], Notices()); // and the planner told,
+            Assert.Empty(BatchFiles()); // but there is no batch.
+        }
+        finally
+        {
+            File.SetUnixFileMode(Batches, OwnerOnlyFolder);
+        }
+    }
+
+    [Fact]
+    public async Task A_reply_that_cannot_be_created_writes_no_record() // BA18, BA25 (e)
     {
         Directory.CreateDirectory(Replies);
         File.SetUnixFileMode(Replies, UnixFileMode.UserRead | UnixFileMode.UserExecute);
@@ -672,85 +677,21 @@ public sealed class BatchApprovalTests : BatchStarterTestBase
 
     // ---- Review findings on #263 (BA17, BA18, BS19, BS20, FR16) ----
 
-    private static JsonObject SavingPause() => new() { ["at"] = "2026-12-26T08:00:00.0000000+00:00", ["reason"] = BatchApprovalEndpoints.Saving };
-
     [Fact]
-    public async Task A_leftover_record_that_cannot_be_taken_away_asks_to_try_again() // BA18
+    public async Task A_single_start_waits_while_a_batch_record_cannot_be_read() // FR16, BS3
     {
-        WriteBatch(Record([Entry(15)], name: Record41, plan: Plan)); // Left by an approval that stopped before its reply.
-        File.SetUnixFileMode(Batches, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-        try
-        {
-            using var response = await ApproveAsync(12);
+        Directory.CreateDirectory(Batches);
+        File.WriteAllText(Path.Combine(Batches, "other-plan-A6-r2.json"), "{\"schemaVersion\":1,");
+        using var client = app.CreateLocalClient();
+        var cookie = await app.SignInAsync(client);
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/factory/runs") { Content = new StringContent($$"""{"repo":"{{Repo}}","issue":12}""", System.Text.Encoding.UTF8, "application/json") };
+        request.Headers.Add("Origin", SwitchboardFactory.LocalOrigin);
 
-            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-            Assert.Equal("Switchboard could not save the approval. Try again.", await ErrorOf(response));
-            Assert.Empty(ReplyFiles());
-            Assert.Empty(Notices());
-        }
-        finally
-        {
-            File.SetUnixFileMode(Batches, OwnerOnlyFolder);
-        }
-    }
+        using var response = await client.SendAsync(SwitchboardFactory.WithCookie(request, cookie));
 
-    [Theory]
-    [InlineData("plans/other-plan/replies")]
-    [InlineData("plans/other-plan/replies/done")]
-    [InlineData("archive/plans/other-plan/replies")]
-    [InlineData("archive/plans/other-plan/replies/done")]
-    public async Task A_record_paused_from_saving_whose_reply_exists_is_unpaused(string replies) // BS19, BA18
-    {
-        // The approval saved its reply but not the record again: A6 is answered, so the batch starts as approved.
-        WriteBatch(Record([Entry(12)], name: "other-plan-A6-r2", plan: "other-plan", paused: SavingPause()));
-        var at = Path.Combine(state.Root, replies);
-        Directory.CreateDirectory(at);
-        File.WriteAllText(Path.Combine(at, "A6-r2.json"), "{}");
-
-        await RoundAsync();
-
-        Assert.Null(ReadBatch("other-plan-A6-r2")["paused"]);
-        AssertNothingStarted(); // A plan that is not listed starts nothing (BS14).
-    }
-
-    [Fact]
-    public async Task A_listed_plans_record_paused_from_saving_whose_reply_exists_starts_as_approved() // BS19, BA18
-    {
-        WriteBatch(Record([Entry(12)], name: Record41, plan: Plan, paused: SavingPause()));
-        Directory.CreateDirectory(Replies);
-        File.WriteAllText(Path.Combine(Replies, "A6-r41.json"), "{}");
-
-        await RoundAsync();
-
-        Assert.Null(ReadBatch(Record41)["paused"]);
-        Assert.Equal([12], StartedIssues());
-    }
-
-    [Fact]
-    public async Task A_record_paused_from_saving_without_its_reply_stays_paused() // BS19, BA18
-    {
-        WriteBatch(Record([Entry(12)], name: "other-plan-A6-r2", plan: "other-plan", paused: SavingPause()));
-        Directory.CreateDirectory(Path.Combine(state.Plans, "other-plan", "replies"));
-
-        await RoundAsync();
-
-        Assert.Equal(BatchApprovalEndpoints.Saving, (string?)ReadBatch("other-plan-A6-r2")["paused"]!["reason"]);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("A batch cannot be read, so #12 cannot be started now.", JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("message").GetString());
         AssertNothingStarted();
-    }
-
-    [Theory]
-    [InlineData(false, true)] // No folder of the plan at all: it may have had its reply, so the record holds its issues.
-    [InlineData(true, false)] // Archived without its reply: what an interrupted approval left, so it holds nothing.
-    public async Task A_record_paused_from_saving_of_a_plan_no_longer_listed_holds_its_issues_unless_its_archive_shows_no_reply(bool archived, bool holds) // BS19, BA18
-    {
-        WriteBatch(Record([Entry(12)], name: "other-plan-A6-r2", plan: "other-plan", paused: SavingPause()));
-        if (archived) Directory.CreateDirectory(Path.Combine(state.Root, "archive", "plans", "other-plan"));
-
-        var inBatch = (await ReadBoardAsync())["inBatch"]!.AsArray().Select(n => (int)n!).ToArray();
-        using var response = await ApproveAsync(12);
-
-        Assert.Equal(holds ? [12] : [], inBatch);
-        Assert.Equal(holds ? HttpStatusCode.Conflict : HttpStatusCode.Created, response.StatusCode);
     }
 
     [Fact]
