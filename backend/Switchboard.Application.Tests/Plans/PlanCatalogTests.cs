@@ -177,7 +177,7 @@ public sealed class PlanCatalogTests
 
         catalog.Read("plan", State("plan", 1), null);
 
-        await waiting.WaitAsync(TimeSpan.FromSeconds(5));
+        await waiting.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.True(catalog.WaitForChangeAsync(0, CancellationToken.None).IsCompleted);
     }
 

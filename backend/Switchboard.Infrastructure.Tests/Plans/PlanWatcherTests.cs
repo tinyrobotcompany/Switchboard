@@ -34,6 +34,7 @@ public sealed class PlanWatcherTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Performance")] // TT1: CI only.
     public async Task A_rewritten_plan_file_reaches_the_catalog_within_a_second()
     {
         var id = state.AddFixture("good/plant-care-s3");
@@ -308,7 +309,7 @@ public sealed class PlanWatcherTests : IDisposable
             var c = state.ReadPlan("plan-c");
             c["revision"] = 7;
             state.WritePlan("plan-c", c);
-            Assert.True(cReading.Wait(TimeSpan.FromSeconds(5)));
+            Assert.True(cReading.Wait(TimeSpan.FromSeconds(30)));
 
             AddCopy("plan-b", "plan-a"); // Pushes plan-c past the limit while it is being read.
             await UntilAsync(() => { lock (refusals) return refusals.Contains(new PlanRefusal("plan-c", "too many plans")); });
@@ -485,6 +486,7 @@ public sealed class PlanWatcherTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Performance")] // TT1: CI only.
     public async Task Many_stalled_plans_hold_up_neither_the_start_nor_the_stop()
     {
         var ids = Enumerable.Range(0, 4).Select(i => state.AddFixture("good/plant-care-s3", $"stalled-{i}")).ToList();
@@ -541,7 +543,7 @@ public sealed class PlanWatcherTests : IDisposable
         lock (refusals) Assert.Contains(new PlanRefusal(id, "could not be opened"), refusals);
 
         // Nothing in the folder changes: the plan is read again once the cause has passed.
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         while (catalog.Find(id) is null)
         {
             await Task.Delay(50, limit.Token);
@@ -549,6 +551,7 @@ public sealed class PlanWatcherTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Performance")] // TT1: CI only.
     public async Task A_plan_whose_read_never_ends_delays_no_change_to_another_plan()
     {
         var stuck = state.AddFixture("good/plant-care-s3");
@@ -672,7 +675,7 @@ public sealed class PlanWatcherTests : IDisposable
 
     private static async Task UntilAsync(Func<bool> done)
     {
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         while (!done())
         {
             await Task.Delay(25, limit.Token);
@@ -681,7 +684,7 @@ public sealed class PlanWatcherTests : IDisposable
 
     private async Task WaitForAsync(Func<bool> done, long since)
     {
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         while (!done())
         {
             await catalog.WaitForChangeAsync(since, limit.Token);

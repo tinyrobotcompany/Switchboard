@@ -11,7 +11,7 @@ namespace Switchboard.Api.Tests.Terminals;
 /// </summary>
 public sealed class TerminalSocketTests : IDisposable
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
     private readonly FakeTerminalHost terminals = new();
     private readonly SwitchboardFactory factory = new();

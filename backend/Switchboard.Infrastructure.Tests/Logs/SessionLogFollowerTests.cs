@@ -356,7 +356,7 @@ public sealed class SessionLogFollowerTests : IDisposable
     }
 
     [Fact]
-    public async Task A_page_cancelled_while_waiting_for_another_loads_nothing()
+    public async Task A_page_cancelled_while_waiting_for_another_loads_nothing() // TT4
     {
         tree.WriteOld(tree.ClaudeFile("11111111-1111-1111-1111-111111111111"), Line("older") + "\n", DateTime.UtcNow.AddDays(-5));
         tree.WriteOld(tree.ClaudeFile("22222222-2222-2222-2222-222222222222"), Line("newer") + "\n", DateTime.UtcNow.AddDays(-3));
@@ -370,9 +370,11 @@ public sealed class SessionLogFollowerTests : IDisposable
         using var gone = new CancellationTokenSource();
         var second = follower.LoadAsync(1, gone.Token);
         await gone.CancelAsync(); // The browser went away while it waited.
-        release.Set();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
+        // TT4: the second page ends while the first still holds, so no machine is too slow for it; the guard only
+        // ends a broken test (a TimeoutException fails it).
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second.WaitAsync(TimeSpan.FromMinutes(1)));
+        release.Set();
         Assert.Equal(1, (await first).Loaded);
         Assert.Equal(1, follower.Remaining); // The second page was never read.
     }
@@ -487,14 +489,14 @@ public sealed class SessionLogFollowerTests : IDisposable
             if (sessionEvent.Raw == holdOn)
             {
                 meanwhile();
-                var arrived = inner.WaitForRawAsync(until, TimeSpan.FromSeconds(5)).ContinueWith(_ => { });
                 if (release is null)
                 {
-                    arrived.Wait();
+                    inner.WaitForRawAsync(until, RecordingSink.Patience).ContinueWith(_ => { }).Wait();
                 }
                 else
                 {
-                    Task.WaitAny(arrived, Task.Run(() => release.Wait(TimeSpan.FromSeconds(5))));
+                    // TT4: only the test lets the page go, however slow the machine; the guard only ends a broken test.
+                    release.Wait(TimeSpan.FromMinutes(1));
                 }
             }
         }
@@ -577,6 +579,12 @@ public sealed class SessionLogFollowerTests : IDisposable
         LogTree.Append(kept, Line("kept later") + "\n");
 
         await sink.WaitForRawAsync(Line("kept later"));
+    }
+
+    [Fact]
+    public void A_wait_for_an_event_that_does_arrive_allows_thirty_seconds() // TT5
+    {
+        Assert.Equal(TimeSpan.FromSeconds(30), RecordingSink.Patience);
     }
 
     [Fact]

@@ -26,7 +26,7 @@ public sealed class PlanEventTests : IDisposable
     }
 
     [Fact]
-    public async Task The_plans_follow_the_snapshot_and_a_change_arrives_within_a_second()
+    public async Task The_plans_follow_the_snapshot_and_a_change_arrives() // TT3
     {
         var id = state.AddFixture("good/plant-care-s3");
         using var client = factory.CreateLocalClient();
@@ -52,14 +52,33 @@ public sealed class PlanEventTests : IDisposable
 
         var plan = state.ReadPlan(id);
         plan["revision"] = 8;
-        var clock = Stopwatch.StartNew();
         state.WritePlan(id, plan);
-        var change = await stream.NextAsync(TimeSpan.FromSeconds(5));
-        clock.Stop();
+        var change = await stream.NextAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal("plan", change.Type);
         Assert.Equal(8, (int)JsonNode.Parse(change.Data)!["plan"]!["revision"]!);
         Assert.Equal("6f1c1b7e-2f4f-4c55-9d8a-3f1f1e0f9a01", (string?)JsonNode.Parse(change.Data)!["plannerTerminal"]); // PRR2: actual live update.
+    }
+
+    [Fact]
+    [Trait("Category", "Performance")] // TT1: CI only.
+    public async Task A_plan_change_arrives_within_a_second()
+    {
+        var id = state.AddFixture("good/plant-care-s3");
+        using var client = factory.CreateLocalClient();
+        var secret = await factory.SignInAsync(client);
+        await using var stream = await EventStreamClient.ConnectAsync(client, secret);
+        await stream.NextAsync(); // The snapshot.
+        await stream.NextAsync(); // The plan as it is.
+        var plan = state.ReadPlan(id);
+        plan["revision"] = 8;
+
+        var clock = Stopwatch.StartNew();
+        state.WritePlan(id, plan);
+        var change = await stream.NextAsync(TimeSpan.FromSeconds(30));
+        clock.Stop();
+
+        Assert.Equal(8, (int)JsonNode.Parse(change.Data)!["plan"]!["revision"]!);
         Assert.True(clock.Elapsed < Freshness, $"took {clock.Elapsed}");
     }
 
@@ -131,7 +150,7 @@ public sealed class PlanEventTests : IDisposable
         }
 
         Directory.Delete(Path.Combine(state.Plans, gone), recursive: true);
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         while (await ListsAsync(gone))
         {
             await Task.Delay(50, limit.Token);

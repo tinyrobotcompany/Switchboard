@@ -17,6 +17,7 @@ public sealed class SessionLogFollowerPerformanceTests(ITestOutputHelper output)
         sink);
 
     [Fact]
+    [Trait("Category", "Performance")] // TT1: CI only.
     public async Task Appended_lines_reach_the_sink_within_one_second_at_the_95th_percentile()
     {
         const int Lines = 24;
@@ -53,7 +54,33 @@ public sealed class SessionLogFollowerPerformanceTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Category", "Performance")] // TT1: CI only.
     public async Task Starts_in_under_three_seconds_with_a_year_of_history()
+    {
+        var files = WriteAYearOfHistory();
+
+        await using var follower = Follower();
+        var clock = Stopwatch.StartNew();
+        await follower.StartAsync();
+        clock.Stop();
+        output.WriteLine($"Start-up {clock.Elapsed.TotalMilliseconds:F0} ms for {files} old files");
+
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"Start-up took {clock.Elapsed.TotalMilliseconds:F0} ms for {files} files.");
+    }
+
+    [Fact]
+    public async Task Start_up_with_a_year_of_history_reads_the_recent_session_and_none_of_the_old_ones() // TT3
+    {
+        WriteAYearOfHistory();
+
+        await using var follower = Follower();
+        await follower.StartAsync();
+
+        Assert.Equal(["{\"type\":\"probe\",\"name\":\"recent\"}"], sink.Raws);
+    }
+
+    /// <summary>3,355 old session files and one recent one; returns how many old files were written.</summary>
+    private int WriteAYearOfHistory()
     {
         var files = 0;
         var day = new DateTime(2025, 12, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -82,16 +109,7 @@ public sealed class SessionLogFollowerPerformanceTests(ITestOutputHelper output)
         var recent = tree.ClaudeFile("69041085-fbe6-4588-a58e-b6b93c29f697");
         LogTree.Write(recent, "{\"type\":\"probe\",\"name\":\"recent\"}\n");
         Assert.True(files >= 3000, $"Only {files} files.");
-
-        await using var follower = Follower();
-        var clock = Stopwatch.StartNew();
-        await follower.StartAsync();
-        clock.Stop();
-        output.WriteLine($"Start-up {clock.Elapsed.TotalMilliseconds:F0} ms for {files} old files");
-
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"Start-up took {clock.Elapsed.TotalMilliseconds:F0} ms for {files} files.");
-        // Start-up has read the recent session and none of the old ones.
-        Assert.Equal(["{\"type\":\"probe\",\"name\":\"recent\"}"], sink.Raws);
+        return files;
     }
 
     private static void WriteOld(string path)

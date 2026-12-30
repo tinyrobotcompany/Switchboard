@@ -69,6 +69,8 @@ case "$1" in
     exit 0 ;;
   build) exit 0 ;;
   test)
+    # TT2: the test command line is kept, so the hook test can see which tests were selected.
+    printf "%s\n" "$*" > "${DOTNET_TEST_ARGS:-/dev/null}"
     case "$outcome" in
       # Parallel projects can print two results on one line (regression).
       pass|stalelock) echo "Passed!  - Failed:     0, Passed:     2, Skipped:     0, Total:     2 - Example.Tests.dllPassed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1 - Other.Tests.dll" ;;
@@ -95,6 +97,20 @@ if with_dotnet "$repo" stale-lock; then fail "a lock file that restore rewrites 
 echo pass > "$repo/backend/.outcome"
 git -C "$repo" add backend
 with_dotnet "$repo" backend-green || fail "a passing backend should commit"
+
+# TT2: away from CI the hook skips the timing tests and says so; with CI=true it runs every backend test.
+DOTNET_TEST_ARGS="$fakebin/test-args"
+export DOTNET_TEST_ARGS
+echo "// local" >> "$repo/backend/global.json"
+git -C "$repo" add backend
+local_out="$(PATH="$fakebin:$PATH" env -u CI git -C "$repo" commit -q -m timing-local 2>&1)" || fail "a passing backend should commit away from CI"
+grep -q -- '--filter Category!=Performance' "$DOTNET_TEST_ARGS" || fail "away from CI the timing tests must be filtered out"
+printf "%s" "$local_out" | grep -qF "Backend: the timing tests (Category=Performance) are skipped here; CI runs them." || fail "the skip must be said"
+echo "// ci" >> "$repo/backend/global.json"
+git -C "$repo" add backend
+ci_out="$(PATH="$fakebin:$PATH" CI=true git -C "$repo" commit -q -m timing-ci 2>&1)" || fail "a passing backend should commit in CI"
+if grep -q -- "--filter" "$DOTNET_TEST_ARGS"; then fail "in CI every backend test must run"; fi
+if printf "%s" "$ci_out" | grep -q "timing tests"; then fail "in CI nothing is skipped, so nothing is said"; fi
 
 # The frontend step: stand-in npm and npx replay the outcome named in frontend/.outcome.
 mkdir -p "$repo/frontend"

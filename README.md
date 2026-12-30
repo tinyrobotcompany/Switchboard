@@ -228,6 +228,12 @@ unstaged fix cannot hide a broken staged file. It runs on every commit, includin
 If it fails, fix the cause. Never use `--no-verify`. `.github/scripts/git-hook.test.sh` proves this
 behaviour in a fixture repository and a linked worktree.
 
+Tests that check a wall-clock limit (a start-up time, a freshness or keystroke percentile) carry
+`[Trait("Category", "Performance")]`. They fail on a busy machine whatever the code does, so the hook
+skips them and says so; CI (`CI=true`) runs them on every pull request. In the tests the hook runs, a wait for something that does happen allows at least 30 seconds, so a busy
+machine only makes a test slower. `timing-tests.test.mjs` fails when a timing test lacks the trait or a
+wait is shorter (rules TT1 to TT6, `docs/rules/TT-timing-tests.md`).
+
 ## Checks on a pull request
 
 | Workflow | Trigger | Visible check(s) | Required |

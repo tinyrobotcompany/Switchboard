@@ -692,7 +692,7 @@ public sealed class FactoryRunStartTests : IDisposable
         terminals.ListAsAsked = true;
         terminals.ListHold = slowListing;
         var board = BoardAsync();
-        await terminals.ListWaiting.Task.WaitAsync(TimeSpan.FromSeconds(5)); // The board read is listing, slowly.
+        await terminals.ListWaiting.Task.WaitAsync(TimeSpan.FromSeconds(30)); // The board read is listing, slowly.
         terminals.ListHold = null; // Only that listing is slow.
         var start = StartAsync();
         await Task.Delay(300); // A start that does not wait for the board read finishes now.

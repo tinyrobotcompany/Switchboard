@@ -289,18 +289,34 @@ public sealed class FactoryBoardEndpointTests : IDisposable
 
     [Theory]
     [MemberData(nameof(Failures))]
-    public async Task Each_failure_is_a_plain_sentence(string kind, string message) // FB21 FB24
+    public async Task Each_failure_is_a_plain_sentence(string kind, string message) // FB21 FB24 TT3
     {
-        if (kind == "missing") factory.Settings["Switchboard:GitHub:Executable"] = Path.Combine(bin, "no-such-gh");
-        else FakeGh(Enum.Parse<Answers>(kind));
-        var timer = Stopwatch.StartNew();
+        Fail(kind);
 
         var (status, body) = await ReadBoardAsync();
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
         Assert.Equal(message, (string)body!["message"]!);
         Assert.DoesNotContain("Exception", body.ToJsonString(), StringComparison.Ordinal);
-        Assert.True(timer.Elapsed < TimeSpan.FromSeconds(10), $"took {timer.Elapsed}"); // a hanging gh is ended at the timeout
+    }
+
+    [Theory]
+    [MemberData(nameof(Failures))]
+    [Trait("Category", "Performance")] // TT1: CI only.
+    public async Task Each_failure_answers_within_ten_seconds(string kind, string _) // FB21 FB24: a hanging gh is ended at the timeout
+    {
+        Fail(kind);
+        var timer = Stopwatch.StartNew();
+
+        await ReadBoardAsync();
+
+        Assert.True(timer.Elapsed < TimeSpan.FromSeconds(10), $"took {timer.Elapsed}");
+    }
+
+    private void Fail(string kind)
+    {
+        if (kind == "missing") factory.Settings["Switchboard:GitHub:Executable"] = Path.Combine(bin, "no-such-gh");
+        else FakeGh(Enum.Parse<Answers>(kind));
     }
 
     [Fact]
