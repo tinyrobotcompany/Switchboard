@@ -328,3 +328,18 @@ test('approveBatch is a reply of its own: issues in order, no note, no part, one
     ['the same issue twice (Codex review on #262)', { ...good, issues: [12, 14, 12] }],
   ]) assert.notDeepEqual(validate(schema.reply, bad), [], `the schema refuses ${what}`);
 });
+
+test('RSU6 S8 can ask a setup question without reopening intake or approving A4', () => {
+  const reply = (plan, fields) => ({planId:plan.id, revision:plan.revision, source:'tab', part:null, ...fields});
+  const p = loadPlan('plant-care-a2');
+  for (const step of p.steps.slice(5, 7)) step.status = 'done';
+  p.steps[7].status = 'waitingForSimon';
+  p.waitingFor = {kind:'answers',step:'S8',approval:null,outputs:[]};
+  p.questions.push({ ...p.questions.at(-1), id:'F-02', step:'S8', status:'open', answer:null, answeredAt:null, source:null });
+  const errors = () => [...validate(schema.plan,p), ...planProblems(p,workflow,readdirSync(planFolder('plant-care-a2')))];
+  assert.deepEqual(errors(), []);
+  assert.deepEqual(replyProblems(reply(p,{kind:'answer',target:'F-02',text:'Public org/plant'}),p), []);
+  assert.ok(replyProblems(reply(p,{kind:'approve',target:'A4'}),p).length);
+  p.questions.pop();
+  assert.ok(errors().some(e=>e.includes('no open question')));
+});
