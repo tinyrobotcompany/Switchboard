@@ -43,22 +43,6 @@ public static class BatchApprovalEndpoints
     private const string Unreadable = "Switchboard could not read the request. Reload the page and try again.";
     private const string NotThere = "This plan is no longer there. Reload the page.";
     private const string CouldNotSave = "Switchboard could not save the approval. Try again.";
-
-    /// <summary>BA18: removes the reply this approval just wrote; false when it is still there.</summary>
-    private static bool TakeAway(string reply)
-    {
-        try
-        {
-            File.Delete(reply);
-            return !File.Exists(reply);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
-    }
-
-    internal const string NotStarted = "A6 is saved, but Switchboard could not save its batch, so nothing starts.";
     private static readonly string[] States = ["started", "starting", "waiting", "skipped", "failed", "removed"]; // BA21: the card's order.
 
     public static void MapBatchApproval(this WebApplication app)
@@ -91,7 +75,6 @@ public static class BatchApprovalEndpoints
         var gate = PlanLocks.For(id); // BA17: the plan's lock first, then the start lock, never the other way round.
         await gate.WaitAsync(cancellationToken);
         string? planner;
-        var saved = false;
         try
         {
             if (new PlanFolder(state).Read(id) is not PlanRead.Good good)
@@ -128,7 +111,7 @@ public static class BatchApprovalEndpoints
             }
 
             var name = $"{id}-A6-r{send.Revision.ToString(CultureInfo.InvariantCulture)}";
-            await starting.Gate.WaitAsync(cancellationToken); // BA17, BA18: the starter never sees a record without its reply.
+            await starting.Gate.WaitAsync(cancellationToken); // BA17, BA18: the record and its reply are written under it.
             try
             {
                 var refused = await CheckAsync(repository!, issues, state, gh, ghOptions.Value, plans, sessions, repositories, titles, terminals, cancellationToken);
@@ -137,17 +120,18 @@ public static class BatchApprovalEndpoints
                     return PlanReplyEndpoint.Error(StatusCodes.Status409Conflict, refused);
                 }
 
-                // BA18, BS19: the reply first, then the record. A record counts only while its reply is there, so whatever
-                // fails in between leaves no batch, and a record of this name left from before is not one.
-                if (PlanReplyEndpoint.Write(Path.Combine(planFolder, "replies"), id, send) is { } failed)
+                // BA18, BS19: the record first, over any left from before, then the reply. A record counts only while its
+                // reply is there, so whatever fails in between leaves no batch, and every reply has its record.
+                if (!BatchStarter.Replace(state, Record(name, id, repository!, issues, clock.GetUtcNow())))
                 {
-                    return failed;
+                    return PlanReplyEndpoint.Error(StatusCodes.Status500InternalServerError, CouldNotSave);
                 }
 
-                saved = BatchStarter.Replace(state, Record(name, id, repository!, issues, clock.GetUtcNow()));
-                if (!saved && TakeAway(Path.Combine(planFolder, "replies", name[(id.Length + 1)..] + ".json")))
+                if (PlanReplyEndpoint.Write(Path.Combine(planFolder, "replies"), id, send) is { } failed)
                 {
-                    return PlanReplyEndpoint.Error(StatusCodes.Status500InternalServerError, CouldNotSave); // BA18: A6 can be given again.
+                    BatchStarter.Remove(state, name); // Not a batch without its reply either way; removed so none is left.
+                    plans.Touch(id);
+                    return failed;
                 }
 
                 plans.Touch(id); // BS20: the card shows the batch at once.
@@ -164,8 +148,7 @@ public static class BatchApprovalEndpoints
             gate.Release();
         }
 
-        var told = await PlanReplyEndpoint.NotifyAsync(planner, 1, notices); // APB12: A6 is answered either way.
-        return saved ? told : PlanReplyEndpoint.Error(StatusCodes.Status500InternalServerError, NotStarted);
+        return await PlanReplyEndpoint.NotifyAsync(planner, 1, notices); // APB12
     }
 
     /// <summary>BA17: the board read again for this approval alone, and every issue checked; the first problem, or null.</summary>
@@ -363,7 +346,7 @@ public static class BatchApprovalEndpoints
     public static object? Summary(string stateDirectory, string planId)
     {
         var records = BatchStarter.Records(stateDirectory);
-        if (records.FirstOrDefault(batch => batch.Record is null && Of(batch.Name) == planId) is { } unreadable)
+        if (records.FirstOrDefault(batch => batch.Record is null && (batch.Name == BatchStarter.UnreadableFolder || Of(batch.Name) == planId)) is { } unreadable)
         {
             return new { name = unreadable.Name, unreadable = true };
         }

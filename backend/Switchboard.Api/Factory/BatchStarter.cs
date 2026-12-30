@@ -289,9 +289,16 @@ public sealed partial class BatchStarter(
 
         var issues = Entries(record).Select(entry => Int(entry["issue"])).ToArray();
         var plansFolder = System.IO.Path.Combine(stateDirectory, "plans");
-        if (new DirectoryInfo(plansFolder).LinkTarget is not null || new DirectoryInfo(System.IO.Path.Combine(plansFolder, plan)).LinkTarget is not null)
+        try
         {
-            return false; // BS19: never through a link.
+            if (new DirectoryInfo(plansFolder).LinkTarget is not null || new DirectoryInfo(System.IO.Path.Combine(plansFolder, plan)).LinkTarget is not null)
+            {
+                return false; // BS19: never through a link.
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return false; // One plan folder that cannot be read stops only its own batch.
         }
 
         var replies = System.IO.Path.Combine(plansFolder, plan, "replies");
@@ -323,9 +330,13 @@ public sealed partial class BatchStarter(
         return false;
     }
 
+    /// <summary>BA18: takes away a record whose reply could not be written; best effort, since it is no batch without it (BS19).</summary>
+    internal static void Remove(string stateDirectory, string name) =>
+        Delete(System.IO.Path.Combine(stateDirectory, "factory", "batches", name + ".json"));
+
     /// <summary>
-    /// BA18, BS1: writes <paramref name="record"/> whole, over any file of its name (which BS19 does not count, since its
-    /// reply was only just written), private to Simon (folder 0700, file 0600), and never over 64 KiB (BS4).
+    /// BA18, BS1: writes <paramref name="record"/> whole, over any file of its name (which BS19 does not count, since no reply
+    /// for it was found), private to Simon (folder 0700, file 0600), and never over 64 KiB (BS4).
     /// </summary>
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     internal static bool Replace(string stateDirectory, JsonObject record)

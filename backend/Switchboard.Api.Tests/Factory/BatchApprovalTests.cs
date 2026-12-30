@@ -484,7 +484,7 @@ public sealed class BatchApprovalTests : BatchStarterTestBase
         try
         {
             var entry = Assert.Single(await ReadPlanListAsync(), plan => (string?)plan!["plan"]!["id"] == Plan);
-            Assert.Null(entry!["batch"]);
+            Assert.Equal("""{"name":"","unreadable":true}""", entry!["batch"]!.ToJsonString()); // BA21: the card says so.
             Assert.Empty((await ReadBoardAsync())["inBatch"]!.AsArray());
 
             var (status, body) = await ReadBatchesAsync();
@@ -525,6 +525,25 @@ public sealed class BatchApprovalTests : BatchStarterTestBase
         using var again = await ApproveAsync(12);
         Assert.Equal(HttpStatusCode.Created, again.StatusCode);
         Assert.Equal(["A6-r41.json"], ReplyFiles());
+    }
+
+    [Fact]
+    public async Task A_plan_folder_that_cannot_be_read_stops_only_its_own_batch() // BS19, FR16
+    {
+        var record = Record([Entry(12)], name: "other-plan-A6-r2", plan: "other-plan");
+        WriteBatch(record);
+        var other = Path.Combine(state.Plans, "other-plan");
+        File.SetUnixFileMode(other, UnixFileMode.None);
+        try
+        {
+            using var response = await ApproveAsync(14); // Another issue: neither refused as unreadable nor held.
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            Assert.DoesNotContain((await ReadBoardAsync())["inBatch"]!.AsArray(), n => (int)n! == 12);
+        }
+        finally
+        {
+            File.SetUnixFileMode(other, OwnerOnlyFolder);
+        }
     }
 
     [Fact]
