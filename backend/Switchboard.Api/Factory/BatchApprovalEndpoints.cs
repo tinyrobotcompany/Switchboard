@@ -122,6 +122,13 @@ public static class BatchApprovalEndpoints
 
                 // BA18, BS19: the record first, over any left from before, then the reply. A record counts only while its
                 // reply is there, so whatever fails in between leaves no batch, and every reply has its record.
+                // BA18: a record of this name in which something happened is never written over, even without its reply.
+                if (BatchStarter.Records(state).FirstOrDefault(batch => batch.Name == name) is { Record: { } left }
+                    && left["issues"]!.AsArray().Any(entry => (string?)entry!["state"] != "waiting"))
+                {
+                    return PlanReplyEndpoint.Error(StatusCodes.Status409Conflict, "A6 is already answered.");
+                }
+
                 if (!BatchStarter.Replace(state, Record(name, id, repository!, issues, clock.GetUtcNow())))
                 {
                     return PlanReplyEndpoint.Error(StatusCodes.Status500InternalServerError, CouldNotSave);

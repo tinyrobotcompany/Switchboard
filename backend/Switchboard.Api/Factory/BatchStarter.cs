@@ -309,7 +309,8 @@ public sealed partial class BatchStarter(
             try
             {
                 var info = new FileInfo(path);
-                if (!info.Exists || info.Length == 0 || info.Length > MaxReplyBytes || info.LinkTarget is not null // BS19: a pipe never blocks the read. || new DirectoryInfo(System.IO.Path.GetDirectoryName(path)!).LinkTarget is not null
+                // BS19: never through a link, and an empty file (a pipe) is never opened, so the read never blocks.
+                if (!info.Exists || info.Length == 0 || info.Length > MaxReplyBytes || info.LinkTarget is not null || new DirectoryInfo(System.IO.Path.GetDirectoryName(path)!).LinkTarget is not null
                     || new DirectoryInfo(replies).LinkTarget is not null)
                 {
                     continue;

@@ -417,8 +417,8 @@ public sealed class BatchApprovalTests : BatchStarterTestBase
     [Fact]
     public async Task A_record_left_without_its_reply_is_replaced_by_the_next_approval() // BA18, BS1, BS19
     {
-        // Not a batch, since its reply is not there, so the approval writes over it, whatever its entries say.
-        WriteBatch(Record([Entry(15, "started", terminal: Guid.NewGuid().ToString("D"))], name: Record41, plan: Plan), reply: false);
+        // Not a batch, since its reply is not there, and nothing happened in it, so the approval writes over it.
+        WriteBatch(Record([Entry(15)], name: Record41, plan: Plan), reply: false);
 
         using var response = await ApproveAsync(12);
 
@@ -426,6 +426,37 @@ public sealed class BatchApprovalTests : BatchStarterTestBase
         Assert.Equal([12], ReadBatch(Record41)["issues"]!.AsArray().Select(entry => (int)entry!["issue"]!));
         Assert.Equal("waiting", StateOf(12, Record41));
         Assert.Equal(["A6-r41.json"], ReplyFiles());
+    }
+
+    [Theory]
+    [InlineData("starting")]
+    [InlineData("started")]
+    [InlineData("failed")]
+    public async Task A_record_left_without_its_reply_in_which_something_happened_is_never_overwritten(string what) // BA18, BS19
+    {
+        var path = WriteBatch(Record([Entry(15, what, reason: what == "failed" ? "x" : null, terminal: Guid.NewGuid().ToString("D"))], name: Record41, plan: Plan), reply: false);
+        var before = File.ReadAllText(path);
+
+        using var response = await ApproveAsync(12);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("A6 is already answered.", await ErrorOf(response));
+        Assert.Equal(before, File.ReadAllText(path));
+        Assert.Empty(ReplyFiles());
+    }
+
+    [Fact]
+    public async Task A_done_folder_that_is_a_link_gives_no_record_its_reply() // BS19
+    {
+        var record = Record([Entry(12)], name: "other-plan-A6-r2", plan: "other-plan");
+        WriteBatch(record, reply: false);
+        WriteReply(record);
+        var elsewhere = Path.Combine(state.Root, "elsewhere-done");
+        Directory.Move(Path.Combine(state.Plans, "other-plan", "replies"), elsewhere);
+        Directory.CreateDirectory(Path.Combine(state.Plans, "other-plan", "replies"));
+        Directory.CreateSymbolicLink(Path.Combine(state.Plans, "other-plan", "replies", "done"), elsewhere);
+
+        Assert.Empty((await ReadBoardAsync())["inBatch"]!.AsArray());
     }
 
     [Theory]
