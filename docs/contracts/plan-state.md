@@ -41,8 +41,8 @@ express are in `.github/scripts/plan-contracts.mjs` (`planProblems`, `replyProbl
 | `planner` | `agent` (`claudeCode` or `codex`) and `terminal`, the Switchboard-owned tmux session it runs in, or `null` when none runs. |
 | `workflow` | The `name` and `version` of the workflow the plan follows. At intake the planner copies `plan/workflow.json` from `custom-skills` to `<state>/plans/_workflows/<name>-<version>.json`, unless that file is already there (ADR-0014). Switchboard draws the steps and questions from that file only, and checks it against the workflow's schema. |
 | `steps[]` | One per workflow step, in the same order: `status` (`notStarted`, `working`, `waitingForSimon`, `done`, `notApplicable`), and for `notApplicable` its `notApplicableReason` and `decidedBy` (WF-03). No step is `working`, `waitingForSimon` or `done` while an earlier one is `notStarted` (WF-02); a change approved in A7 may reopen an earlier step while later ones stay `done`. |
-| `waitingFor` | What the plan waits for from Simon, or `null`: `answers` (open questions in S3 or S4), `followUpsDone` (S4's exit: Simon says the questions are done; only in S4), or `approval` with the `approval` id it closes and the `outputs` to read. `answers` names S3 or S4 and that step has at least one open or "later" question. The named step is the only one whose status is `waitingForSimon`. |
-| `questions[]` | Base questions (`Q-NN`, step S3, ids from the workflow; once S3 is `done`, every one of them is present and `answered` or `notApplicable`) and follow-up questions (`F-NN`, step S4): `text`, `proposed` (an answer found in the repository scan, for Simon to confirm), `options` (at most 6 likely answers), `blocking`, `status` (`open`, `answered`, `later`, `notApplicable`), and for any but `open` its `answer`, `answeredAt` and `source` (`tab`, `terminal` or `scan`). |
+| `waitingFor` | What the plan waits for from Simon, or `null`: `answers` (open questions in S3, S4 or S8), `followUpsDone` (S4's exit: Simon says the questions are done; only in S4), or `approval` with the `approval` id it closes and the `outputs` to read. `answers` names S3, S4 or S8 and that step has at least one open or "later" question. The named step is the only one whose status is `waitingForSimon`. |
+| `questions[]` | Base questions (`Q-NN`, step S3, ids from the workflow; once S3 is `done`, every one of them is present and `answered` or `notApplicable`) and follow-up questions (`F-NN`, step S4 or repository setup at S8): `text`, `proposed` (an answer found in the repository scan, for Simon to confirm), `options` (at most 6 likely answers), `blocking`, `status` (`open`, `answered`, `later`, `notApplicable`), and for any but `open` its `answer`, `answeredAt` and `source` (`tab`, `terminal` or `scan`). |
 | `outputs[]` | What steps produced: `id`, `step`, `title`, `kind` (`document`, `stackReview`, `backlog`, `files`), `file` (a plain name in the plan folder, never a path), `pullRequest` (its URL once opened) and `parts` (the pieces Simon can comment on one by one, PIX-05: requirement IDs, ADRs, issues, stack rows). |
 | `history[]` | Every answer, approval, request for changes, comment, finished step and recorded output, with its date, `target` (`Q-NN`, `F-NN`, `SN` or `AN`), `text`, `by` (`simon` or `planner`) and `source` (`tab`, `terminal` or `planner`). A recorded output (`outputRecorded`) is by and from the planner, its `target` is the output's own step and its `text` is `<output id> sha256 <64 lowercase hex>`. Never rewritten, only added to. |
 
@@ -159,6 +159,12 @@ Switchboard never writes `plan.json`. Each reply from Simon is one new file in `
 | `approve` | the approval the plan waits for | an optional note | `null` |
 | `requestChanges` | the approval the plan waits for | the comment, required | `null` |
 | `comment` | the approval the plan waits for | the comment, required | `null` (the whole output) or `{ "output", "id" }` (one part of an output that approval is for) |
+| `approveBatch` | `A6`, at S11 under workflow `standard` 4 or later | `null` | `null` |
+
+`approveBatch` (BA15, #244) also carries `issues`: 1 to 20 distinct issue numbers, each a whole number from 1 to
+999999999, in the order Simon chose. Switchboard writes it only from `POST /api/plans/{id}/batch`, after it read the
+board again and saved the batch record (`docs/rules/BA-batch-approval.md`). Under such a workflow A6 is never given by
+`approve`, and `/replies` refuses `approveBatch`. Its file name is the decision's, `A6-r<opening revision>.json`.
 
 Each also carries `schemaVersion`, `planId`, `revision`, `at` and `source` (`tab`).
 

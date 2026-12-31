@@ -47,6 +47,23 @@ public sealed class PlanRulesTests
         Assert.Contains(problems, p => p.Contains("the plan's id is not its folder's name", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void Repository_setup_accepts_an_open_question_in_S8() // RSU6
+    {
+        var problems = Problems("good/plant-care-a2", p =>
+        {
+            Status(p, "S6", "done");
+            Status(p, "S7", "done");
+            Status(p, "S8", "waitingForSimon");
+            p["waitingFor"] = Waiting("answers", "S8");
+            var q = Copy(p["questions"]![0]!, ("id", "F-02"), ("step", "S8"), ("status", "open"));
+            q["answer"] = q["answeredAt"] = q["source"] = null;
+            p["questions"]!.AsArray().Add(q);
+        });
+
+        Assert.Empty(problems);
+    }
+
     public static TheoryData<string, Action<JsonObject>, string> BrokenPlans => new()
     {
         { "steps reversed", p => Reverse(p["steps"]!.AsArray()), "steps must be" },

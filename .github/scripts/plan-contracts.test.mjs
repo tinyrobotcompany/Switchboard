@@ -309,3 +309,37 @@ test('RR10: a minor changeset says the history records each recorded output', ()
   assert.match(note, /^---\n"switchboard": minor\n---\n/);
   assert.match(note, /records each output the planner records/);
 });
+
+// BA15, BA16: A6's batch approval, agreed with plan mode on #244. The schema takes `approveBatch` only with its issues,
+// no note and no part, and the reply is named once per approval, as every decision is.
+test('approveBatch is a reply of its own: issues in order, no note, no part, one file per A6 wait (BA15, BA16)', () => {
+  const plan = { ...clone(loadPlan('switchboard-build')), waitingFor: { kind: 'approval', step: 'S11', approval: 'A6', outputs: [], approvalRevision: 39 } };
+  const good = { schemaVersion: 1, planId: plan.id, revision: 39, at: '2026-12-28T09:00:00Z', source: 'tab', kind: 'approveBatch', target: 'A6', text: null, part: null, issues: [12, 14, 9] };
+  assert.deepEqual(validate(schema.reply, good), []);
+  assert.deepEqual(replyProblems(good, plan), []);
+  assert.equal(replyFileName(good), 'A6-r39.json');
+  for (const [what, bad] of [
+    ['a note', { ...good, text: 'Go' }],
+    ['a part', { ...good, part: { output: 'backlog', id: 'x' } }],
+    ['no issues field', (({ issues, ...rest }) => rest)(good)],
+    ['an issue as a string', { ...good, issues: ['12'] }],
+    ['an issue that is not whole', { ...good, issues: [12.5] }],
+    ['issues on a plain approve', { ...good, kind: 'approve' }],
+    ['the same issue twice (Codex review on #262)', { ...good, issues: [12, 14, 12] }],
+  ]) assert.notDeepEqual(validate(schema.reply, bad), [], `the schema refuses ${what}`);
+});
+
+test('RSU6 S8 can ask a setup question without reopening intake or approving A4', () => {
+  const reply = (plan, fields) => ({planId:plan.id, revision:plan.revision, source:'tab', part:null, ...fields});
+  const p = loadPlan('plant-care-a2');
+  for (const step of p.steps.slice(5, 7)) step.status = 'done';
+  p.steps[7].status = 'waitingForSimon';
+  p.waitingFor = {kind:'answers',step:'S8',approval:null,outputs:[]};
+  p.questions.push({ ...p.questions.at(-1), id:'F-02', step:'S8', status:'open', answer:null, answeredAt:null, source:null });
+  const errors = () => [...validate(schema.plan,p), ...planProblems(p,workflow,readdirSync(planFolder('plant-care-a2')))];
+  assert.deepEqual(errors(), []);
+  assert.deepEqual(replyProblems(reply(p,{kind:'answer',target:'F-02',text:'Public org/plant'}),p), []);
+  assert.ok(replyProblems(reply(p,{kind:'approve',target:'A4'}),p).length);
+  p.questions.pop();
+  assert.ok(errors().some(e=>e.includes('no open question')));
+});

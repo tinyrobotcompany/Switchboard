@@ -3,7 +3,7 @@
 // function returns a list of problems, empty when the file is sound.
 export const LIMITS = { planFile: 1024 * 1024, outputFile: 1024 * 1024, boardFile: 4 * 1024 * 1024, replyFile: 16 * 1024 };
 
-const ONCE = new Set(['answer', 'later', 'notApplicable', 'followUpsDone', 'moreFollowUps', 'approve', 'requestChanges']);
+const ONCE = new Set(['answer', 'later', 'notApplicable', 'followUpsDone', 'moreFollowUps', 'approve', 'requestChanges', 'approveBatch']);
 const twice = (ids) => ids.filter((id, i) => ids.indexOf(id) !== i);
 
 /** The file that holds a workflow version, under <state>/plans/ (ADR-0014). */
@@ -29,7 +29,7 @@ export function planProblems(plan, workflow, files) {
   const base = new Set(workflow.questions.map((q) => q.id));
   for (const q of plan.questions) {
     if (q.id.startsWith('Q-') && (!base.has(q.id) || q.step !== 'S3')) problems.push(`${q.id} is not a base question of S3`);
-    if (q.id.startsWith('F-') && q.step !== 'S4') problems.push(`${q.id}: follow-up questions belong to S4`);
+    if (q.id.startsWith('F-') && !['S4', 'S8'].includes(q.step)) problems.push(`${q.id}: follow-up questions belong to S4 or S8`);
     if (q.status === 'open' && (q.answer !== null || q.answeredAt !== null)) problems.push(`${q.id}: an open question has no answer`);
     if (q.status !== 'open' && (q.answer === null || q.answeredAt === null || q.source === null)) problems.push(`${q.id}: an answered question needs its answer and date`);
   }
@@ -51,7 +51,7 @@ export function planProblems(plan, workflow, files) {
     const step = plan.steps.find((s) => s.id === waiting.step);
     if (step?.status !== 'waitingForSimon') problems.push(`${waiting.step} must be waitingForSimon`);
     if (waiting.kind === 'answers') {
-      if (waiting.step !== 'S3' && waiting.step !== 'S4') problems.push('answers are only waited for in S3 or S4');
+      if (!['S3', 'S4', 'S8'].includes(waiting.step)) problems.push('answers are only waited for in S3 or S4, or during S8 setup');
       else if (!plan.questions.some((q) => q.step === waiting.step && (q.status === 'open' || q.status === 'later'))) problems.push(`waiting for answers in ${waiting.step}, but it has no open question`);
     }
     if (waiting.kind === 'followUpsDone' && waiting.step !== 'S4') problems.push('the end of the follow-up questions is only waited for in S4');
@@ -105,7 +105,7 @@ export function replyProblems(reply, plan) {
   if (reply.target === 'A4') return ['Review repository setup on GitHub. Only Simon’s merge completes A4.'];
   if (reply.target === 'A3' && reply.kind === 'approve' && !plan.repository.isNew) return ['Merge the documentation PR to approve A3.'];
   const sameApproval = waiting?.kind === 'approval' && waiting.approval === reply.target
-    && ['approve', 'requestChanges', 'comment'].includes(reply.kind);
+    && ['approve', 'requestChanges', 'comment', 'approveBatch'].includes(reply.kind);
   const opening = sameApproval ? waiting.approvalRevision ?? plan.revision : plan.revision;
   if (!(reply.revision >= opening && reply.revision <= plan.revision)) return ['the plan has moved on: reload it'];
   if (reply.target.startsWith('Q-') || reply.target.startsWith('F-')) {
@@ -117,7 +117,10 @@ export function replyProblems(reply, plan) {
     return [];
   }
   if (reply.kind === 'followUpsDone' || reply.kind === 'moreFollowUps') return waiting?.kind === 'followUpsDone' && reply.target === waiting.step ? [] : ['the plan is not waiting for the follow-up questions to end'];
+  // BA15: a batch is approved only at A6 (agreed with plan mode on #244).
+  if (reply.kind === 'approveBatch' && reply.target !== 'A6') return ['approveBatch is only for A6'];
   if (waiting?.kind !== 'approval' || waiting.approval !== reply.target) return [`the plan is not waiting for ${reply.target}`];
+  if (reply.kind === 'approveBatch') return batchProblems(reply.issues ?? []);
   if (reply.part) {
     const output = plan.outputs.find((o) => o.id === reply.part.output);
     if (!output) return [`there is no output ${reply.part.output}`];
@@ -125,6 +128,14 @@ export function replyProblems(reply, plan) {
     if (!output.parts.some((p) => p.id === reply.part.id)) return [`there is no part ${reply.part.id} in ${output.id}`];
   }
   return [];
+}
+
+/** BA15: 1 to 20 issues, each once, each a whole number from 1 to 999999999 (FR2). */
+function batchProblems(issues) {
+  if (issues.length === 0 || issues.length > 20) return ['a batch holds 1 to 20 issues'];
+  if (issues.some((issue) => !Number.isInteger(issue) || issue < 1 || issue > 999999999)) return ['an issue number is a whole number from 1 to 999999999'];
+  const twice = issues.find((issue, i) => issues.indexOf(issue) !== i);
+  return twice === undefined ? [] : [`#${twice} is in the batch twice`];
 }
 
 /** The file name of a reply under replies/. A reply that acts is named after its target and revision,
