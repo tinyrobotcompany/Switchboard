@@ -70,7 +70,8 @@ public sealed partial class BatchStarter(
     private string RunsFolder => FactoryEndpoints.RunsFolder(StateDirectory);
 
     /// <summary>A record as read: its name and path, and its content, or null when it is refused (BS3).</summary>
-    private sealed record Batch(string Name, string Path, JsonObject? Record);
+    /// <summary>A record, or null when refused (BS3); Approved while its A6 reply is there (BS19).</summary>
+    internal sealed record Batch(string Name, string Path, JsonObject? Record, bool Approved = true);
 
     private enum Outcome { Done, Full }
 
@@ -143,6 +144,7 @@ public sealed partial class BatchStarter(
         }
 
         foreach (var batch in settled
+            .Where(batch => batch.Approved) // BS19: nothing new starts from a record without its reply.
             .OrderBy(batch => Time(batch.Record!["approvedAt"]))
             .ThenBy(batch => batch.Name, StringComparer.Ordinal))
         {
@@ -200,13 +202,44 @@ public sealed partial class BatchStarter(
     /// <summary>BS15: the plain files named as records; each read, or refused (BS3).</summary>
     private List<Batch> Scan()
     {
-        var found = new List<Batch>();
-        if (!Directory.Exists(Folder))
+        var found = Records(StateDirectory);
+        foreach (var batch in found.Where(batch => batch.Record is null))
         {
-            return found;
+            if (reported.Add(batch.Name + ".json"))
+            {
+                logger.LogWarning("The batch record {File} is refused, so no batch starts anything until it is fixed.", batch.Name + ".json"); // BS3
+            }
         }
 
-        foreach (var path in Directory.GetFileSystemEntries(Folder))
+        return found;
+    }
+
+    /// <summary>
+    /// BS15: every batch record of <paramref name="stateDirectory"/>, each read or refused (null, BS3). Shared with the
+    /// A6 approval (BA17) and the batch read (BA20), so all three read records the same way.
+    /// </summary>
+    internal static List<Batch> Records(string stateDirectory)
+    {
+        var folder = System.IO.Path.Combine(stateDirectory, "factory", "batches");
+        try
+        {
+            return Directory.Exists(folder) ? ReadAll(stateDirectory, folder) : [];
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // A folder that cannot be listed may hold any record, so it counts as one refused record (BS3): nothing
+            // starts, and every reader says it cannot read the batches rather than failing.
+            return [new Batch(UnreadableFolder, folder, null)];
+        }
+    }
+
+    /// <summary>The name <see cref="Records"/> gives the batches folder itself when it cannot be listed.</summary>
+    internal const string UnreadableFolder = "";
+
+    private static List<Batch> ReadAll(string stateDirectory, string folder)
+    {
+        var found = new List<Batch>();
+        foreach (var path in Directory.GetFileSystemEntries(folder))
         {
             var file = System.IO.Path.GetFileName(path);
             if (!file.EndsWith(".json", StringComparison.Ordinal) || !RecordName().IsMatch(file[..^5]))
@@ -222,15 +255,135 @@ public sealed partial class BatchStarter(
 
             var name = file[..^5];
             var record = Read(path, name);
-            if (record is null && reported.Add(file))
-            {
-                logger.LogWarning("The batch record {File} is refused, so no batch starts anything until it is fixed.", file); // BS3
-            }
-
-            found.Add(new Batch(name, path, record));
+            found.Add(new Batch(name, path, record, record is null || Approved(stateDirectory, name, record))); // BS19
         }
 
         return found;
+    }
+
+    /// <summary>The issues of <paramref name="record"/> that are waiting or starting: what an unfinished batch holds (BA5, BA17).</summary>
+    internal static IEnumerable<int> Held(JsonObject record) =>
+        Entries(record).Where(entry => Text(entry["state"]) is "waiting" or "starting").Select(entry => Int(entry["issue"])!.Value);
+
+    /// <summary>
+    /// BA18, BA5, BA17: what <paramref name="batch"/> holds. A record still paused from saving whose reply was never written
+    /// is what an interrupted approval left, so it holds nothing; with its reply, A6 is answered and it holds its issues.
+    /// </summary>
+    /// <summary>BS19: a record without its reply holds only the issues it is starting; its waiting issues are free.</summary>
+    internal static IEnumerable<int> Held(string stateDirectory, Batch batch) => batch.Approved
+        ? Held(batch.Record!)
+        : Entries(batch.Record!).Where(entry => Text(entry["state"]) == "starting").Select(entry => Int(entry["issue"])!.Value);
+
+    private const long MaxReplyBytes = 64 * 1024;
+
+    /// <summary>
+    /// BS19: true while the record's A6 reply is there, in the plan's replies/ or replies/done/, of kind approveBatch,
+    /// for its plan and revision, with its issues in its order. Without it the record is not a batch.
+    /// </summary>
+    internal static bool Approved(string stateDirectory, string name, JsonObject record)
+    {
+        var at = name.LastIndexOf("-A6-r", StringComparison.Ordinal);
+        var plan = name[..at];
+        if (Text(record["plan"]) != plan || !long.TryParse(name[(at + "-A6-r".Length)..], NumberStyles.None, CultureInfo.InvariantCulture, out var revision))
+        {
+            return false;
+        }
+
+        var issues = Entries(record).Select(entry => Int(entry["issue"])).ToArray();
+        var plansFolder = System.IO.Path.Combine(stateDirectory, "plans");
+        try
+        {
+            if (new DirectoryInfo(plansFolder).LinkTarget is not null || new DirectoryInfo(System.IO.Path.Combine(plansFolder, plan)).LinkTarget is not null)
+            {
+                return false; // BS19: never through a link.
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return false; // One plan folder that cannot be read stops only its own batch.
+        }
+
+        var replies = System.IO.Path.Combine(plansFolder, plan, "replies");
+        foreach (var path in new[] { System.IO.Path.Combine(replies, $"A6-r{revision}.json"), System.IO.Path.Combine(replies, "done", $"A6-r{revision}.json") })
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                // BS19: never through a link, and an empty file (a pipe) is never opened, so the read never blocks.
+                if (!info.Exists || info.Length == 0 || info.Length > MaxReplyBytes || info.LinkTarget is not null || new DirectoryInfo(System.IO.Path.GetDirectoryName(path)!).LinkTarget is not null
+                    || new DirectoryInfo(replies).LinkTarget is not null)
+                {
+                    continue;
+                }
+
+                if (JsonNode.Parse(File.ReadAllText(path)) is JsonObject reply
+                    && Text(reply["kind"]) == "approveBatch" && Text(reply["target"]) == "A6" && Text(reply["planId"]) == plan
+                    && reply["revision"] is JsonValue value && value.TryGetValue<long>(out var replied) && replied == revision
+                    && reply["issues"] is JsonArray chosen && chosen.Select(Int).SequenceEqual(issues))
+                {
+                    return true;
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or FormatException)
+            {
+                // A reply that cannot be read does not count.
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>BA18: takes away a record whose reply could not be written; best effort, since it is no batch without it (BS19).</summary>
+    internal static void Remove(string stateDirectory, string name) =>
+        Delete(System.IO.Path.Combine(stateDirectory, "factory", "batches", name + ".json"));
+
+    /// <summary>
+    /// BA18, BS1: writes <paramref name="record"/> whole, over any file of its name (which BS19 does not count, since no reply
+    /// for it was found), private to Simon (folder 0700, file 0600), and never over 64 KiB (BS4).
+    /// </summary>
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    internal static bool Replace(string stateDirectory, JsonObject record)
+    {
+        var folder = System.IO.Path.Combine(stateDirectory, "factory", "batches");
+        var name = (string)record["name"]!;
+        var path = System.IO.Path.Combine(folder, name + ".json");
+        var bytes = Encoding.UTF8.GetBytes(record.ToJsonString());
+        if (bytes.Length > MaxRecordBytes || !Valid(record, name))
+        {
+            return false;
+        }
+
+        var temporary = System.IO.Path.Combine(folder, $".{name}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            Directory.CreateDirectory(folder, OwnerOnlyFolder);
+            File.SetUnixFileMode(folder, File.GetUnixFileMode(folder) & OwnerOnlyFolder);
+            using (var stream = new FileStream(temporary, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = OwnerOnlyFile }))
+            {
+                stream.Write(bytes);
+                stream.Flush(flushToDisk: true);
+            }
+
+            File.Move(temporary, path, overwrite: true);
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Delete(temporary);
+            return false;
+        }
+    }
+
+    private static void Delete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Best effort: a temporary name is never read as a record (BS15).
+        }
     }
 
     /// <summary>BS2, BS3: the record, or null when it is refused.</summary>
@@ -471,7 +624,7 @@ public sealed partial class BatchStarter(
             try
             {
                 var record = Read(batch.Path, batch.Name);
-                if (record is null || record["paused"] is not null || plans.Find(Text(record["plan"])!) is null)
+                if (record is null || record["paused"] is not null || plans.Find(Text(record["plan"])!) is null || !Approved(StateDirectory, batch.Name, record))
                 {
                     return Outcome.Done; // BS12, BS14.
                 }
@@ -725,6 +878,11 @@ public sealed partial class BatchStarter(
 
             File.SetUnixFileMode(temporary, mode);
             File.Move(temporary, batch.Path, overwrite: true);
+            if (Text(record["plan"]) is { } plan)
+            {
+                plans.Touch(plan); // BS20: open pages show the plan's batch as it is now.
+            }
+
             return true; // BS4: saved once renamed.
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

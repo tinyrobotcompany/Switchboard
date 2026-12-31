@@ -77,6 +77,20 @@ public static partial class FactoryEndpoints
                 return Refuse(StatusCodes.Status409Conflict, $"#{issue} is not ready: {item.Reason}.");
             }
 
+            // FR16: an issue a batch holds is started by its batch, never on its own; an unreadable record may hold it.
+            var batches = BatchStarter.Records(local.Value.StateDirectory);
+            if (batches.Any(batch => batch.Record is null))
+            {
+                return Refuse(StatusCodes.Status409Conflict, $"A batch cannot be read, so #{issue} cannot be started now.");
+            }
+
+            if (batches.Any(batch => batch.Record is { } record
+                && string.Equals((string?)record["repository"], repository, StringComparison.OrdinalIgnoreCase)
+                && BatchStarter.Held(local.Value.StateDirectory, batch).Contains(issue)))
+            {
+                return Refuse(StatusCodes.Status409Conflict, $"#{issue} is waiting in a batch.");
+            }
+
             IReadOnlySet<string> listed;
             try
             {

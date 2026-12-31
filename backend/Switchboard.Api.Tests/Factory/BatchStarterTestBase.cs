@@ -177,12 +177,48 @@ public abstract class BatchStarterTestBase : IDisposable
         ["issues"] = new JsonArray([.. issues]),
     };
 
-    private protected string WriteBatch(JsonObject record, string? file = null)
+    /// <summary>Writes the record and, unless <paramref name="reply"/> is false, its approveBatch reply, without which it is not a batch (BS19).</summary>
+    private protected string WriteBatch(JsonObject record, string? file = null, bool reply = true)
     {
         Directory.CreateDirectory(Batches);
         var path = Path.Combine(Batches, (file ?? (string)record["name"]!) + ".json");
         File.WriteAllText(path, record.ToJsonString());
+        if (reply)
+        {
+            WriteReply(record);
+        }
+
         return path;
+    }
+
+    /// <summary>The A6 reply that approved <paramref name="record"/>, in its plan's replies/ (BS19); nothing for a record it cannot name.</summary>
+    private protected void WriteReply(JsonObject record, string folder = "replies", string kind = "approveBatch")
+    {
+        if (record["name"] is not JsonValue named || !named.TryGetValue<string>(out var name) || record["issues"] is not JsonArray entries)
+        {
+            return;
+        }
+
+        var at = name.LastIndexOf("-A6-r", StringComparison.Ordinal);
+        if (at <= 0 || !long.TryParse(name[(at + 5)..], out var revision))
+        {
+            return;
+        }
+
+        var plan = name[..at];
+        var issues = new JsonArray();
+        foreach (var entry in entries)
+        {
+            if (entry is JsonObject { } item && item["issue"] is JsonValue number && number.TryGetValue<int>(out var issue)) issues.Add(issue);
+        }
+
+        var replies = Path.Combine(state.Root, "plans", plan, folder);
+        Directory.CreateDirectory(replies);
+        File.WriteAllText(Path.Combine(replies, $"A6-r{revision}.json"), new JsonObject
+        {
+            ["schemaVersion"] = 1, ["planId"] = plan, ["revision"] = revision, ["at"] = "2026-12-26T08:00:00Z", ["source"] = "tab",
+            ["kind"] = kind, ["target"] = "A6", ["text"] = null, ["part"] = null, ["issues"] = issues,
+        }.ToJsonString());
     }
 
     /// <summary>A batch of waiting issues, in this order.</summary>
