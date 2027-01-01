@@ -473,8 +473,8 @@ function Lines({ children }: { children: ReactNode }) {
  * tabs included (APU11); focus starts on its confirming button and Tab stays inside; Escape and an outside click
  * cancel it, never while sending (APU9).
  */
-function Confirm({ title, text, confirm, sending, onCancel, onConfirm }: {
-  title: string; text: string; confirm: string; sending: boolean; onCancel: () => void; onConfirm: () => void
+export function Confirm({ title, text, confirm, sending, onCancel, onConfirm }: {
+  title: string; text: ReactNode; confirm: string; sending: boolean; onCancel: () => void; onConfirm: () => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const confirmButton = useRef<HTMLButtonElement>(null)
@@ -519,7 +519,7 @@ function Confirm({ title, text, confirm, sending, onCancel, onConfirm }: {
       <div ref={box} role="dialog" aria-modal="true" aria-labelledby="decision-title" tabIndex={-1}
         className="flex w-full max-w-[460px] flex-col gap-3 rounded-xl border border-line bg-surface p-6 text-text">
         <h3 id="decision-title" className="m-0 text-[17px] font-semibold">{title}</h3>
-        <p className="m-0 text-[14px]">{text}</p>
+        {typeof text === 'string' ? <p className="m-0 text-[14px]">{text}</p> : <div className="flex flex-col gap-2 text-[14px]">{text}</div>}
         <div className="mt-2 flex flex-wrap justify-end gap-2">
           <button type="button" className={secondary} disabled={sending} onClick={onCancel}>Cancel</button>
           <button ref={confirmButton} type="button" className={primary} disabled={sending} onClick={onConfirm}>{sending ? 'Sending…' : confirm}</button>

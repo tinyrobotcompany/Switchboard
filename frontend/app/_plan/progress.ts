@@ -1,5 +1,5 @@
 import { questionsToAnswer } from './answers'
-import type { PlanEntry, StepStatus } from './api'
+import type { BatchSummary, PlanEntry, StepStatus, WorkflowSummary } from './api'
 import { isRepositoryName } from '../_factory/names'
 
 // Where a plan stands, as the plan list shows it (PUI-01, PUI-02, WF-07).
@@ -17,7 +17,8 @@ export type Standing =
   // `where`: where Simon acts on it, until the Plan tab can (#173, #171): no status without an action (#197, B3).
   // `here`: Simon acts on it in the Plan tab (answers, the end of the follow-ups: #173, #171; an approval with a stack
   // review: APU1). `review`: the approval and the output the tab shows for it.
-  | { kind: 'waiting'; label: string; detail: string | null; where: string; here: boolean; setupPr?: string; review?: { approval: string; output: string } }
+  // `batch`: A6 is given here by choosing the issues to build (BA1).
+  | { kind: 'waiting'; label: string; detail: string | null; where: string; here: boolean; setupPr?: string; review?: { approval: string; output: string }; batch?: true }
   | { kind: 'building' }
   | { kind: 'working' }
   | { kind: 'paused'; approvedPrd: boolean; approvedDecisions?: boolean; setupComplete?: boolean; backlogComplete?: boolean }
@@ -47,12 +48,14 @@ export interface PlanSummary {
   /** What Simon sent and the planner has not read yet, said on the card; and whether anything is left to answer here (R13). */
   sent: { count: number; text: string } | null
   offered: boolean
+  /** BA21: the plan's newest batch, or null. */
+  batch: BatchSummary | null
 }
 
 /** S11 and S12 are the Build view's steps (PRD §5.1, PUI-03). */
 const BuildSteps = new Set(['S11', 'S12'])
 
-export function summarise({ plan, workflow, startedAt, unreadable = false, sent = [], plannerTerminal = null }: PlanEntry): PlanSummary {
+export function summarise({ plan, workflow, startedAt, unreadable = false, sent = [], plannerTerminal = null, batch = null }: PlanEntry): PlanSummary {
   // An approval closes its step, so the next one is the first whose step is not finished. The history cannot say:
   // it may hold only the latest entries.
   const finished = new Set(plan.steps.filter((s) => s.status === 'done' || s.status === 'notApplicable').map((s) => s.id))
@@ -82,6 +85,7 @@ export function summarise({ plan, workflow, startedAt, unreadable = false, sent 
     unreadable,
     nextApproval: next ? { id: next.id, what: instruction(next.what) } : null,
     planner: plannerTerminal,
+    batch,
     named: plan.planner?.terminal ?? null,
     ...sentOf(plan, sent),
     steps,
@@ -89,6 +93,18 @@ export function summarise({ plan, workflow, startedAt, unreadable = false, sent 
     // A plan whose file cannot be read takes no reply, so it does not wait for Simon whatever its last state said.
     state: unreadable ? { kind: 'unreadable' } : stopped ? { kind: 'paused', approvedPrd: true, approvedDecisions, setupComplete, backlogComplete } : stateOf({ plan, workflow, sent }, current),
   }
+}
+
+/**
+ * BA1: the plan waits for A6 at S11 under workflow standard 4 or later, which lists A6 for S11, so A6 is given by
+ * choosing the issues to build. Under any other workflow A6 stays as it was (BA2).
+ */
+export function approvesBatch(plan: PlanEntry['plan'], workflow: WorkflowSummary | null): boolean {
+  const waiting = plan.waitingFor
+  return workflow !== null && workflow.name === 'standard' && workflow.version >= 4
+    && workflow.approvals.some((approval) => approval.id === 'A6' && approval.step === 'S11')
+    && waiting?.kind === 'approval' && waiting.approval === 'A6' && waiting.step === 'S11'
+    && plan.steps.some((step) => step.id === 'S11' && step.status === 'waitingForSimon')
 }
 
 /** Recorded copies keep their original wording. Translate only known legacy instructions. */
@@ -136,6 +152,11 @@ function stateOf({ plan, workflow, sent }: PlanEntry, current: StepMark | null):
         where: setupPr ? 'After merging on GitHub, ask the planner to verify the merge.' : 'Ask the planner to verify the setup PR link.' }
     }
     const what = workflow?.approvals.find((approval) => approval.id === waiting.approval)?.what ?? null
+    if (waiting.approval === 'A6' && approvesBatch(plan, workflow)) {
+      return isRepositoryName(plan.repository.name)
+        ? { kind: 'waiting', label: 'Approval A6', detail: null, where: 'Choose the issues to build.', here: true, batch: true }
+        : { kind: 'waiting', label: 'Approval A6', detail: null, where: 'This plan has no repository, so A6 cannot be given here.', here: false } // BA3
+    }
     const output = reviewOutputOf(plan)
     return output === null
       ? { kind: 'waiting', label: `Approval ${waiting.approval}`, detail: what && instruction(what), where: 'This approval cannot be given here yet.', here: false }

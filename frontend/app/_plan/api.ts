@@ -73,6 +73,57 @@ export interface PlanEntry {
    * agent wrote in plan.json.
    */
   plannerTerminal?: string | null
+  /** BA21: the plan's newest batch, summed up; null or missing when it has none. */
+  batch?: BatchSummary | null
+}
+
+/** BA21: the newest batch of a plan, as its card sums it up. */
+export interface BatchSummary { name: string; issues: number; counts: Partial<Record<BatchState, number>>; paused: string | null }
+
+export type BatchState = 'waiting' | 'starting' | 'started' | 'skipped' | 'failed' | 'removed'
+
+/** BA20: one batch as GET /api/plans/{id}/batches gives it, or a record that cannot be read. */
+export type Batch =
+  | { name: string; approvedAt: string; paused: { at: string; reason: string } | null; issues: { issue: number; title: string | null; state: BatchState; reason: string | null }[]; unreadable?: undefined }
+  | { name: string; unreadable: true }
+
+/** BA20: the plan's batches, newest first. */
+export async function readBatches(planId: string): Promise<{ batches: Batch[] } | { error: string }> {
+  try {
+    const response = await fetch(`/api/plans/${encodeURIComponent(planId)}/batches`, { credentials: 'same-origin' })
+    const body = (await response.json().catch(() => null)) as { batches?: unknown } | null
+    return response.ok && Array.isArray(body?.batches) ? { batches: body.batches as Batch[] } : { error: 'Could not read the batches.' }
+  } catch {
+    return { error: 'Could not read the batches.' }
+  }
+}
+
+/** The board as the A6 picker needs it (BA4 to BA6): POST /api/factory/board, as the Factory tab reads it (FB18). */
+export interface PickerBoard {
+  repository: string
+  truncated: boolean
+  canStart: boolean
+  inBatch: number[]
+  items: { number: number; title: string; priority: string | null; status: string }[]
+}
+
+export async function readBoard(repository: string): Promise<{ board: PickerBoard } | { error: string }> {
+  try {
+    const response = await fetch('/api/factory/board', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repo: repository }),
+      credentials: 'same-origin',
+    })
+    const body = (await response.json().catch(() => null)) as (PickerBoard & { message?: unknown; error?: unknown }) | null
+    if (!response.ok || body === null || !Array.isArray(body.items)) {
+      const said = typeof body?.message === 'string' ? body.message : typeof body?.error === 'string' ? body.error : null
+      return { error: said ?? "GitHub's answer could not be read. Try again." }
+    }
+    return { board: { ...body, inBatch: Array.isArray(body.inBatch) ? body.inBatch : [] } }
+  } catch {
+    return { error: 'Could not reach Switchboard. Try again.' }
+  }
 }
 
 /**
@@ -258,12 +309,21 @@ export function sendDecision(planId: string, revision: number, reply: PlanReplyI
   return postReplies(planId, revision, [reply], 'send the decision', 'Could not reach Switchboard. Nothing was sent: try again.')
 }
 
-async function postReplies(planId: string, revision: number, replies: PlanReplyItem[], what: string, unreachable: string): Promise<SendResult> {
+/** BA10, BA15: approves A6 with the issues in Simon's order, for the revision the picker was opened at. */
+export function approveBatch(planId: string, revision: number, issues: number[]): Promise<SendResult> {
+  return post(`/api/plans/${encodeURIComponent(planId)}/batch`, { revision, issues }, 'approve A6', 'Could not reach Switchboard. Nothing was sent: try again.')
+}
+
+function postReplies(planId: string, revision: number, replies: PlanReplyItem[], what: string, unreachable: string): Promise<SendResult> {
+  return post(`/api/plans/${encodeURIComponent(planId)}/replies`, { revision, replies }, what, unreachable)
+}
+
+async function post(url: string, payload: unknown, what: string, unreachable: string): Promise<SendResult> {
   try {
-    const response = await fetch(`/api/plans/${encodeURIComponent(planId)}/replies`, {
+    const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ revision, replies }),
+      body: JSON.stringify(payload),
       credentials: 'same-origin',
     })
     if (!response.ok) return { error: await reasonFor(response, what) }
